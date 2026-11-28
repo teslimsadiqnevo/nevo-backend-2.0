@@ -26,7 +26,9 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column("users", sa.Column("terms_accepted_at", sa.DateTime(timezone=True), nullable=True))
+    op.add_column(
+        "users", sa.Column("terms_accepted_at", sa.DateTime(timezone=True), nullable=True)
+    )
     op.add_column("users", sa.Column("terms_version", sa.String(40), nullable=True))
     op.add_column(
         "me_purchases",

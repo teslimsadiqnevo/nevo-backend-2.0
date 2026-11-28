@@ -72,11 +72,7 @@ def available_lesson_ids(user: User, now: datetime) -> Select:
 def owns_lesson(user: User, lesson: Lesson | None) -> bool:
     """Whether this is one of an individual learner's own lessons."""
 
-    return (
-        lesson is not None
-        and lesson.created_by_user_id == user.id
-        and lesson.school_id is None
-    )
+    return lesson is not None and lesson.created_by_user_id == user.id and lesson.school_id is None
 
 
 async def concept_reachable(session, user: User, concept: Concept | None) -> bool:

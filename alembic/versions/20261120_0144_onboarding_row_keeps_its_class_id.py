@@ -15,8 +15,9 @@ something a migration should take.
 T18, 20 November.
 """
 
-from alembic import op
 import sqlalchemy as sa
+
+from alembic import op
 
 revision = "20261120_0144"
 down_revision = "20261115_0143"
@@ -115,7 +116,5 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_index("ix_onboarding_rows_class_id", table_name="onboarding_rows")
-    op.drop_constraint(
-        "fk_onboarding_rows_class_id", "onboarding_rows", type_="foreignkey"
-    )
+    op.drop_constraint("fk_onboarding_rows_class_id", "onboarding_rows", type_="foreignkey")
     op.drop_column("onboarding_rows", "class_id")

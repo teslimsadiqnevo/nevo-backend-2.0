@@ -94,11 +94,21 @@ async def test_passes_overlap_with_context_and_wrapups_are_only_at_the_end():
     )
     assert gateway.peak == 2
     assert len(gateway.requests) > 2
+    # The budget is for what the model writes back, about two tokens per
+    # character of CURRENT SOURCE. Neighbour context is orientation, never
+    # rewritten (_pass_source says so to the model), so it is not counted.
     assert all(
-        len(request.variables["source_text"]) <= MAX_CHUNK_CHARS for request in gateway.requests
+        len(_current(request.variables["source_text"])) <= MAX_CHUNK_CHARS
+        for request in gateway.requests
     )
     assert "PREVIOUS CONTEXT ONLY" in gateway.requests[1].variables["source_text"]
     parsed = repository.parsed
     assert all(segment.title != "Lesson Recap" for segment in parsed.segments)
     assert "Closing observation 1" in parsed.recap
     assert len({segment.segment_key for segment in parsed.segments}) == len(parsed.segments)
+
+
+def _current(prompt: str) -> str:
+    if "CURRENT SOURCE:\n" not in prompt:
+        return prompt
+    return prompt.split("CURRENT SOURCE:\n", 1)[1].split("\nNEXT CONTEXT ONLY:", 1)[0]

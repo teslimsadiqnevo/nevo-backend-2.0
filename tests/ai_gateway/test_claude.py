@@ -25,9 +25,7 @@ async def test_claude_provider_uses_messages_api_and_prompt_caching() -> None:
         # The document goes in the user content, and now carries a breakpoint
         # of its own so a re-parse of the same source can be read from cache
         # at a tenth of the price instead of being sent again.
-        assert payload["messages"][0]["content"][-1]["cache_control"] == {
-            "type": "ephemeral"
-        }
+        assert payload["messages"][0]["content"][-1]["cache_control"] == {"type": "ephemeral"}
         return httpx.Response(
             200,
             json={

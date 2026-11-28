@@ -412,9 +412,7 @@ async def verify_individual_email(
     return SessionResponse.from_issued(issued)
 
 
-@router.post(
-    "/verify-email/resend", response_model=Accepted, status_code=status.HTTP_202_ACCEPTED
-)
+@router.post("/verify-email/resend", response_model=Accepted, status_code=status.HTTP_202_ACCEPTED)
 async def resend_verification(
     payload: VerificationResendRequest,
     request: Request,

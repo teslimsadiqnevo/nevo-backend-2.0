@@ -14,8 +14,9 @@ it when it is written is better than discovering it at acceptance.
 T15, 20 November.
 """
 
-from alembic import op
 import sqlalchemy as sa
+
+from alembic import op
 
 revision = "20261120_0147"
 down_revision = "20261120_0146"
@@ -41,16 +42,12 @@ def upgrade() -> None:
             nullable=False,
             server_default=sa.text("now()"),
         ),
-        sa.ForeignKeyConstraint(
-            ["invitation_id"], ["school_invitations.id"], ondelete="CASCADE"
-        ),
+        sa.ForeignKeyConstraint(["invitation_id"], ["school_invitations.id"], ondelete="CASCADE"),
         # A class deleted before the invitation is accepted takes this row
         # with it, which is correct: there is nothing left to attach to, and
         # acceptance attaches the classes that remain.
         sa.ForeignKeyConstraint(["class_id"], ["classes.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(
-            ["school_subject_id"], ["school_subjects.id"], ondelete="CASCADE"
-        ),
+        sa.ForeignKeyConstraint(["school_subject_id"], ["school_subjects.id"], ondelete="CASCADE"),
         # Inviting somebody twice to the same class and subject is a
         # duplicate, not two assignments.
         sa.UniqueConstraint(
@@ -80,9 +77,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index(
-        "ix_school_invitation_classes_class", table_name="school_invitation_classes"
-    )
+    op.drop_index("ix_school_invitation_classes_class", table_name="school_invitation_classes")
     op.drop_index(
         "ix_school_invitation_classes_invitation",
         table_name="school_invitation_classes",

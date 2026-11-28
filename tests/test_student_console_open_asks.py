@@ -36,6 +36,7 @@ def test_warm_up_dimensions_and_server_owned_domain_items_are_explicit() -> None
         "ans",
         "attention",
         "domain",
+        "motor_speed",  # in the daily rotation since 27 October (7c98014)
     }
     spec = app.openapi()
     schema = spec["components"]["schemas"]["BaselinePromptResponse"]["properties"]

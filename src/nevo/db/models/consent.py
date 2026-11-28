@@ -294,15 +294,9 @@ class GuardianInvitation(Base):
     token_digest: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     last_sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    send_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=1, server_default="1"
-    )
-    superseded_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-    consented_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    send_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    consented_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     guardian_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     guardian_contact: Mapped[str | None] = mapped_column(String(255), nullable=True)
     guardian_relationship: Mapped[str | None] = mapped_column(String(80), nullable=True)

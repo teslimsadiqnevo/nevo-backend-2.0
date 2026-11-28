@@ -17,6 +17,7 @@ from nevo.billing.issuance import InvoiceIssuanceService
 from nevo.core.config import get_settings
 from nevo.db.models.account import School, User
 from nevo.db.models.billing import Contract, Invoice
+from nevo.db.models.consent import ParentLink
 from nevo.db.session import create_engine
 from nevo.domain.accounts.vocabulary import AuthMethod, UserRole, UserStatus
 from nevo.domain.billing.vocabulary import (
@@ -25,6 +26,7 @@ from nevo.domain.billing.vocabulary import (
     PricingCurrency,
     PricingPlan,
 )
+from nevo.domain.consent.vocabulary import ParentContactMethod
 
 pytestmark = [
     pytest.mark.integration,
@@ -49,12 +51,23 @@ async def seeded(session, *, plan: PricingPlan, students: int, rate=None):  # ty
     session.add(school)
     await session.flush()
     for _ in range(students):
+        student = User(
+            school_id=school.id,
+            role=UserRole.STUDENT,
+            auth_method=AuthMethod.PIN,
+            status=UserStatus.ACTIVE,
+        )
+        session.add(student)
+        await session.flush()
+        # Since SCRUM-309 (5635213) a child is billed once a parent address
+        # exists to send consent to.
         session.add(
-            User(
+            ParentLink(
                 school_id=school.id,
-                role=UserRole.STUDENT,
-                auth_method=AuthMethod.PIN,
-                status=UserStatus.ACTIVE,
+                student_id=student.id,
+                parent_name="Parent",
+                parent_contact=f"parent-{student.id}@example.test",
+                contact_method=ParentContactMethod.EMAIL,
             )
         )
     tier_id = await session.scalar(select(Contract.tier_id).limit(1))

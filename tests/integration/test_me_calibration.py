@@ -36,7 +36,9 @@ def _own_lesson(sessions, email):
         async with sessions.begin() as session:
             learner = await session.scalar(select(User).where(User.email == email))
             lesson = Lesson(
-                created_by_user_id=learner.id, title="Osmosis", source_type="pdf",
+                created_by_user_id=learner.id,
+                title="Osmosis",
+                source_type="pdf",
                 status="completed",
             )
             session.add(lesson)
@@ -107,7 +109,9 @@ def test_overconfident_by_one_level(me):
     assert "gap" not in made.json()
 
     _answer(
-        sessions, learner_id, lesson_id,
+        sessions,
+        learner_id,
+        lesson_id,
         [("knowledge", True), ("application", True), ("analysis", False)],
     )
     body = client.get(f"/api/v1/me/checks/{lesson_id}/prediction", headers=auth).json()
@@ -168,7 +172,10 @@ def test_attempts_before_the_prediction_do_not_count(me):
     email, auth = _signed_in(client, mailer)
     learner_id, lesson_id = _own_lesson(sessions, email)
     _answer(
-        sessions, learner_id, lesson_id, [("analysis", True)],
+        sessions,
+        learner_id,
+        lesson_id,
+        [("analysis", True)],
         at=datetime.now(UTC) - timedelta(hours=1),
     )
 
@@ -201,9 +208,9 @@ def _requests(sessions, email, kind):
     async def run():
         async with sessions() as session:
             return await session.scalar(
-                select(func.count()).select_from(MeContactRequest).where(
-                    MeContactRequest.email == email, MeContactRequest.kind == kind
-                )
+                select(func.count())
+                .select_from(MeContactRequest)
+                .where(MeContactRequest.email == email, MeContactRequest.kind == kind)
             )
 
     return asyncio.run(run())

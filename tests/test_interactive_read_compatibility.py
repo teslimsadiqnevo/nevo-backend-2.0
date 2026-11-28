@@ -68,4 +68,8 @@ def test_review_reason_and_both_shapes_are_named_in_schema():
     assert "interactive_activity_missing" in schema["$defs"]["SegmentReviewReason"]["enum"]
     assert "LegacyInteractiveQuestionVariant" in schema["$defs"]
     assert "InteractiveActivityVariant" in schema["$defs"]
-    assert len(SegmentReviewReason) == 18
+    # Every reason the parser can give is one the console is told about. A
+    # bare count (18) only ever said that someone had added one.
+    assert set(schema["$defs"]["SegmentReviewReason"]["enum"]) == {
+        reason.value for reason in SegmentReviewReason
+    }

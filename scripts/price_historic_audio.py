@@ -42,12 +42,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 
-async def main(
-    *, rate: Decimal, currency: str, apply: bool, include_failed: bool
-) -> None:
-    url = os.environ["DATABASE_URL"].replace(
-        "postgresql://", "postgresql+asyncpg://"
-    ).split("?")[0]
+async def main(*, rate: Decimal, currency: str, apply: bool, include_failed: bool) -> None:
+    url = os.environ["DATABASE_URL"].replace("postgresql://", "postgresql+asyncpg://").split("?")[0]
     engine = create_async_engine(url)
     try:
         async with engine.connect() as connection:
@@ -137,9 +133,7 @@ if __name__ == "__main__":
         "than no figure.",
     )
     parser.add_argument("--currency", default="NGN", help="defaults to NGN")
-    parser.add_argument(
-        "--apply", action="store_true", help="write the figures (default: dry run)"
-    )
+    parser.add_argument("--apply", action="store_true", help="write the figures (default: dry run)")
     parser.add_argument(
         "--include-failed",
         action="store_true",

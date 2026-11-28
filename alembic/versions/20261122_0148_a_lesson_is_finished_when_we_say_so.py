@@ -23,8 +23,9 @@ three.
 T19-adjacent, 22 November.
 """
 
-from alembic import op
 import sqlalchemy as sa
+
+from alembic import op
 
 revision = "20261122_0148"
 down_revision = "20261120_0147"
@@ -55,7 +56,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index(
-        "ix_lesson_sessions_verified_complete", table_name="lesson_sessions"
-    )
+    op.drop_index("ix_lesson_sessions_verified_complete", table_name="lesson_sessions")
     op.drop_column("lesson_sessions", "verified_complete_at")

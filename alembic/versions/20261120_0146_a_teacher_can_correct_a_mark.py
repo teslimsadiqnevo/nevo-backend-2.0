@@ -10,8 +10,9 @@ table says who decided, when, what the mark was before, and why.
 T12 / SCRUM-350, 20 November.
 """
 
-from alembic import op
 import sqlalchemy as sa
+
+from alembic import op
 
 revision = "20261120_0146"
 down_revision = "20261120_0145"
@@ -54,9 +55,7 @@ def upgrade() -> None:
         # A mark changed with no reason is indistinguishable from a mistake,
         # and the person who most needs the reason is whoever reads this row
         # months later - a parent asking, or the teacher themself.
-        sa.CheckConstraint(
-            "length(btrim(reason)) > 0", name="mark_has_a_reason"
-        ),
+        sa.CheckConstraint("length(btrim(reason)) > 0", name="mark_has_a_reason"),
         # Recording an override that changed nothing would put noise into the
         # one trail that has to stay readable.
         sa.CheckConstraint(
@@ -77,10 +76,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index(
-        "ix_lesson_mark_overrides_student", table_name="lesson_mark_overrides"
-    )
-    op.drop_index(
-        "ix_lesson_mark_overrides_attempt", table_name="lesson_mark_overrides"
-    )
+    op.drop_index("ix_lesson_mark_overrides_student", table_name="lesson_mark_overrides")
+    op.drop_index("ix_lesson_mark_overrides_attempt", table_name="lesson_mark_overrides")
     op.drop_table("lesson_mark_overrides")

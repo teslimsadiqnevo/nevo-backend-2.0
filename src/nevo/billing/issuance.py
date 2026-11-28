@@ -78,7 +78,8 @@ class InvoiceIssuanceService:
                 await session.execute(
                     select(Contract, School)
                     .join(School, School.id == Contract.school_id)
-                    .where(Contract.status == ContractStatus.ACTIVE)
+                    # A seeded school is never invoiced (nevo.synthetic).
+                    .where(Contract.status == ContractStatus.ACTIVE, School.synthetic.is_(False))
                 )
             ).all()
 

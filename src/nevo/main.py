@@ -531,11 +531,7 @@ async def health(request: Request) -> dict[str, str]:
         #: see the worker dyno, so it says so rather than reporting
         #: "disabled" and reading like an outage.
         "deferredMediaWorker": (
-            (
-                "running"
-                if getattr(request.app.state, "deferred_media_worker", None)
-                else "disabled"
-            )
+            ("running" if getattr(request.app.state, "deferred_media_worker", None) else "disabled")
             if settings.run_background_workers
             else "separate_process"
         ),

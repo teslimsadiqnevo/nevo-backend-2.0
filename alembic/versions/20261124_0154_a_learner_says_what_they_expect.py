@@ -14,6 +14,7 @@ account and neither touches the tier model.
 """
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "20261124_0154"
@@ -25,15 +26,17 @@ depends_on = None
 def upgrade() -> None:
     op.create_table(
         "me_check_predictions",
+        sa.Column("id", sa.Uuid(), primary_key=True, server_default=sa.text("gen_random_uuid()")),
         sa.Column(
-            "id", sa.Uuid(), primary_key=True, server_default=sa.text("gen_random_uuid()")
-        ),
-        sa.Column(
-            "learner_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="CASCADE"),
+            "learner_id",
+            sa.Uuid(),
+            sa.ForeignKey("users.id", ondelete="CASCADE"),
             nullable=False,
         ),
         sa.Column(
-            "lesson_id", sa.Uuid(), sa.ForeignKey("lessons.id", ondelete="CASCADE"),
+            "lesson_id",
+            sa.Uuid(),
+            sa.ForeignKey("lessons.id", ondelete="CASCADE"),
             nullable=False,
         ),
         sa.Column("predicted_level", sa.String(20), nullable=False),
@@ -50,16 +53,16 @@ def upgrade() -> None:
     )
     op.create_table(
         "me_contact_requests",
-        sa.Column(
-            "id", sa.Uuid(), primary_key=True, server_default=sa.text("gen_random_uuid()")
-        ),
+        sa.Column("id", sa.Uuid(), primary_key=True, server_default=sa.text("gen_random_uuid()")),
         sa.Column("kind", sa.String(20), nullable=False),
         sa.Column("email", sa.String(255), nullable=False),
         sa.Column("name", sa.String(255), nullable=True),
         sa.Column("who", sa.String(40), nullable=True),
         sa.Column("note", sa.Text(), nullable=True),
         sa.Column(
-            "learner_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="SET NULL"),
+            "learner_id",
+            sa.Uuid(),
+            sa.ForeignKey("users.id", ondelete="SET NULL"),
             nullable=True,
         ),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),

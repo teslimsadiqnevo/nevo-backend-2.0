@@ -39,9 +39,7 @@ def test_the_sibling_never_shadows_again() -> None:
     """Otherwise each check spawns a check, which spawns a check."""
     parent = guard(shadow_v2=True)
     assert parent._shadow_v2 is True
-    sibling = ContentSafetyGuard(
-        api_key="test-key", policy_v2=True, shadow_v2=parent._shadow_v2
-    )
+    sibling = ContentSafetyGuard(api_key="test-key", policy_v2=True, shadow_v2=parent._shadow_v2)
     assert sibling._shadow_v2 is False
 
 

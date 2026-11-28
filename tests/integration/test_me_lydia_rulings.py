@@ -50,9 +50,15 @@ def _bought(sessions, learner_id, *, tier="monthly_12", started_days_ago=5):
             start = now - timedelta(days=started_days_ago)
             session.add(
                 MePurchase(
-                    learner_id=learner_id, tier_key=tier, amount_minor=1, currency="NGN",
-                    reference=f"nevo-me-test-{uuid4().hex}", status="success",
-                    created_at=start, paid_at=start, period_start=start,
+                    learner_id=learner_id,
+                    tier_key=tier,
+                    amount_minor=1,
+                    currency="NGN",
+                    reference=f"nevo-me-test-{uuid4().hex}",
+                    status="success",
+                    created_at=start,
+                    paid_at=start,
+                    period_start=start,
                     period_end=start + timedelta(days=30),
                 )
             )
@@ -171,7 +177,9 @@ def test_sign_up_requires_and_records_the_terms(me):
     refused = client.post(
         "/api/v1/auth/register",
         json={
-            "firstName": "Ada", "email": _address(), "password": "correct horse battery",
+            "firstName": "Ada",
+            "email": _address(),
+            "password": "correct horse battery",
             "dateOfBirth": "2001-05-01",
         },
     )

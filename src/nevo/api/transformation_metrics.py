@@ -413,9 +413,7 @@ async def year_group_metrics(
     actor = await require_school_actor(session, principal)
     label = " ".join(year_group.split())
     if not label:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Year group not found"
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Year group not found")
     learners = await _learner_ids(
         session,
         select(StudentClassEnrollment.student_id)

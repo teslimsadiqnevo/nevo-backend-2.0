@@ -110,9 +110,11 @@ async def test_enrollment_is_unique_per_student_and_class() -> None:
         school_id = await create_school(connection)
         student_id = await create_user(connection)
         class_id = await connection.fetchval(
-            "INSERT INTO classes (school_id, name) VALUES ($1, $2) RETURNING id",
+            "INSERT INTO classes (school_id, name, normalised_name, academic_session)"
+            " VALUES ($1, $2, $3, '2026/2027') RETURNING id",
             school_id,
             "Class 1",
+            "class 1",
         )
         await connection.execute(
             "INSERT INTO student_class_enrollments (student_id, class_id) VALUES ($1, $2)",

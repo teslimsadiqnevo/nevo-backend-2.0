@@ -26,17 +26,24 @@ def _seed(sessions):
     async def run():
         async with sessions.begin() as session:
             school = School(
-                name="Test School", school_code=uuid4().hex[:4].upper(),
+                name="Test School",
+                school_code=uuid4().hex[:4].upper(),
                 school_url_slug=f"test-{uuid4().hex[:8]}",
             )
             session.add(school)
             await session.flush()
             teacher = User(
-                school_id=school.id, role="teacher", auth_method="email_password",
-                status="active", email=f"t-{uuid4().hex[:8]}@nevolearning-tests.com",
+                school_id=school.id,
+                role="teacher",
+                auth_method="email_password",
+                status="active",
+                email=f"t-{uuid4().hex[:8]}@nevolearning-tests.com",
             )
             child = User(
-                school_id=school.id, role="student", auth_method="pin", status="active",
+                school_id=school.id,
+                role="student",
+                auth_method="pin",
+                status="active",
                 login_identifier=f"NV-{uuid4().hex[:6]}",
             )
             session.add_all([teacher, child])
@@ -44,8 +51,12 @@ def _seed(sessions):
             lessons = {}
             for key in ("assigned", "unassigned", "withdrawn"):
                 lesson = Lesson(
-                    school_id=school.id, created_by_user_id=teacher.id, title=key,
-                    source_type="pdf", status="completed", review_segment_count=1,
+                    school_id=school.id,
+                    created_by_user_id=teacher.id,
+                    title=key,
+                    source_type="pdf",
+                    status="completed",
+                    review_segment_count=1,
                 )
                 session.add(lesson)
                 await session.flush()
@@ -57,11 +68,16 @@ def _seed(sessions):
                 for order, reasons in ((1, []), (2, ["safety_hold"])):
                     session.add(
                         LessonSegment(
-                            lesson_id=lesson.id, parse_run_id=run_row.id,
-                            segment_key=f"s{order}", content_type="explanatory_text",
-                            sequence_order=order, title=f"part {order}",
-                            body=f"body {order}", available_modalities=["text"],
-                            review_reasons=reasons, needs_review=bool(reasons),
+                            lesson_id=lesson.id,
+                            parse_run_id=run_row.id,
+                            segment_key=f"s{order}",
+                            content_type="explanatory_text",
+                            sequence_order=order,
+                            title=f"part {order}",
+                            body=f"body {order}",
+                            available_modalities=["text"],
+                            review_reasons=reasons,
+                            needs_review=bool(reasons),
                         )
                     )
                 lessons[key] = lesson.id
@@ -72,9 +88,12 @@ def _seed(sessions):
             )
             session.add(
                 LessonAssignment(
-                    lesson_id=lessons["withdrawn"], student_id=child.id,
-                    teacher_id=teacher.id, status="cancelled",
-                    cancellation_reason="wrong_content", recall_withdrawn=True,
+                    lesson_id=lessons["withdrawn"],
+                    student_id=child.id,
+                    teacher_id=teacher.id,
+                    status="cancelled",
+                    cancellation_reason="wrong_content",
+                    recall_withdrawn=True,
                 )
             )
             return child.id, teacher.id, lessons

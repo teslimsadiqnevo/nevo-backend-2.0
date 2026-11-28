@@ -88,7 +88,7 @@ def test_calculation_payload_is_renderer_ready_and_drops_generated_scaffold_imag
     CalculationVariant.model_validate(payload)
 
 
-def test_lower_depth_route_is_typed_without_a_score() -> None:
+def test_the_result_is_typed_without_a_score_and_never_reroutes() -> None:
     session_fields = LessonSessionResponse.model_fields
     progress_fields = LessonProgressResponse.model_fields
     assert {"depth", "rerouted_from_session_id"} <= set(session_fields)
@@ -102,9 +102,12 @@ def test_lower_depth_route_is_typed_without_a_score() -> None:
         }
     )
     assert payload.result_state == "nothing_landed"
+    # Since the comprehension gates (f15134d, 23 October): assessment
+    # answers do not reopen or reroute a completed lesson, so "nothing
+    # landed" no longer starts a lower-depth sitting behind the child's back.
     source = inspect.getsource(save_lesson_progress)
-    assert 'delivery_depth="lower"' in source
-    assert "rerouted_from_session_id=lesson_session.id" in source
+    assert 'delivery_depth="lower"' not in source
+    assert "rerouted_from_session_id=lesson_session.id" not in source
 
 
 def test_pin_delivery_responses_carry_the_length() -> None:

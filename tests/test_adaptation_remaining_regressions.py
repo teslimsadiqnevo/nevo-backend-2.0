@@ -38,7 +38,7 @@ def test_generated_text_cannot_reintroduce_a_learning_style_label():
 
 
 def test_depth_delivery_retains_annotations_and_withholds_unreviewed_backfill():
-    from nevo.api.lesson_contracts import depth_payloads
+    from nevo.api.lesson_contracts import POLICY_VERSION, depth_payloads
 
     annotation = {
         "keyTerms": [{"term": "fraction", "definition": "A part of a whole"}],
@@ -46,11 +46,15 @@ def test_depth_delivery_retains_annotations_and_withholds_unreviewed_backfill():
     }
     values = {
         "simplified": {"body": "A part.", "reviewStatus": "pending"},
+        # Keeps the key term: a rewrite that drops one is withheld from the
+        # child even when approved (d5982d4, 2 November).
         "expanded": {
-            "body": "A part of the original whole.",
+            "body": "A fraction is a part of the original whole.",
             "reviewStatus": "approved",
             "reviewedBy": "e95735bc-85c7-4c82-bac4-401a564333c2",
             "reviewedAt": "2026-10-19T09:00:00Z",
+            # Reviewed under the current safety policy, or it is not served.
+            "safetyPolicyVersion": POLICY_VERSION,
         },
     }
     teacher = depth_payloads(values, annotation)
@@ -162,8 +166,17 @@ def test_calculation_delivery_does_not_offer_text_as_its_opening_mode():
     ]
 
 
-def test_warmup_only_rotates_the_six_supported_dimensions():
-    assert BASELINE_DIMENSIONS == ("wmc", "ps", "reading", "ans", "attention", "domain")
+def test_warmup_only_rotates_the_supported_dimensions():
+    # motor_speed joined the daily rotation on 27 October (7c98014).
+    assert BASELINE_DIMENSIONS == (
+        "wmc",
+        "ps",
+        "reading",
+        "ans",
+        "attention",
+        "domain",
+        "motor_speed",
+    )
 
 
 def test_partial_recalibration_preserves_other_dimensions_and_settings():

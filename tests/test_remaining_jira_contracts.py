@@ -16,6 +16,18 @@ from nevo.db.models.consent_assurance import AgeCheck
 from nevo.domain.consent.vocabulary import AgeCheckState
 
 
+def _stored_profile(session) -> dict:
+    """The profile as written to the learner's row.
+
+    The response withholds it on purpose (BaselineSubmitResponse returns
+    baselineProfile {}: an estimate is never sent to a learner, d461b60), so
+    what was decided is read from the update that stores it.
+    """
+
+    statement = session.execute.call_args.args[0]
+    return statement.compile().params["baseline_profile"]
+
+
 @pytest.mark.asyncio
 async def test_motor_samples_correct_only_the_current_device():
     payload = BaselineTrialsRequest(
@@ -41,9 +53,10 @@ async def test_motor_samples_correct_only_the_current_device():
     result = await submit_baseline_trials(
         payload, SimpleNamespace(user_id=uuid4(), role="student"), session
     )
-    assert result.baseline_profile["motor_baseline_ms"] == 100
-    assert result.baseline_profile["motor_scored_sample_count"] == 6
-    assert result.baseline_profile["motor_baselines"]["desktop_cursor"] == desktop
+    stored = _stored_profile(session)
+    assert stored["motor_baseline_ms"] == 100
+    assert stored["motor_scored_sample_count"] == 6
+    assert stored["motor_baselines"]["desktop_cursor"] == desktop
     assert result.engine_config["pacing"]["responseTimeTargetMs"] == 350
 
 
@@ -67,8 +80,9 @@ async def test_no_motor_baseline_is_uncorrected_and_never_borrowed():
     result = await submit_baseline_trials(
         payload, SimpleNamespace(user_id=uuid4(), role="student"), session
     )
-    assert "motor_baseline_ms" not in result.baseline_profile
-    assert result.baseline_profile["motor_latency_status"] == "uncorrected_no_baseline"
+    stored = _stored_profile(session)
+    assert "motor_baseline_ms" not in stored
+    assert stored["motor_latency_status"] == "uncorrected_no_baseline"
     assert result.engine_config["pacing"]["responseTimeTargetMs"] == 700
 
 

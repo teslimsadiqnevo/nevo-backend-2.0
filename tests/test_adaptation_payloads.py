@@ -61,13 +61,25 @@ def test_an_ordinary_action_needs_neither() -> None:
 
 class TestManipulative:
     def _variant(self, **overrides: object) -> dict[str, object]:
-        return {
-            "fullEquation": "1/2 + 1/4",
-            "answer": "3/4",
-            "steps": [],
-            "completionStatement": "Three quarters.",
-            **overrides,
-        }
+        """A stored calculation as the parser makes one. A calculation with
+        no steps is refused outright now (markable_steps), so the steps are
+        real ones and only the manipulative varies."""
+        from nevo.content_parsing.service import _validated_calculation_variant
+
+        step = {"expectedInput": "numeric", "hint": "Use quarters.", "confirmationText": "Yes."}
+        variant, refused = _validated_calculation_variant(
+            {
+                "fullEquation": "1/2 + 1/4",
+                "answer": "3/4",
+                "completionStatement": "Three quarters.",
+                "steps": [
+                    {**step, "prompt": "One half is how many quarters?", "answer": "2"},
+                    {**step, "prompt": "Add one more quarter.", "answer": "3"},
+                ],
+            }
+        )
+        assert variant is not None, refused
+        return {**variant, **overrides}
 
     def test_a_calculation_can_carry_one(self) -> None:
         variant = CalculationVariant.model_validate(
@@ -102,12 +114,14 @@ def test_a_drag_step_without_a_manipulative_is_refused_by_the_parse() -> None:
         {
             "prompt": "Drag four twelfths",
             "expectedInput": "drag",
+            "tapCount": 4,
             "answer": "4/12",
             "options": [{"value": "a", "label": "1/12"}, {"value": "b", "label": "2/12"}],
         },
         {
             "prompt": "Now three more",
             "expectedInput": "drag",
+            "tapCount": 3,
             "answer": "7/12",
             "options": [{"value": "a", "label": "1/12"}, {"value": "b", "label": "2/12"}],
         },

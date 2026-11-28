@@ -69,9 +69,9 @@ def test_an_empty_or_unsupported_image_is_refused() -> None:
 
 
 def test_a_request_sends_no_images_by_default() -> None:
-    assert ProviderRequest(
-        system_instruction="s", user_content="u", max_output_tokens=16
-    ).images == ()
+    assert (
+        ProviderRequest(system_instruction="s", user_content="u", max_output_tokens=16).images == ()
+    )
 
 
 def test_images_are_placed_before_the_text_that_asks_about_them() -> None:

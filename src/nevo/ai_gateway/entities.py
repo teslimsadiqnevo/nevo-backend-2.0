@@ -115,9 +115,7 @@ class ProviderImage:
         if not self.data:
             raise ValueError("An image must have bytes")
         if len(self.data) > MAX_IMAGE_BYTES:
-            raise ValueError(
-                f"Image is {len(self.data)} bytes, over the {MAX_IMAGE_BYTES} limit"
-            )
+            raise ValueError(f"Image is {len(self.data)} bytes, over the {MAX_IMAGE_BYTES} limit")
 
     def __repr__(self) -> str:
         """Size and type, never the bytes.

@@ -19,8 +19,9 @@ until it is redeployed.
 L2, 20 November.
 """
 
-from alembic import op
 import sqlalchemy as sa
+
+from alembic import op
 
 revision = "20261120_0145"
 down_revision = "20261120_0144"
@@ -82,7 +83,5 @@ def downgrade() -> None:
     op.drop_column("ai_gateway_calls", "cache_creation_input_tokens")
     op.drop_index("ix_ai_gateway_calls_student_lesson", table_name="ai_gateway_calls")
     op.drop_index("ix_ai_gateway_calls_lesson", table_name="ai_gateway_calls")
-    op.drop_constraint(
-        "fk_ai_gateway_calls_lesson_id", "ai_gateway_calls", type_="foreignkey"
-    )
+    op.drop_constraint("fk_ai_gateway_calls_lesson_id", "ai_gateway_calls", type_="foreignkey")
     op.drop_column("ai_gateway_calls", "lesson_id")

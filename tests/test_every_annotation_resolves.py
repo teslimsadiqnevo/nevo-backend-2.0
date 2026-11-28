@@ -68,6 +68,5 @@ def test_annotations_resolve(module_name: str) -> None:
             continue
     assert not unresolved, (
         f"{module_name} has annotations that do not resolve. Python 3.12 in the "
-        f"image evaluates these at import, so this is a crash on boot: "
-        + "; ".join(unresolved)
+        f"image evaluates these at import, so this is a crash on boot: " + "; ".join(unresolved)
     )

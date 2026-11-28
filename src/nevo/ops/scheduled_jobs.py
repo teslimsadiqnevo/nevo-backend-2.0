@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from nevo.billing.issuance import InvoiceIssuanceService, queue_billing_emails
 from nevo.consent.expiry import ConsentExpiryService
 from nevo.content_parsing.service import ContentParsingService
+from nevo.db.models.account import School
 from nevo.db.models.billing import Invoice
 from nevo.db.models.safety import ContentSafetyEvent
 from nevo.db.models.sso import SchoolSsoConfiguration
@@ -74,8 +75,12 @@ def build_scheduled_jobs(
         async with sessions.begin() as session:
             invoices = list(
                 await session.scalars(
-                    select(Invoice).where(
+                    select(Invoice)
+                    .join(School, School.id == Invoice.school_id)
+                    .where(
                         Invoice.status == InvoiceStatus.PENDING,
+                        # A seeded school's invoices are never chased.
+                        School.synthetic.is_(False),
                     )
                 )
             )

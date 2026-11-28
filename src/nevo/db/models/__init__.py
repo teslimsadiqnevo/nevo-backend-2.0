@@ -38,6 +38,7 @@ from nevo.db.models.consent import (
     ParentLink,
 )
 from nevo.db.models.content import ContentParseRun, Lesson, LessonSegment
+from nevo.db.models.decision_trace import DecisionTrace
 from nevo.db.models.deferred_media import DeferredLessonMedia, VisualSafetyRestamp
 from nevo.db.models.export import IepExport, IepExportShare, StudentRecordEvent
 from nevo.db.models.frontend_support import (
@@ -141,6 +142,7 @@ __all__ = [
     "ContentParseRun",
     "ContentSafetyEvent",
     "Contract",
+    "DecisionTrace",
     "DeferredLessonMedia",
     "DpaAcceptance",
     "EnrollmentHistory",

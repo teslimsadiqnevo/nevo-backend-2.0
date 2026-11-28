@@ -94,9 +94,7 @@ def test_a_cache_read_is_a_tenth_of_a_fresh_read() -> None:
     assert cached * 10 == fresh
 
 
-@pytest.mark.parametrize(
-    "model", ["claude-haiku-4-5", "claude-sonnet-5", "claude-opus-5-5"]
-)
+@pytest.mark.parametrize("model", ["claude-haiku-4-5", "claude-sonnet-5", "claude-opus-5-5"])
 def test_every_priced_model_has_all_four_rates(model: str) -> None:
     rates = AiGatewaySettings.MODEL_PRICES[model]
     assert len(rates) == 4

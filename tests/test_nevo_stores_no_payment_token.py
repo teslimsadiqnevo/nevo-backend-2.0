@@ -55,10 +55,7 @@ def test_a_successful_payment_stores_nothing_from_the_authorization() -> None:
 
 def test_the_billing_route_cannot_be_asked_to_store_a_token() -> None:
     assert "processor_payment_method_ref" not in billing_api.PaymentMethodRequest.model_fields
-    assert (
-        "processorPaymentMethodRef"
-        not in inspect.getsource(billing_api.update_payment_method)
-    )
+    assert "processorPaymentMethodRef" not in inspect.getsource(billing_api.update_payment_method)
 
 
 def test_an_update_clears_a_token_that_predates_the_rule() -> None:

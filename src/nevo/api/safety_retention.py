@@ -155,8 +155,10 @@ async def label_lesson_safety_finding(
 ):
     actor = await require_school_actor(session, principal, roles={"senco_admin"})
     row = await session.get(ContentSafetyEvent, event_id, with_for_update=True)
-    if row is None or row.school_id != actor.school_id or (
-        row.findings is None and row.review_material is None
+    if (
+        row is None
+        or row.school_id != actor.school_id
+        or (row.findings is None and row.review_material is None)
     ):
         raise HTTPException(404, detail={"code": "safety_review_not_found"})
     if row.review_label is not None:

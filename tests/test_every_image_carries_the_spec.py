@@ -143,7 +143,7 @@ def test_the_answer_safe_retry_falls_back_when_there_is_no_title() -> None:
 
 
 def test_the_margin_is_a_number_not_an_adjective() -> None:
-    """"One consistent internal margin" cannot be obeyed by one request.
+    """ "One consistent internal margin" cannot be obeyed by one request.
 
     Rules 2 and 3 of the spec are cross-image rules - set once on the first
     set, used by every image after it - but each image is generated with no

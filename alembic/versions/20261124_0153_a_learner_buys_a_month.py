@@ -13,6 +13,7 @@ again; reminder_sent_at records the reminder before it does.
 """
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "20261124_0153"
@@ -24,9 +25,7 @@ depends_on = None
 def upgrade() -> None:
     op.create_table(
         "me_purchases",
-        sa.Column(
-            "id", sa.Uuid(), primary_key=True, server_default=sa.text("gen_random_uuid()")
-        ),
+        sa.Column("id", sa.Uuid(), primary_key=True, server_default=sa.text("gen_random_uuid()")),
         sa.Column(
             "learner_id",
             sa.Uuid(),
@@ -54,9 +53,7 @@ def upgrade() -> None:
             name="a_paid_month_has_a_period",
         ),
     )
-    op.create_index(
-        "ix_me_purchases_learner_period", "me_purchases", ["learner_id", "period_end"]
-    )
+    op.create_index("ix_me_purchases_learner_period", "me_purchases", ["learner_id", "period_end"])
 
 
 def downgrade() -> None:

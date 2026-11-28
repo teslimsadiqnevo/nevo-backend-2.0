@@ -121,11 +121,16 @@ async def test_parent_link_completion_creates_stub_and_confirms_consent() -> Non
         await connection.close()
 
     engine = create_engine(TEST_DATABASE_URL)
+    # The digest column is unique and this test commits, so a fixed digest
+    # fails every run after the first against the same database.
+    tokens = FixedConsentTokenService()
+    parent_email = f"ada-{uuid.uuid4().hex[:12]}@example.com"
+    tokens.digest_value = f"fixed-token-digest-{uuid.uuid4().hex}"
     service = ConsentService(
         repository=SqlAlchemyConsentRepository(
             create_session_factory(engine),
         ),
-        token_service=FixedConsentTokenService(),
+        token_service=tokens,
         public_base_url="https://app.nevo.test",
         now=lambda: datetime(2026, 7, 4, 12, 0, tzinfo=UTC),
     )
@@ -134,15 +139,17 @@ async def test_parent_link_completion_creates_stub_and_confirms_consent() -> Non
             ConsentActor(user_id=admin_id, school_id=school_id),
             student_id=student_id,
             parent_name="Ada Parent",
-            parent_contact="ada@example.com",
+            parent_contact=parent_email,
             contact_method=ParentContactMethod.EMAIL,
             consent_types=frozenset({ConsentType.DATA_PROCESSING}),
         )
         completion = await service.complete_parent_consent(
             token=FixedConsentTokenService.token,
+            granted_types=frozenset({ConsentType.DATA_PROCESSING}),
         )
         repeated = await service.complete_parent_consent(
             token=FixedConsentTokenService.token,
+            granted_types=frozenset({ConsentType.DATA_PROCESSING}),
         )
     finally:
         await engine.dispose()
@@ -193,7 +200,7 @@ async def test_parent_link_completion_creates_stub_and_confirms_consent() -> Non
     assert parent is not None
     assert parent["role"] == "parent_guardian"
     assert parent["status"] == "invited"
-    assert parent["email"] == "ada@example.com"
+    assert parent["email"] == parent_email
     assert consent is not None
     assert consent["status"] == "confirmed"
     assert consent["confirmation_source"] == "parent"

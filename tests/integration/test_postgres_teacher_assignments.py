@@ -86,8 +86,8 @@ async def create_class(
     token = uuid.uuid4().hex[:10]
     class_id = await connection.fetchval(
         """
-        INSERT INTO classes (school_id, name, class_code)
-        VALUES ($1, 'JSS 3', $2)
+        INSERT INTO classes (school_id, name, normalised_name, academic_session, class_code)
+        VALUES ($1, 'JSS 3', 'jss 3', '2026/2027', $2)
         RETURNING id
         """,
         school_id,
@@ -95,6 +95,38 @@ async def create_class(
     )
     assert isinstance(class_id, uuid.UUID)
     return class_id
+
+
+async def create_subject(
+    connection: asyncpg.Connection,
+    *,
+    school_id: uuid.UUID,
+    class_id: uuid.UUID,
+    teacher_ids: list[uuid.UUID],
+) -> uuid.UUID:
+    """A subject on the class and on each teacher: an assignment needs both."""
+
+    subject_id = await connection.fetchval(
+        """
+        INSERT INTO school_subjects (school_id, name, normalised_name, origin)
+        VALUES ($1, 'Mathematics', 'mathematics', 'school')
+        RETURNING id
+        """,
+        school_id,
+    )
+    await connection.execute(
+        "INSERT INTO class_subjects (class_id, school_subject_id) VALUES ($1, $2)",
+        class_id,
+        subject_id,
+    )
+    for teacher_id in teacher_ids:
+        await connection.execute(
+            "INSERT INTO teacher_subjects (teacher_id, school_subject_id) VALUES ($1, $2)",
+            teacher_id,
+            subject_id,
+        )
+    assert isinstance(subject_id, uuid.UUID)
+    return subject_id
 
 
 async def repository() -> tuple[
@@ -171,6 +203,12 @@ async def test_repository_reassignment_preserves_history() -> None:
             school_id=school_id,
         )
         class_id = await create_class(connection, school_id=school_id)
+        subject_id = await create_subject(
+            connection,
+            school_id=school_id,
+            class_id=class_id,
+            teacher_ids=[teacher_one, teacher_two],
+        )
     finally:
         await connection.close()
 
@@ -187,6 +225,7 @@ async def test_repository_reassignment_preserves_history() -> None:
             source_reference=None,
             assigned_by_user_id=teacher_one,
             assigned_at=assigned_at,
+            school_subject_id=subject_id,
         )
         replacement = await assignment_repository.reassign(
             school_id=school_id,

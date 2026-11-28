@@ -141,6 +141,8 @@ async def test_invitation_acceptance_activates_user_and_hash_only() -> None:
         await connection.close()
 
     now = datetime.now(UTC)
+    # Unique per run: the digest column is unique and this test commits.
+    digest = "a" * 32 + uuid.uuid4().hex
     draft = InvitationDraft(
         invitation_id=uuid.uuid4(),
         user_id=uuid.uuid4(),
@@ -149,7 +151,7 @@ async def test_invitation_acceptance_activates_user_and_hash_only() -> None:
         email=f"invite-{uuid.uuid4().hex[:8]}@example.com",
         role="teacher",
         scopes=frozenset({PermissionScope.CURRICULUM}),
-        token_digest="a" * 64,
+        token_digest=digest,
         invited_by_user_id=actor_id,
         created_at=now,
         expires_at=now + timedelta(days=7),
@@ -185,7 +187,7 @@ async def test_invitation_acceptance_activates_user_and_hash_only() -> None:
     assert accepted is not None
     assert user["status"] == "active"
     assert user["password_hash"] == "argon2-password-hash"
-    assert invitation["token_digest"] == "a" * 64
+    assert invitation["token_digest"] == digest
     assert invitation["accepted_at"] is not None
 
 

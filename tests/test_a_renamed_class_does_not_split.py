@@ -43,7 +43,7 @@ def test_committing_classes_finds_a_renamed_class_by_id() -> None:
     """The fix itself: look the pinned class up by id, not by name."""
     source = inspect.getsource(onboarding._commit_classes)
     assert "await session.get(Class, source.class_id)" in source
-    assert 'derived.normalised_name in existing or derived.normalised_name in pinned' in source
+    assert "derived.normalised_name in existing or derived.normalised_name in pinned" in source
 
 
 def test_attachment_prefers_the_id_and_falls_back_to_the_name() -> None:
@@ -80,4 +80,4 @@ def test_the_migration_refuses_to_guess_at_a_split_register() -> None:
     # Backfill only an unambiguous match; report the rest rather than pick.
     assert "candidate.matches = 1" in source
     assert "COUNT(DISTINCT c.id) > 1" in source
-    assert "down_revision = \"20261115_0143\"" in source
+    assert 'down_revision = "20261115_0143"' in source

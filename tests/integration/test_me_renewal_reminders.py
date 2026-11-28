@@ -18,9 +18,7 @@ pytestmark = [
 def _verified(client, mailer):
     email = _address()
     _register(client, email, born=date(2001, 5, 1))
-    client.post(
-        "/api/v1/auth/verify-email", json={"email": email, "code": mailer.code_for(email)}
-    )
+    client.post("/api/v1/auth/verify-email", json={"email": email, "code": mailer.code_for(email)})
     return email
 
 
@@ -33,9 +31,14 @@ def _month(sessions, email, *, ends_in, starts_ago=27):
             learner = await session.scalar(select(User).where(User.email == email))
             now = datetime.now(UTC)
             purchase = MePurchase(
-                learner_id=learner.id, tier_key="monthly_12", amount_minor=249_900,
-                currency="NGN", reference=f"nevo-me-test-{uuid4().hex}", status="success",
-                created_at=now, paid_at=now,
+                learner_id=learner.id,
+                tier_key="monthly_12",
+                amount_minor=249_900,
+                currency="NGN",
+                reference=f"nevo-me-test-{uuid4().hex}",
+                status="success",
+                created_at=now,
+                paid_at=now,
                 period_start=now - timedelta(days=starts_ago),
                 period_end=now + ends_in,
             )
@@ -64,7 +67,8 @@ def _run(sessions, mailer):
 
 def _sent_to(mailer, email):
     return [
-        m for m in mailer.sent
+        m
+        for m in mailer.sent
         if m["to"] == email and m["subject"].startswith("Your Nevo month ends")
     ]
 

@@ -23,9 +23,7 @@ class AiGatewaySettings(BaseSettings):
     #: none of it. Its own switch, not a consequence of the one above:
     #: it doubles the checker calls on lesson material, so turning v2
     #: on must not quietly turn a second bill on with it.
-    safety_policy_v2_shadow: bool = Field(
-        default=False, validation_alias="SAFETY_POLICY_V2_SHADOW"
-    )
+    safety_policy_v2_shadow: bool = Field(default=False, validation_alias="SAFETY_POLICY_V2_SHADOW")
     anthropic_api_key: SecretStr | None = None
     anthropic_model: str = "claude-haiku-4-5"
     anthropic_sonnet_model: str = "claude-sonnet-5"
@@ -36,6 +34,7 @@ class AiGatewaySettings(BaseSettings):
     requests_per_minute: PositiveInt = 60
     max_concurrency: PositiveInt = 4
     max_compliance_retries: int = Field(default=2, ge=0, le=3)
+
     #: Published per-million prices, by model. The settings below are the
     #: fallback for a model not named here.
     #:

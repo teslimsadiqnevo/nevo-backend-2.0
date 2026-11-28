@@ -48,6 +48,17 @@ class FakeRepository:
         assert student_id == STUDENT_ID
         return self.context
 
+    async def reconcile_attention_flag(
+        self,
+        student_id: UUID,
+        draft: AttentionFlagDraft | None,
+    ) -> tuple[AttentionFlagRecord | None, bool]:
+        """The port's current shape: one call that creates, keeps or clears."""
+
+        if draft is None:
+            return None, False
+        return await self.create_attention_flag(draft), True
+
     async def create_attention_flag(
         self,
         draft: AttentionFlagDraft,

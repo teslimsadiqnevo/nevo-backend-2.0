@@ -113,7 +113,6 @@ from an isolated subject word. Never silently treat uncertainty as safe.
 """
 
 
-
 def _timeout_for(image: bytes | None) -> httpx.Timeout:
     """Text gets 30s. An image gets room to be uploaded before it is judged."""
     if image is None:
@@ -510,9 +509,7 @@ class ContentSafetyGuard:
         which is acceptable for a comparison and would not be for enforcement.
         """
         try:
-            task = asyncio.create_task(
-                self._shadow_compare(chunk, phase, context, lesson_context)
-            )
+            task = asyncio.create_task(self._shadow_compare(chunk, phase, context, lesson_context))
         except RuntimeError:
             return  # no running loop; the shadow is never worth raising for
         _SHADOW_TASKS.add(task)
@@ -526,12 +523,10 @@ class ContentSafetyGuard:
             version=self._version,
             sessions=self._sessions,
             client=self._client,
-            policy_v2=True,      # shadow_v2 is forced off by the constructor
+            policy_v2=True,  # shadow_v2 is forced off by the constructor
         )
         try:
-            await sibling.check(
-                chunk, phase=phase, context=context, lesson_context=lesson_context
-            )
+            await sibling.check(chunk, phase=phase, context=context, lesson_context=lesson_context)
         except BaseException:
             # A v2 block, an unavailable checker, a cancelled task at shutdown:
             # all of them are results or shrugs, none of them is this request's

@@ -36,8 +36,26 @@ def test_selection_is_classified_from_its_actual_answer(key, kind):
     assert result["answerType"] == kind
 
 
-def test_unknown_or_unmarkable_question_is_still_refused():
-    for kind, key in (("unknown_renderer", "a"), ("selection", "not-an-option")):
+def test_an_unknown_renderer_is_repaired_from_its_options():
+    """Since 23 October (b0e29be) a question whose renderer name is unknown
+    but whose options and key are markable is repaired, not dropped."""
+    result = checkpoint_payloads(
+        [
+            {
+                "prompt": "Choose",
+                "answerType": "unknown_renderer",
+                "answerKey": "a",
+                "options": [{"value": "a", "label": "A"}, {"value": "b", "label": "B"}],
+            }
+        ],
+        segment_key="one",
+        strict=True,
+    )[0]
+    assert result["answerType"] == "single_choice"
+
+
+def test_an_unmarkable_question_is_still_refused():
+    for kind, key in (("selection", "not-an-option"), ("selection", None)):
         with pytest.raises(UnclassifiableQuestionError):
             checkpoint_payloads(
                 [

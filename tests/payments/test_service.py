@@ -249,6 +249,8 @@ async def test_webhook_re_verifies_rather_than_trusting_the_body() -> None:
     assert client.verified == [session.reference]
     assert outcome is not None
     assert outcome.invoice_paid is False
+
+
 async def test_a_transfer_is_recorded_by_an_admin_not_claimed_by_the_payer() -> None:
     """verify_reference asks Paystack about a transaction it opened. A bank
     transfer never reaches Paystack, so the only thing that can confirm it is

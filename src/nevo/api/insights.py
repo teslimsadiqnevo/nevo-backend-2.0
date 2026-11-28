@@ -1530,9 +1530,7 @@ async def correct_a_mark(
         "correctedTo": override.corrected_to,
         "reason": override.reason,
         "correctedById": str(actor.id),
-        "correctedByName": " ".join(
-            part for part in (actor.first_name, actor.last_name) if part
-        )
+        "correctedByName": " ".join(part for part in (actor.first_name, actor.last_name) if part)
         or None,
         "occurredAt": override.occurred_at,
     }

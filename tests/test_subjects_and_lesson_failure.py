@@ -80,6 +80,8 @@ def test_the_break_thresholds_are_named_on_the_wire() -> None:
         "comprehension_drop",
         "repeated_errors",
         "replay_accumulation",
+        # A marked miss with a second struggle signal (f15134d, 23 October).
+        "frustration_high",
     ]
     # mild, not low: the code has always emitted mild and nobody could see it.
     assert schemas["BreakSeverity"]["enum"] == ["none", "mild", "medium", "high"]

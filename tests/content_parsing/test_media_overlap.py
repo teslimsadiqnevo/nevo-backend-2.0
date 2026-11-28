@@ -266,7 +266,12 @@ async def test_every_note_names_its_segment_and_its_kind() -> None:
     }
 
 
-async def test_a_full_parse_reports_a_failed_segment_in_the_lesson_notes() -> None:
+async def test_a_full_parse_leaves_every_segments_media_to_the_worker() -> None:
+    """Since 23 October (8564f5d) the parse makes no pictures or audio: it
+    stores the core lesson and hands both to the deferred-media worker, so a
+    provider that would fail cannot fail the parse. A lost picture is
+    reported on its media job instead (test_service.test_a_lost_picture_says_why)."""
+    audio, visuals = FakeAudio(fail_on="Second"), FakeVisuals(fail_on="Second")
     repository = FakeRepository()
     gateway = FakeGateway(
         """
@@ -281,8 +286,8 @@ async def test_a_full_parse_reports_a_failed_segment_in_the_lesson_notes() -> No
     service = ContentParsingService(
         repository=repository,  # type: ignore[arg-type]
         ai_gateway=gateway,  # type: ignore[arg-type]
-        audio_generation=FakeAudio(fail_on="Second"),  # type: ignore[arg-type]
-        visual_generation=FakeVisuals(fail_on="Second"),  # type: ignore[arg-type]
+        audio_generation=audio,  # type: ignore[arg-type]
+        visual_generation=visuals,  # type: ignore[arg-type]
     )
 
     await service.parse(
@@ -292,15 +297,15 @@ async def test_a_full_parse_reports_a_failed_segment_in_the_lesson_notes() -> No
         requested_by_user_id=uuid4(),
     )
 
-    first, second = repository.parsed.segments  # type: ignore[union-attr]
-    assert not first.needs_review
-    assert first.visual_variant is not None
-    assert first.audio_variant is not None
-    assert second.needs_review
-    assert {"audio_generation_failed", "visual_generation_failed"} <= set(second.review_reasons)
+    assert audio.spans == [] and visuals.spans == []
+    for segment in repository.parsed.segments:  # type: ignore[union-attr]
+        assert segment.visual_variant is None and segment.audio_variant is None
+        assert "optional_media_pending_review" in segment.review_reasons
+    sources = repository.parsed.optional_media_sources  # type: ignore[union-attr]
+    assert [source.segment_key for source in sources] == ["one", "two"]
     coded = [
         (note["segment"], note["code"])
         for note in repository.parsed.review_notes  # type: ignore[union-attr]
         if "segment" in note
     ]
-    assert coded == [("two", "audio_generation_failed"), ("two", "visual_generation_failed")]
+    assert coded == []  # nothing failed at parse time, because nothing was made there

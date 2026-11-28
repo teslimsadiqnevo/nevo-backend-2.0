@@ -137,9 +137,7 @@ def _register(client, email, born=date(2001, 5, 1)):
 
 
 def _login(client, email):
-    return client.post(
-        "/api/v1/auth/login/password", json={"email": email, "password": PASSWORD}
-    )
+    return client.post("/api/v1/auth/login/password", json={"email": email, "password": PASSWORD})
 
 
 def test_register_verify_login_and_read_who_i_am(me):
@@ -278,9 +276,7 @@ def test_a_school_cannot_invite_an_address_held_by_an_individual(me):
 
     async def invite():
         async with sessions() as session:
-            await _create_invitation(
-                InvitationRequest(email=email), object(), session, None
-            )
+            await _create_invitation(InvitationRequest(email=email), object(), session, None)
 
     with pytest.raises(HTTPException) as refused:
         asyncio.run(invite())

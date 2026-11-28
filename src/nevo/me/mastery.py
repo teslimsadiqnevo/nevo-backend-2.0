@@ -80,6 +80,14 @@ async def _level_rows(session: AsyncSession, learner: User):
 
 
 async def concept_levels(session: AsyncSession, learner: User) -> list[ConceptLevel]:
+    """Every concept of the learner's own with any evidence, levels or not.
+
+    A concept worked on with nothing observed at any level is listed with no
+    levels, never dropped: absent and `not` are different facts and the
+    screens draw them differently (harness spec section 4, the
+    mastery-absent-on-every-level scenario).
+    """
+
     return [
         ConceptLevel(
             concept_id=item.concept_id,
@@ -89,7 +97,6 @@ async def concept_levels(session: AsyncSession, learner: User) -> list[ConceptLe
             levels=dict(item.levels),
         )
         for item in await read.read_learner(session, learner.id, concepts=learner_concepts(learner))
-        if item.levels
     ]
 
 

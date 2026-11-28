@@ -41,8 +41,12 @@ def test_multi_key_remains_multiple_and_unknown_upload_is_refused():
         checkpoint_payloads([question], segment_key="s", strict=True)[0]["answerType"]
         == "multiple_choice"
     )
-    with pytest.raises(UnclassifiableQuestionError):
-        checkpoint_payloads([{**question, "answerType": "guess"}], segment_key="s", strict=True)
+    # An unknown renderer name is repaired from the key and options (b0e29be,
+    # 23 October); a question with no key is still refused.
+    repaired = checkpoint_payloads(
+        [{**question, "answerType": "guess"}], segment_key="s", strict=True
+    )
+    assert repaired[0]["answerType"] == "multiple_choice"
     with pytest.raises(UnclassifiableQuestionError):
         checkpoint_payloads([{**question, "answerKey": None}], segment_key="s", strict=True)
 
@@ -88,7 +92,22 @@ def test_safety_stamp_survives_renderer_validation():
 
 def test_choice_is_per_segment_and_partial_updates_preserve_other_choices():
     sitting = SimpleNamespace(delivery_state={"engineConfig": {}})
-    first, second = SimpleNamespace(id="one"), SimpleNamespace(id="two")
+
+    # A choice of modality only stands where the segment can deliver it
+    # (segment_choice checks student_modalities), so both can play audio.
+    def segment(key):
+        return SimpleNamespace(
+            id=key,
+            body="Text",
+            content_type="explanatory_text",
+            available_modalities=["text", "audio"],
+            audio_variant={"audioUrl": f"https://example.org/{key}.mp3"},
+            visual_variant=None,
+            interactive_variant=None,
+            calculation_variant=None,
+        )
+
+    first, second = segment("one"), segment("two")
     save_choice(sitting, first, SegmentChoice(modality="audio", slower=True))
     save_choice(sitting, first, SegmentChoice(depth="simplified"))
     assert segment_choice(sitting, first)["modality"] == "audio"

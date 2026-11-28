@@ -25,7 +25,7 @@ def _repo_text_files(*roots: Path):
             if not path.is_file() or path.suffix.lower() not in suffixes:
                 continue
             parts = set(path.parts)
-            if ".venv" in parts or "__pycache__" in parts or ".git" in parts:
+            if parts & {".venv", "__pycache__", ".git", "node_modules", "dist"}:
                 continue
             yield path
 
@@ -80,7 +80,7 @@ def test_ops_design_palette_avoids_old_status_tokens() -> None:
             continue
         parts = {part.casefold() for part in path.parts}
         name = path.name.casefold()
-        if ".venv" in parts or "__pycache__" in parts or ".git" in parts:
+        if parts & {".venv", "__pycache__", ".git", "node_modules", "dist"}:
             continue
         if "ops" not in parts and "ops" not in name and not name.startswith("j"):
             continue

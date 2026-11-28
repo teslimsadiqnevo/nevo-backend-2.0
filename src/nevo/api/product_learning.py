@@ -1374,9 +1374,7 @@ async def _with_safety_passages(
         body["flaggedPassages"] = flagged
     if refused:
         body["refusedPassages"] = refused
-    marked = {
-        str(item.id) for item in segments if "safety_flagged" in (item.review_reasons or ())
-    }
+    marked = {str(item.id) for item in segments if "safety_flagged" in (item.review_reasons or ())}
     for segment in body.get("segments") or []:
         if isinstance(segment, dict) and segment.get("id") in marked:
             segment["safetyFlagged"] = True
@@ -1991,7 +1989,7 @@ async def start_lesson_session(
     if progress is None:
         from nevo.intelligence.progression import next_work
 
-        starting = await next_work(session, actor, lesson_id=lesson_id)
+        starting = await next_work(session, actor, lesson_id=lesson_id, trace=True)
         progress = LessonProgress(
             student_id=actor.id,
             lesson_id=lesson_id,
@@ -3429,9 +3427,7 @@ async def _queue_upload(
                 # /me: the parser releases flagged text to a learner's own
                 # upload rather than holding it for a school (ruling A).
                 **(
-                    {"sourceMetadata": {"meAudience": "individual"}}
-                    if is_individual(actor)
-                    else {}
+                    {"sourceMetadata": {"meAudience": "individual"}} if is_individual(actor) else {}
                 ),
             },
         )

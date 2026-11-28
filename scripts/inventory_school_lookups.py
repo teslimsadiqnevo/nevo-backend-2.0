@@ -112,11 +112,7 @@ def _names_a_school(node: ast.AST) -> bool:
         if node.attr in SCHOOL_NAMES:
             return True
         # School.id
-        return (
-            node.attr == "id"
-            and isinstance(node.value, ast.Name)
-            and node.value.id == "School"
-        )
+        return node.attr == "id" and isinstance(node.value, ast.Name) and node.value.id == "School"
     if isinstance(node, ast.Name):
         return node.id in SCHOOL_NAMES
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):

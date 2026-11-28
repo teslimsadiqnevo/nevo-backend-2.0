@@ -23,7 +23,8 @@ def _school_with_people(sessions):
     async def run():
         async with sessions.begin() as session:
             school = School(
-                name="S", school_code=uuid.uuid4().hex[:4].upper(),
+                name="S",
+                school_code=uuid.uuid4().hex[:4].upper(),
                 school_url_slug=f"s-{uuid.uuid4().hex[:8]}",
             )
             session.add(school)
@@ -31,9 +32,12 @@ def _school_with_people(sessions):
 
             def person(role, **extra):
                 return User(
-                    school_id=school.id, role=role, status="active",
+                    school_id=school.id,
+                    role=role,
+                    status="active",
                     auth_method="email_password",
-                    email=f"{role}-{uuid.uuid4().hex[:6]}@nevolearning-tests.com", **extra,
+                    email=f"{role}-{uuid.uuid4().hex[:6]}@nevolearning-tests.com",
+                    **extra,
                 )
 
             people = {
@@ -41,7 +45,10 @@ def _school_with_people(sessions):
                 "ls_admin": person("other_admin"),
                 "teacher": person("teacher"),
                 "child": User(
-                    school_id=school.id, role="student", status="active", auth_method="pin",
+                    school_id=school.id,
+                    role="student",
+                    status="active",
+                    auth_method="pin",
                     login_identifier=f"NV-{uuid.uuid4().hex[:6]}",
                 ),
             }
@@ -57,7 +64,8 @@ def _school_with_people(sessions):
 
             session.add(
                 LearningSupportGrant(
-                    school_id=school.id, holder_user_id=people["ls_admin"].id,
+                    school_id=school.id,
+                    holder_user_id=people["ls_admin"].id,
                     granted_by_user_id=people["ls_admin"].id,
                 )
             )
@@ -123,8 +131,13 @@ def _event(session, school_id, student_id, *, action="block", categories=("self_
     from nevo.db.models.safety import ContentSafetyEvent
 
     return ContentSafetyEvent(
-        school_id=school_id, student_id=student_id, phase="input:ask_nevo",
-        action=action, categories=list(categories), policy_version="t", model="t",
+        school_id=school_id,
+        student_id=student_id,
+        phase="input:ask_nevo",
+        action=action,
+        categories=list(categories),
+        policy_version="t",
+        model="t",
     )
 
 
@@ -221,7 +234,9 @@ def test_a_failing_sync_keeps_one_notice_until_a_sync_succeeds(me):
     async def fail(reason):
         async with sessions.begin() as session:
             await _notify_failed_sync_once(
-                session, school_id=school_id, provider=SsoProvider.GOOGLE,
+                session,
+                school_id=school_id,
+                provider=SsoProvider.GOOGLE,
                 description=f"Google refused the last sync: {reason}",
                 failed_at=datetime.now(UTC),
             )
@@ -231,7 +246,8 @@ def test_a_failing_sync_keeps_one_notice_until_a_sync_succeeds(me):
     asyncio.run(fail("third"))
 
     notices = [
-        n for n in _notices(sessions, people["plain_admin"], "sso_needs_attention")
+        n
+        for n in _notices(sessions, people["plain_admin"], "sso_needs_attention")
         if n.title == FAILED_SYNC_TITLE
     ]
     assert len(notices) == 1
@@ -241,7 +257,9 @@ def test_a_failing_sync_keeps_one_notice_until_a_sync_succeeds(me):
         async with sessions.begin() as session:
             session.add(
                 RosterSyncRun(
-                    school_id=school_id, provider=SsoProvider.GOOGLE, status="completed",
+                    school_id=school_id,
+                    provider=SsoProvider.GOOGLE,
+                    status="completed",
                     started_at=datetime.now(UTC) + timedelta(seconds=1),
                     completed_at=datetime.now(UTC) + timedelta(seconds=1),
                 )
@@ -251,8 +269,11 @@ def test_a_failing_sync_keeps_one_notice_until_a_sync_succeeds(me):
     asyncio.run(asyncio.sleep(1.2))
     asyncio.run(fail("after recovery"))
 
-    count = len([
-        n for n in _notices(sessions, people["plain_admin"], "sso_needs_attention")
-        if n.title == FAILED_SYNC_TITLE
-    ])
+    count = len(
+        [
+            n
+            for n in _notices(sessions, people["plain_admin"], "sso_needs_attention")
+            if n.title == FAILED_SYNC_TITLE
+        ]
+    )
     assert count == 2

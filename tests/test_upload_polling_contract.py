@@ -119,8 +119,13 @@ def test_the_parser_reports_that_stage_before_it_makes_the_media() -> None:
 
     source = inspect.getsource(ContentParsingService.parse)
 
+    # Pictures and audio left the parse for the deferred-media worker on
+    # 23 October (8564f5d); what the parse still does after reporting the
+    # stage is prepare each segment's depth and split off the optional media.
     assert "UploadStage.PREPARING_ADAPTATIONS" in source
-    assert source.index("UploadStage.PREPARING_ADAPTATIONS") < source.index("_generate_media")
+    stage = source.index("UploadStage.PREPARING_ADAPTATIONS")
+    assert stage < source.index("_generate_segment_depth")
+    assert stage < source.index("core_only")
 
 
 def test_a_progress_report_that_fails_does_not_cost_the_lesson() -> None:

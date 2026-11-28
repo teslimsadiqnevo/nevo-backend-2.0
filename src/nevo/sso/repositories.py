@@ -816,9 +816,7 @@ async def _notify_failed_sync_once(
         )
         if last_success is not None:
             query = query.where(Notification.created_at > last_success)
-        existing = await session.scalar(
-            query.order_by(Notification.created_at.desc()).limit(1)
-        )
+        existing = await session.scalar(query.order_by(Notification.created_at.desc()).limit(1))
         if existing is not None:
             existing.description = description
             continue

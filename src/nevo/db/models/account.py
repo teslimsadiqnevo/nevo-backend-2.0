@@ -40,6 +40,7 @@ from nevo.domain.accounts.vocabulary import (
 )
 from nevo.domain.billing.vocabulary import PaymentSource, PricingPlan, SubscriptionTier
 from nevo.domain.consent.vocabulary import ConsentConfirmationSource
+from nevo.synthetic import RESERVED_ADDRESS_SQL
 
 user_role_enum = Enum(
     UserRole,
@@ -153,6 +154,12 @@ class School(TimestampMixin, Base):
         enrollment_band_enum,
         nullable=True,
     )
+    #: Seeded test data (nevo.synthetic). Set only by the seeder; every
+    #: report reads the reporting schema, whose views leave these out, and
+    #: a seeded school is never invoiced or chased. Migration 0157.
+    synthetic: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     is_founding_partner: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
@@ -256,6 +263,11 @@ class User(TimestampMixin, Base):
             "account_type in ('school', 'individual')",
             name="account_type_kind",
         ),
+        # A seeded account can never hold a deliverable address.
+        CheckConstraint(
+            f"NOT synthetic OR email IS NULL OR {RESERVED_ADDRESS_SQL}",
+            name="synthetic_address_reserved",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -283,6 +295,11 @@ class User(TimestampMixin, Base):
     #: When a /me learner accepted the terms at sign-up, and which version.
     #: Lydia's ruling D rests on it: an adult's acceptance is their own
     #: agreement to their material leaving Nigeria. Null on school accounts.
+    #: Seeded test data (nevo.synthetic). Set only by the seeder, which
+    #: refuses to write any account without it. Migration 0157.
+    synthetic: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     terms_accepted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

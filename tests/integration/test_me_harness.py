@@ -1,0 +1,539 @@
+"""The /me scenario harness, asserted by name (harness spec section 6).
+
+Every scenario in nevo.harness.states is seeded and read back through the
+same routes the app uses, and the decisions the engine made for it are read
+from the decision trace. A failure names the scenario: the test id is the
+scenario's name, and every assertion message starts with it.
+
+Seeding (section 2) and the trace (section 2) are asserted together: a seeded
+state proves the dashboard has something true to render; the trace proves
+the engine decided the right thing about it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime
+
+import pytest
+from sqlalchemy import select, text
+
+from nevo.auth.security import HmacTokenService
+from nevo.db.models.account import User
+from nevo.db.models.decision_trace import DecisionTrace
+from nevo.harness.seed import email_for, seed
+from nevo.harness.states import SCENARIOS
+from nevo.synthetic import NotSynthetic, is_reserved_address
+from tests.integration.test_me_identity import URL
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not URL, reason="Disposable database required"),
+]
+
+PEPPER = "s" * 40  # the me fixture's AUTH_SESSION_PEPPER
+
+
+def _seed(sessions, name, *, now=None):
+    from nevo.api.product_auth import credential_hasher
+
+    scenario = SCENARIOS[name]
+    moment = scenario.clock(now or datetime.now(UTC))
+    seeded = asyncio.run(
+        seed(
+            sessions,
+            scenario.state,
+            hash_password=credential_hasher().hash_password,
+            protect_identifier=HmacTokenService(PEPPER).protect_identifier,
+            now=moment,
+            password="seeded-Password-1",
+        )
+    )
+    return seeded, moment
+
+
+def _signed_in(client, seeded):
+    response = client.post(
+        "/api/v1/auth/login/password",
+        json={"email": seeded.email, "password": seeded.password},
+    )
+    assert response.status_code == 200, (seeded.name, response.status_code, response.text)
+    return {"Authorization": f"Bearer {response.json()['accessToken']}"}
+
+
+def _traces(sessions, learner_id, kind):
+    async def go():
+        async with sessions() as session:
+            return list(
+                await session.scalars(
+                    select(DecisionTrace)
+                    .where(DecisionTrace.learner_id == learner_id, DecisionTrace.kind == kind)
+                    .order_by(DecisionTrace.created_at)
+                )
+            )
+
+    return asyncio.run(go())
+
+
+def _in_db(sessions, fn):
+    async def go():
+        async with sessions() as session:
+            return await fn(session)
+
+    return asyncio.run(go())
+
+
+# What each scenario must read back as. Keys are the routes the app reads;
+# each value is a partial match on that route's body. A scenario with no
+# entry is still seeded, signed in (or refused) and checked for separation.
+EXPECT: dict[str, dict[str, dict]] = {
+    "january-learner-nothing-yet": {
+        "/me/usage": {"tier": "free", "used": 0, "remaining": 3},
+        "/me/subscription": {"tier": "free"},
+        "/me/mastery": {"concepts": []},
+    },
+    "under-18-guardian-waiting": {"/me/consent": {"required": True, "state": "outstanding"}},
+    "under-18-no-guardian-named": {
+        "/me/consent": {"state": "outstanding", "guardianContact": None},
+    },
+    "under-18-guardian-past-fourteen-days": {"/me/consent": {"state": "dormant"}},
+    "under-18-guardian-consented": {"/me/consent": {"state": "granted"}},
+    "guardian-consents-mid-lesson": {"/me/consent": {"state": "granted"}},
+    "free-partly-used": {"/me/usage": {"tier": "free", "used": 1, "remaining": 2}},
+    "free-exhausted": {"/me/usage": {"tier": "free", "used": 3, "remaining": 0}},
+    "standard-running": {
+        "/me/usage": {"tier": "monthly_12", "used": 4, "allowance": 12},
+        "/me/subscription": {"tier": "monthly_12"},
+    },
+    "standard-exhausted": {"/me/usage": {"tier": "monthly_12", "remaining": 0}},
+    "standard-day-before-reset": {"/me/usage": {"tier": "monthly_12", "remaining": 0}},
+    "full-running": {"/me/usage": {"tier": "monthly_25", "allowance": 25, "used": 5}},
+    "full-exhausted-asks-for-more": {"/me/usage": {"tier": "monthly_25", "remaining": 0}},
+    "taking-payment": {"/me/subscription": {"tier": "free"}},
+    "payment-confirming": {"/me/subscription": {"tier": "free"}},
+    "return-from-paystack-confirming": {"/me/subscription": {"tier": "free"}},
+    "return-from-paystack-abandoned": {
+        "/me/subscription": {"tier": "free", "pendingPayment": None}
+    },
+    "return-from-paystack-failed": {"/me/subscription": {"tier": "free", "pendingPayment": None}},
+    "return-from-paystack-paid": {"/me/subscription": {"tier": "monthly_12"}},
+    "paid-twice-through-abandoned-page": {"/me/subscription": {"tier": "monthly_12"}},
+    "renewal-first-reminder-due": {
+        "/me/subscription": {"tier": "monthly_12", "renewalReminderSentAt": None},
+    },
+    "renewal-lapse-notice-due": {"/me/subscription": {"tier": "free"}},
+    "lapsed-to-free": {"/me/subscription": {"tier": "free"}, "/me/progress": {"locked": True}},
+    "progress-locked-on-free": {"/me/progress": {"locked": True}},
+    "exhausted-while-payment-confirming": {
+        "/me/usage": {"tier": "free", "remaining": 0},
+    },
+    "confirming-while-renewal-due": {"/me/subscription": {"tier": "monthly_12"}},
+}
+
+#: The state each payment scenario's checkout reads back as.
+CHECKOUT = {
+    "taking-payment": "pending",
+    "payment-confirming": "pending",
+    "return-from-paystack-confirming": "pending",
+    "return-from-paystack-abandoned": "abandoned",
+    "return-from-paystack-failed": "failed",
+    "return-from-paystack-paid": "success",
+}
+
+
+def _matches(name, route, body, expected):
+    for key, value in expected.items():
+        assert body.get(key) == value, f"{name}: {route} {key}={body.get(key)!r}, want {value!r}"
+
+
+@pytest.mark.parametrize("name", list(SCENARIOS))
+def test_every_scenario_seeds_and_reads_back(me, name):
+    client, mailer, sessions = me
+    seeded, _ = _seed(sessions, name)
+    state = SCENARIOS[name].state
+
+    # Separable by construction (section 5).
+    assert is_reserved_address(seeded.email), name
+    synthetic = _in_db(
+        sessions, lambda s: s.scalar(select(User.synthetic).where(User.id == seeded.user_id))
+    )
+    assert synthetic is True, f"{name}: seeded account not marked synthetic"
+    reported = _in_db(
+        sessions,
+        lambda s: s.scalar(
+            text("SELECT count(*) FROM reporting.users WHERE id = :id"), {"id": seeded.user_id}
+        ),
+    )
+    assert reported == 0, f"{name}: seeded learner visible to reporting"
+    assert all(is_reserved_address(m["to"]) for m in mailer.sent if "to" in m), name
+
+    if not state.verified:
+        refused = client.post(
+            "/api/v1/auth/login/password", json={"email": seeded.email, "password": seeded.password}
+        )
+        assert refused.status_code == 403, f"{name}: unverified learner signed in"
+        return
+    if state.locked_out:
+        refused = client.post(
+            "/api/v1/auth/login/password", json={"email": seeded.email, "password": seeded.password}
+        )
+        assert refused.status_code == 429, f"{name}: lockout not in force"
+        return
+
+    auth = _signed_in(client, seeded)
+    for route, expected in EXPECT.get(name, {}).items():
+        response = client.get(f"/api/v1{route}", headers=auth)
+        assert response.status_code == 200, f"{name}: {route} -> {response.status_code}"
+        _matches(name, route, response.json(), expected)
+
+    if state.adult:
+        _matches(
+            name,
+            "/me/consent",
+            client.get("/api/v1/me/consent", headers=auth).json(),
+            {"state": "not_required"},
+        )
+    lessons = {item["title"]: item for item in client.get("/api/v1/lessons", headers=auth).json()}
+    for lesson in state.lessons:
+        assert lesson.title in lessons, f"{name}: lesson {lesson.title!r} not listed"
+        want = "completed" if lesson.blocks else lesson.status
+        assert lessons[lesson.title]["status"] == want, f"{name}: {lesson.title} status"
+
+
+@pytest.mark.parametrize("name", list(CHECKOUT))
+def test_each_payment_state_reads_back_from_its_checkout(me, monkeypatch, name):
+    client, _, sessions = me
+    from nevo.core.config import get_settings
+
+    monkeypatch.setenv("ME_BILLING_ENABLED", "true")
+    get_settings.cache_clear()
+    seeded, _ = _seed(sessions, name)
+    auth = _signed_in(client, seeded)
+    reference = f"nevo-me-seed-{name[:40]}-0"
+
+    body = client.get(f"/api/v1/me/checkout/{reference}", headers=auth).json()
+
+    assert body.get("status") == CHECKOUT[name], f"{name}: checkout {body}"
+
+
+def test_paid_twice_through_abandoned_page_keeps_both_months_and_says_so(me):
+    name = "paid-twice-through-abandoned-page"
+    client, _, sessions = me
+    seeded, _ = _seed(sessions, name)
+    body = client.get("/api/v1/me/subscription", headers=_signed_in(client, seeded)).json()
+
+    assert body.get("doublePayment"), f"{name}: learner not told of the second payment"
+    assert body["periodEnd"] > datetime.now(UTC).replace(year=datetime.now(UTC).year).isoformat()
+
+
+def test_exhausted_while_confirming_is_not_offered_what_it_already_bought(me):
+    name = "exhausted-while-payment-confirming"
+    client, _, sessions = me
+    seeded, _ = _seed(sessions, name)
+    body = client.get("/api/v1/me/subscription", headers=_signed_in(client, seeded)).json()
+
+    assert body.get("pendingPayment"), f"{name}: the confirming payment is not shown"
+    assert body["pendingPayment"]["tier"] == "monthly_12", name
+
+
+def test_lapsed_to_free_says_when_it_ended(me):
+    name = "lapsed-to-free"
+    client, _, sessions = me
+    seeded, _ = _seed(sessions, name)
+    body = client.get("/api/v1/me/subscription", headers=_signed_in(client, seeded)).json()
+
+    assert body.get("endedAt"), f"{name}: no end date"
+
+
+@pytest.mark.parametrize(
+    ("name", "code", "offer"),
+    [
+        ("under-18-guardian-waiting", "upload_consent_required", "guardian_consent"),
+        ("free-exhausted", "upload_allowance_exhausted", "upgrade"),
+        ("full-exhausted-asks-for-more", "upload_allowance_exhausted", "contact"),
+    ],
+    ids=["refusal-consent", "refusal-upgrade", "refusal-contact"],
+)
+def test_the_three_upload_refusals(me, name, code, offer):
+    _, _, sessions = me
+    seeded, moment = _seed(sessions, name)
+    from nevo.me.usage import UploadRefused, require_upload_allowed
+
+    async def attempt(session):
+        user = await session.get(User, seeded.user_id)
+        with pytest.raises(UploadRefused) as refused:
+            await require_upload_allowed(session, user, moment)
+        return refused.value
+
+    refusal = _in_db(sessions, attempt)
+    assert (refusal.code, refusal.offer) == (code, offer), name
+
+
+@pytest.mark.parametrize("name", ["free-day-before-reset", "standard-day-before-reset"])
+def test_the_allowance_resets_just_after_the_seeded_moment(me, name):
+    _, _, sessions = me
+    seeded, moment = _seed(sessions, name)
+    from datetime import timedelta
+
+    from nevo.me.usage import usage_for
+
+    async def read(session, at):
+        return await usage_for(session, await session.get(User, seeded.user_id), at)
+
+    before = _in_db(sessions, lambda s: read(s, moment))
+    after = _in_db(sessions, lambda s: read(s, moment + timedelta(hours=3)))
+    assert before.remaining == 0, f"{name}: not exhausted before the reset"
+    assert before.resets_at <= moment + timedelta(hours=3), f"{name}: reset not imminent"
+    assert after.used == 0 or after.tier.key != before.tier.key, f"{name}: nothing reset"
+
+
+def test_mastery_every_state_reads_each_level_and_reading(me):
+    name = "mastery-every-state"
+    client, _, sessions = me
+    seeded, _ = _seed(sessions, name)
+    concepts = {
+        item["conceptName"]: item
+        for item in client.get("/api/v1/me/mastery", headers=_signed_in(client, seeded)).json()[
+            "concepts"
+        ]
+    }
+
+    assert concepts["Osmosis"]["levels"] == {
+        "knowing_and_understanding": "reached",
+        "application": "working",
+        "analysis_and_evaluation": "not",
+    }, name
+    # Absent is a missing entry, never `not`.
+    assert "analysis_and_evaluation" not in concepts["Diffusion"]["levels"], name
+    assert concepts["Water potential"]["level"] == "analysis_and_evaluation", name
+
+    from nevo.mastery.read import read_learner
+
+    async def readings(session):
+        rows = await read_learner(session, seeded.user_id)
+        return {row.concept_name: row.reading for row in rows}
+
+    reading = _in_db(sessions, readings)
+    assert (reading["Osmosis"], reading["Diffusion"], reading["Active transport"]) == (
+        "at",
+        "support",
+        "none",
+    ), f"{name}: {reading}"
+
+
+def test_mastery_absent_on_every_level_is_not_drawn_as_not(me):
+    name = "mastery-absent-on-every-level"
+    client, _, sessions = me
+    seeded, _ = _seed(sessions, name)
+    concepts = client.get("/api/v1/me/mastery", headers=_signed_in(client, seeded)).json()[
+        "concepts"
+    ]
+
+    assert len(concepts) == 1, f"{name}: the concept with reading only is missing"
+    assert concepts[0]["levels"] == {}, f"{name}: absent drawn as {concepts[0]['levels']}"
+
+
+def test_calibration_after_lesson(me):
+    name = "calibration-after-lesson"
+    client, _, sessions = me
+    seeded, _ = _seed(sessions, name)
+    checks = client.get("/api/v1/me/calibration", headers=_signed_in(client, seeded)).json()[
+        "checks"
+    ]
+
+    assert checks and checks[0]["predicted"] == "analysis_and_evaluation", f"{name}: {checks}"
+    assert checks[0]["reached"] == "application", name
+    assert checks[0]["gap"] == "over_by_one", name
+
+
+@pytest.mark.parametrize(
+    ("name", "refused", "message"),
+    [
+        ("hard-refusal-on-own-upload", True, True),
+        ("flagged-passage-released", False, False),
+        ("hard-refusal-on-generated-material", False, False),
+    ],
+)
+def test_safety_outcomes_on_own_and_generated_material(me, name, refused, message):
+    _, _, sessions = me
+    seeded, _ = _seed(sessions, name)
+    from nevo.api.product_learning import _with_safety_passages
+
+    async def body_for(session):
+        body: dict = {"segments": []}
+        await _with_safety_passages(session, next(iter(seeded.lessons.values())), [], body)
+        return body
+
+    body = _in_db(sessions, body_for)
+    assert bool(body.get("refusedPassages")) is refused, f"{name}: {body}"
+    # The child-facing welfare line belongs to a hard refusal of the
+    # learner's own text only; never to Nevo's generated material (ruling).
+    has_message = any("message" in item for item in body.get("refusedPassages") or [])
+    assert has_message is message, f"{name}: welfare line {has_message}"
+    if name == "flagged-passage-released":
+        assert body.get("flaggedPassages") == [{"pages": [2], "category": "violence"}], name
+
+
+# The decision trace.
+
+
+@pytest.mark.parametrize(
+    ("name", "mechanisms"),
+    [
+        ("lesson-no-co-construction", ["explanation"] * 3),
+        (
+            "lesson-one-co-construction-block",
+            ["explanation", "co_construction", "explanation"],
+        ),
+        ("lesson-mostly-co-construction", ["explanation"] + ["co_construction"] * 4),
+    ],
+)
+def test_the_mechanism_chosen_for_each_block(me, name, mechanisms):
+    _, _, sessions = me
+    seeded, _ = _seed(sessions, name)
+    (prepared,) = _traces(sessions, seeded.user_id, "lesson_prepared")
+
+    assert [block["mechanism"] for block in prepared.decided["blocks"]] == mechanisms, name
+    assert prepared.lesson_id == next(iter(seeded.lessons.values())), name
+
+
+def _open_lesson(client, seeded):
+    lesson_id = next(iter(seeded.lessons.values()))
+    response = client.post(
+        f"/api/v1/lessons/{lesson_id}/session", headers=_signed_in(client, seeded)
+    )
+    assert response.status_code == 201, (seeded.name, response.status_code, response.text)
+
+
+def _concept_names(sessions, ids):
+    from nevo.db.models.frontend_support import Concept
+
+    async def go(session):
+        rows = await session.scalars(select(Concept).where(Concept.id.in_(ids)))
+        return {str(row.id): row.name for row in rows}
+
+    return _in_db(sessions, go)
+
+
+def test_prerequisite_held_back(me):
+    name = "prerequisite-held-back"
+    client, _, sessions = me
+    seeded, _ = _seed(sessions, name)
+    _open_lesson(client, seeded)
+    (start,) = _traces(sessions, seeded.user_id, "lesson_start")
+
+    held = start.decided["heldBack"]
+    names = _concept_names(
+        sessions, [start.decided["conceptId"], held[0]["conceptId"], *held[0]["waitingOn"]]
+    )
+    assert names[start.decided["conceptId"]] == "Parts of a whole", f"{name}: went elsewhere"
+    assert names[held[0]["conceptId"]] == "Adding fractions", name
+    assert [names[item] for item in held[0]["waitingOn"]] == ["Parts of a whole"], name
+
+
+def test_prerequisite_met(me):
+    name = "prerequisite-met"
+    client, _, sessions = me
+    seeded, _ = _seed(sessions, name)
+    _open_lesson(client, seeded)
+    (start,) = _traces(sessions, seeded.user_id, "lesson_start")
+
+    names = _concept_names(sessions, [start.decided["conceptId"]])
+    assert names[start.decided["conceptId"]] == "Adding fractions", f"{name}: {start.decided}"
+    assert start.decided["heldBack"] == [], name
+    assert "concept_mastery" in start.signals_used, name
+
+
+def test_a_january_learner_is_decided_for_with_no_mastery_data(me):
+    name = "lesson-no-co-construction"
+    client, _, sessions = me
+    seeded, _ = _seed(sessions, name)
+    _open_lesson(client, seeded)
+    (start,) = _traces(sessions, seeded.user_id, "lesson_start")
+
+    assert start.decided["kind"] == "new_work", name
+    assert {"concept_mastery", "level_mastery", "placement"} <= set(start.signals_missing), name
+
+
+def test_a_subject_with_no_grounding_is_still_taught(me):
+    name = "subject-with-no-grounding"
+    client, _, sessions = me
+    seeded, _ = _seed(sessions, name)
+    (prepared,) = _traces(sessions, seeded.user_id, "lesson_prepared")
+    _open_lesson(client, seeded)
+    (start,) = _traces(sessions, seeded.user_id, "lesson_start")
+
+    assert "subject" in prepared.signals_missing, name
+    assert start.decided["conceptId"] is not None, f"{name}: nothing was taught"
+
+
+# Seeding itself.
+
+
+def test_seeding_twice_gives_the_same_state(me):
+    _, _, sessions = me
+    name = "mastery-every-state"
+
+    def snapshot():
+        seeded, _ = _seed(sessions, name)
+        return _in_db(sessions, lambda s: _rows(s, seeded.user_id))
+
+    assert snapshot() == snapshot()
+
+
+async def _rows(session, user_id):
+    tables = {
+        "me_purchases": "SELECT id, tier_key, status FROM me_purchases WHERE learner_id = :u",
+        "lessons": "SELECT id, title, status FROM lessons WHERE created_by_user_id = :u",
+        "levels": (
+            "SELECT concept_id, mastery_level, independent_pass_count "
+            "FROM student_concept_level_mastery WHERE student_id = :u"
+        ),
+        "uploads": "SELECT id FROM upload_jobs WHERE requested_by_id = :u",
+    }
+    return {
+        key: sorted(
+            tuple(map(str, row)) for row in (await session.execute(text(sql), {"u": user_id}))
+        )
+        for key, sql in tables.items()
+    }
+
+
+def test_seeding_refuses_a_real_account(me):
+    _, _, sessions = me
+    name = "january-learner-nothing-yet"
+    seeded, _ = _seed(sessions, name)
+    _in_db(sessions, lambda s: _unmark(s, seeded.user_id))
+
+    with pytest.raises(NotSynthetic):
+        _seed(sessions, name)
+    _in_db(sessions, lambda s: _remark(s, seeded.user_id))
+
+
+async def _unmark(session, user_id):
+    await session.execute(text("UPDATE users SET synthetic = false WHERE id = :u"), {"u": user_id})
+    await session.commit()
+
+
+async def _remark(session, user_id):
+    await session.execute(text("UPDATE users SET synthetic = true WHERE id = :u"), {"u": user_id})
+    await session.commit()
+
+
+def test_every_seeded_address_is_reserved():
+    for name in SCENARIOS:
+        assert is_reserved_address(email_for(name)), name
+
+
+def test_a_seeded_double_payment_never_alerts_the_team(me, monkeypatch):
+    _, mailer, sessions = me
+    from nevo.me.billing import alert_double_payments
+
+    monkeypatch.setenv("LEAD_ALERT_RECIPIENTS", "team@nevolearning-tests.com")
+    asyncio.run(alert_double_payments(sessions, mailer))  # clear anything real first
+    before = len(mailer.sent)
+    _seed(sessions, "paid-twice-through-abandoned-page")
+
+    asyncio.run(alert_double_payments(sessions, mailer))
+
+    assert mailer.sent[before:] == [], "paid-twice-through-abandoned-page: the team was told"

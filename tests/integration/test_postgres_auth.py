@@ -73,7 +73,8 @@ def session_draft(
         id=uuid.uuid4(),
         user_id=user_id,
         role=role,
-        token_digest=token_character * 64,
+        # Unique per run: the digest column is unique and these tests commit.
+        token_digest=token_character * 32 + uuid.uuid4().hex,
         created_at=now,
         last_seen_at=now,
         expires_at=now + timedelta(hours=2),

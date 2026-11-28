@@ -85,8 +85,7 @@ async def main(*, apply: bool, every_failure: bool, limit: int | None) -> None:
                 await session.scalars(
                     select(NotificationEmailDelivery).where(
                         NotificationEmailDelivery.delivered_at.is_(None),
-                        NotificationEmailDelivery.attempt_count
-                        >= NOTIFICATION_MAX_ATTEMPTS,
+                        NotificationEmailDelivery.attempt_count >= NOTIFICATION_MAX_ATTEMPTS,
                     )
                 )
             )
@@ -100,8 +99,10 @@ async def main(*, apply: bool, every_failure: bool, limit: int | None) -> None:
                 )
             )
 
-        print(f"Found {len(notifications)} notification email(s) and "
-              f"{len(consent)} consent notification(s) that gave up.\n")
+        print(
+            f"Found {len(notifications)} notification email(s) and "
+            f"{len(consent)} consent notification(s) that gave up.\n"
+        )
 
         chosen_notifications = []
         for row in notifications:
@@ -133,8 +134,10 @@ async def main(*, apply: bool, every_failure: bool, limit: int | None) -> None:
                 print(f"  {count:4d}  {reason}")
             print()
 
-        print(f"Would requeue {len(chosen_notifications)} notification email(s) "
-              f"and {len(chosen_consent)} consent notification(s).")
+        print(
+            f"Would requeue {len(chosen_notifications)} notification email(s) "
+            f"and {len(chosen_consent)} consent notification(s)."
+        )
 
         if not apply:
             print("\nDry run. Nothing written. Re-run with --apply.")
@@ -190,9 +193,7 @@ async def main(*, apply: bool, every_failure: bool, limit: int | None) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--apply", action="store_true", help="write the changes (default: dry run)"
-    )
+    parser.add_argument("--apply", action="store_true", help="write the changes (default: dry run)")
     parser.add_argument(
         "--every-failure",
         action="store_true",
@@ -208,6 +209,4 @@ if __name__ == "__main__":
         help="requeue at most this many of each, to try a few first",
     )
     args = parser.parse_args()
-    asyncio.run(
-        main(apply=args.apply, every_failure=args.every_failure, limit=args.limit)
-    )
+    asyncio.run(main(apply=args.apply, every_failure=args.every_failure, limit=args.limit))

@@ -20,6 +20,8 @@ async def test_class_teacher_can_read_profile_without_support_grant(monkeypatch)
     grant = AsyncMock()
     monkeypatch.setattr(product_learning, "require_student_access", access)
     monkeypatch.setattr(product_learning, "require_learning_support_if_admin", grant)
+    # Without a grant the profile carries no safeguarding acknowledgements.
+    monkeypatch.setattr(product_learning, "holds_learning_support", AsyncMock(return_value=False))
     student = SimpleNamespace(
         id=student_id, first_name="Amara", last_name="Demo", age_band=None, date_of_birth=None
     )
@@ -33,7 +35,12 @@ async def test_class_teacher_can_read_profile_without_support_grant(monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_class_teacher_can_acknowledge_own_pupils_flag(monkeypatch):
+async def test_acknowledging_a_flag_takes_learning_support_even_for_the_class_teacher(
+    monkeypatch,
+):
+    """Since 18 October (1dcf126) a class teacher's own "seen" is personal and
+    needs no grant (mark_flag_seen); acknowledging for the school is Learning
+    Support's, whoever teaches the child."""
     actor = SimpleNamespace(id=uuid4(), role=UserRole.TEACHER)
     flag = SimpleNamespace(
         id=uuid4(),
@@ -45,6 +52,7 @@ async def test_class_teacher_can_acknowledge_own_pupils_flag(monkeypatch):
         generated_at=datetime.now(UTC),
         evidence_series=[],
         action_targets=[],
+        resolved_at=None,
     )
     grant = AsyncMock()
     access = AsyncMock()
@@ -58,7 +66,7 @@ async def test_class_teacher_can_acknowledge_own_pupils_flag(monkeypatch):
     )
     assert result["acknowledged"] is True
     access.assert_awaited_once()
-    grant.assert_not_awaited()
+    grant.assert_awaited_once()
 
 
 @pytest.mark.asyncio

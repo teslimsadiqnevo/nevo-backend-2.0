@@ -1110,9 +1110,7 @@ async def _attach_invited_classes(
     """
     invited = list(
         await session.scalars(
-            select(SchoolInvitationClass).where(
-                SchoolInvitationClass.invitation_id == record.id
-            )
+            select(SchoolInvitationClass).where(SchoolInvitationClass.invitation_id == record.id)
         )
     )
     if not invited:

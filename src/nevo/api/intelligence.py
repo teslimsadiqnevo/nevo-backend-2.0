@@ -1053,7 +1053,7 @@ async def adapt_lesson(
             delivery["breakOffer"] = response.break_suggestion.model_dump(
                 mode="json", by_alias=True
             )
-            # Persist the offered action, not an affective-state label/cue.
+            # Persist the offered action, never a label or cue for how the learner feels.
             delivery["breakOffer"]["triggeredThresholds"] = []
             delivery["breakOfferAt"] = now.isoformat()
         elif previous_offer:
@@ -1099,6 +1099,30 @@ async def adapt_lesson(
                     for item in evidence
                 ],
             )
+        )
+    decision = next(
+        (
+            item
+            for item in getattr(session, "new", ())
+            if isinstance(item, AdaptationDecision) and item.id == response.decision_id
+        ),
+        None,
+    )
+    if decision is not None:
+        from nevo.harness import trace
+
+        trace.record(
+            session,
+            "adaptation",
+            learner_id=context.student_id,
+            lesson_id=context.lesson_id,
+            decided={
+                "action": decision.action,
+                "segmentId": decision.segment_id,
+                "confidence": decision.confidence,
+                "decisionId": decision.id,
+            },
+            used=[f"{item['category']}:{item['name']}" for item in decision.trigger_signals],
         )
     if sitting:
         if (

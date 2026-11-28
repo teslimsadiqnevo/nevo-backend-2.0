@@ -39,7 +39,9 @@ def _seed(sessions, email, *, levels, name="osmosis_basics"):
         async with sessions.begin() as session:
             learner = await session.scalar(select(User).where(User.email == email))
             lesson = Lesson(
-                created_by_user_id=learner.id, title="Osmosis", source_type="pdf",
+                created_by_user_id=learner.id,
+                title="Osmosis",
+                source_type="pdf",
                 status="completed",
             )
             session.add(lesson)
@@ -77,9 +79,15 @@ def _grant(sessions, learner_id, tier_key):
             now = datetime.now(UTC)
             session.add(
                 MePurchase(
-                    learner_id=learner_id, tier_key=tier_key, amount_minor=1, currency="NGN",
-                    reference=f"nevo-me-test-{learner_id}-{tier_key}", status="success",
-                    created_at=now, paid_at=now, period_start=now - timedelta(days=1),
+                    learner_id=learner_id,
+                    tier_key=tier_key,
+                    amount_minor=1,
+                    currency="NGN",
+                    reference=f"nevo-me-test-{learner_id}-{tier_key}",
+                    status="success",
+                    created_at=now,
+                    paid_at=now,
+                    period_start=now - timedelta(days=1),
                     period_end=now + timedelta(days=29),
                 )
             )
@@ -138,9 +146,10 @@ def test_a_learner_reads_only_themselves(me):
     own_id, _ = _seed(sessions, email, levels={"knowledge": (0.9, 2, 1)})
     other_id, _ = _seed(sessions, other_email, levels={"knowledge": (0.9, 2, 1)}, name="theirs")
 
-    names = [item["conceptName"] for item in client.get(
-        "/api/v1/me/mastery", headers=auth
-    ).json()["concepts"]]
+    names = [
+        item["conceptName"]
+        for item in client.get("/api/v1/me/mastery", headers=auth).json()["concepts"]
+    ]
 
     assert all("heirs" not in name for name in names)
     assert client.get(f"/api/mastery/student/{own_id}", headers=auth).status_code == 200

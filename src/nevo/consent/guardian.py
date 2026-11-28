@@ -32,6 +32,7 @@ from nevo.db.models.consent import GuardianInvitation
 from nevo.domain.accounts.age_bands import age_on
 from nevo.domain.accounts.vocabulary import ConsentMethod, ConsentStatus, ConsentType
 from nevo.domain.consent.vocabulary import ConsentConfirmationSource, ParentContactMethod
+from nevo.synthetic import is_reserved_address
 
 ADULT_AGE = 18
 DORMANT_AFTER = timedelta(days=14)
@@ -68,6 +69,14 @@ class NoGuardianNominated(GuardianConsentError):
 
 class GuardianContactIsLearner(GuardianConsentError):
     code = "guardian_contact_is_learner"
+    status_code = 422
+
+
+class SyntheticContactNotReserved(GuardianConsentError):
+    """A seeded learner may only name a guardian at a reserved address
+    (nevo.synthetic), so nothing seeded can reach a real guardian."""
+
+    code = "synthetic_contact_not_reserved"
     status_code = 422
 
 
@@ -214,6 +223,8 @@ async def nominate(
     normal = contact.strip().casefold()
     if user.email and normal == user.email.casefold():
         raise GuardianContactIsLearner
+    if user.synthetic and not is_reserved_address(normal):
+        raise SyntheticContactNotReserved
     await _check_send_allowance(session, user.id, now)
     live = await _live_invitation(session, user.id)
     if live is not None:

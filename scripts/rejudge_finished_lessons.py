@@ -64,9 +64,7 @@ FINAL_CHECK_ONLY = (
 
 
 async def main(*, rule: str | None, apply: bool) -> None:
-    url = os.environ["DATABASE_URL"].replace(
-        "postgresql://", "postgresql+asyncpg://"
-    ).split("?")[0]
+    url = os.environ["DATABASE_URL"].replace("postgresql://", "postgresql+asyncpg://").split("?")[0]
     engine = create_async_engine(url)
     try:
         async with engine.connect() as connection:
@@ -76,8 +74,7 @@ async def main(*, rule: str | None, apply: bool) -> None:
             claimed = (
                 await connection.execute(
                     text(
-                        "select count(*) from lesson_sessions "
-                        "where completion_status = 'completed'"
+                        "select count(*) from lesson_sessions where completion_status = 'completed'"
                     )
                 )
             ).scalar_one()

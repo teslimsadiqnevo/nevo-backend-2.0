@@ -1,6 +1,6 @@
 import re
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -65,6 +65,10 @@ def test_failed_pages_are_extraction_failures_not_ai_formatting_failures():
 
 @pytest.mark.asyncio
 async def test_page_retry_does_not_replace_a_full_upload_with_only_the_selected_page(monkeypatch):
+    """The retry is queued for the worker with the whole PDF kept as the
+    source and only the chosen pages named, so the lesson is re-read from the
+    full upload rather than rebuilt from page two alone."""
+
     school_id = uuid4()
     job = SimpleNamespace(
         school_id=school_id,
@@ -77,10 +81,8 @@ async def test_page_retry_does_not_replace_a_full_upload_with_only_the_selected_
         incident_id=None,
         completed_at=None,
     )
-    session = SimpleNamespace(
-        get=AsyncMock(side_effect=[job, SimpleNamespace(filename="guide.pdf", content=b"pdf")]),
-        commit=AsyncMock(),
-    )
+    blob = SimpleNamespace(filename="guide.pdf", content=b"the whole pdf", parse_metadata={})
+    session = SimpleNamespace(get=AsyncMock(side_effect=[job, blob]), commit=AsyncMock())
     monkeypatch.setattr(
         product_learning,
         "require_school_actor",
@@ -89,14 +91,13 @@ async def test_page_retry_does_not_replace_a_full_upload_with_only_the_selected_
     monkeypatch.setattr(
         product_learning, "_extract_pdf_pages", lambda *_: [SourcePage(2, "page two")]
     )
-    monkeypatch.setattr(
-        product_learning, "_extract_text", lambda *_: "page one\npage two\npage three"
+
+    result = await product_learning.retry_upload_pages(
+        uuid4(), product_learning.RetryPagesRequest(pageNumbers=[2]), None, session
     )
-    start = Mock()
-    monkeypatch.setattr(product_learning, "_parse_into_job", start)
-    await product_learning.retry_upload_pages(
-        uuid4(), product_learning.RetryPagesRequest(pageNumbers=[2]), None, session, None, None
-    )
-    request = start.call_args.kwargs["request"]
-    assert request.source_text == "page one\npage two\npage three"
-    assert request.source_metadata["retryPageNumbers"] == [2]
+
+    assert blob.content == b"the whole pdf"
+    assert blob.parse_metadata["sourceMetadata"]["retryPageNumbers"] == [2]
+    assert blob.parse_metadata["contentIsExtractedText"] is False
+    assert job.status == "processing"
+    assert result["pagesRetried"] == [2]

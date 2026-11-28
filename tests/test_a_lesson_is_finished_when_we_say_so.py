@@ -84,11 +84,7 @@ def test_the_profile_counts_our_judgement_not_the_claim() -> None:
 def test_the_rejudge_script_refuses_to_pick_the_rule_for_her() -> None:
     import pathlib
 
-    script = (
-        pathlib.Path(__file__).resolve().parents[1]
-        / "scripts"
-        / "rejudge_finished_lessons.py"
-    )
+    script = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "rejudge_finished_lessons.py"
     source = script.read_text()
     assert "default=None" in source
     assert "app-and-check" in source and "ended-and-check" in source

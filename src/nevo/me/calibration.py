@@ -99,11 +99,7 @@ async def _calibrate(
         gap=(
             gap_between(prediction.predicted_level, reached)
             if reached is not None
-            else (
-                _GAP.get(LEVELS.index(prediction.predicted_level) + 1)
-                if answered
-                else None
-            )
+            else (_GAP.get(LEVELS.index(prediction.predicted_level) + 1) if answered else None)
         ),
     )
 

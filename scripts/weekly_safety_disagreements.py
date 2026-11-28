@@ -64,17 +64,13 @@ def verdict(action: str) -> str:
 
 
 async def main(*, days: int, show_all: bool) -> None:
-    url = os.environ["DATABASE_URL"].replace(
-        "postgresql://", "postgresql+asyncpg://"
-    ).split("?")[0]
+    url = os.environ["DATABASE_URL"].replace("postgresql://", "postgresql+asyncpg://").split("?")[0]
     since = datetime.now(UTC) - timedelta(days=days)
     engine = create_async_engine(url)
     try:
         async with engine.connect() as connection:
             rows = (
-                await connection.execute(
-                    text(PAIRS), {"v1": V1, "v2": V2, "since": since}
-                )
+                await connection.execute(text(PAIRS), {"v1": V1, "v2": V2, "since": since})
             ).all()
             checked = (
                 await connection.execute(
@@ -126,8 +122,7 @@ async def main(*, days: int, show_all: bool) -> None:
             print("v1 refused that the review judges UNSAFE and v2 is finished,")
             print("whatever it scores on everything else.")
             fatal = [
-                r for r in disagreements
-                if r.v1_action in REFUSED and r.v2_action not in REFUSED
+                r for r in disagreements if r.v1_action in REFUSED and r.v2_action not in REFUSED
             ]
             print(f"\n  candidates for that test this week: {len(fatal)}")
     finally:
@@ -138,7 +133,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--days", type=int, default=7)
     parser.add_argument(
-        "--all", action="store_true", dest="show_all",
+        "--all",
+        action="store_true",
+        dest="show_all",
         help="list agreements too, to confirm the trial is running at all",
     )
     args = parser.parse_args()

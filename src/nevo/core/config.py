@@ -37,9 +37,7 @@ class Settings(BaseSettings):
     #: Which dyno owns the background poll loops. "web" keeps them in the API
     #: process, which is where they have always run; "worker" moves them to a
     #: dyno of their own and is what we want once one is paid for.
-    background_workers_dyno: str = Field(
-        default="web", validation_alias="BACKGROUND_WORKERS_DYNO"
-    )
+    background_workers_dyno: str = Field(default="web", validation_alias="BACKGROUND_WORKERS_DYNO")
     database_pool_size: int = Field(default=10, ge=1, le=100)
     database_max_overflow: int = Field(default=10, ge=0, le=100)
     cors_allowed_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
@@ -75,9 +73,7 @@ class Settings(BaseSettings):
     #: none of it. Its own switch, not a consequence of the one above:
     #: it doubles the checker calls on lesson material, so turning v2
     #: on must not quietly turn a second bill on with it.
-    safety_policy_v2_shadow: bool = Field(
-        default=False, validation_alias="SAFETY_POLICY_V2_SHADOW"
-    )
+    safety_policy_v2_shadow: bool = Field(default=False, validation_alias="SAFETY_POLICY_V2_SHADOW")
     level_mastery_collection_enabled: bool = Field(
         default=False, validation_alias="LEVEL_MASTERY_COLLECTION_ENABLED"
     )
@@ -88,9 +84,7 @@ class Settings(BaseSettings):
     #: Off until Lydia has approved the verification email copy in
     #: nevo.notifications.me_copy - with it off, no individual account can be
     #: created, so nothing a learner reads ships on a guess.
-    me_registration_enabled: bool = Field(
-        default=False, validation_alias="ME_REGISTRATION_ENABLED"
-    )
+    me_registration_enabled: bool = Field(default=False, validation_alias="ME_REGISTRATION_ENABLED")
     #: /me, Phase 4. Opens individual checkout. Its own switch, and the only
     #: one: setting PAYSTACK_SECRET_KEY must never be what turns a payment path
     #: on (a billing job armed on a key on 20 November and attempted N6.6m on
@@ -100,9 +94,7 @@ class Settings(BaseSettings):
     #: /me fair-use ceiling on lessons per calendar month, above the top tier.
     #: Unset on purpose (Lydia's to set). Never shown to a learner and named
     #: by no copy: when set it only lowers the allowance the upload gate uses.
-    me_fair_use_ceiling: int | None = Field(
-        default=None, validation_alias="ME_FAIR_USE_CEILING"
-    )
+    me_fair_use_ceiling: int | None = Field(default=None, validation_alias="ME_FAIR_USE_CEILING")
 
     @property
     def collect_level_mastery(self) -> bool:

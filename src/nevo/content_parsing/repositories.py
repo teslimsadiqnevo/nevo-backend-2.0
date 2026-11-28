@@ -3,7 +3,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, exists, select, update
+from sqlalchemy import ColumnElement, delete, exists, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.api.lesson_contracts import checkpoint_payloads
@@ -435,6 +435,7 @@ class SqlAlchemyContentParsingRepository:
                     concept = await session.scalar(
                         select(Concept).where(
                             Concept.school_id == school_id,
+                            _own_lesson_scope(school_id, lesson_id),
                             Concept.name == concept_name,
                             Concept.subject
                             == (
@@ -510,6 +511,7 @@ class SqlAlchemyContentParsingRepository:
                     concept = await session.scalar(
                         select(Concept).where(
                             Concept.school_id == school_id,
+                            _own_lesson_scope(school_id, lesson_id),
                             Concept.name == name,
                             Concept.subject == subject,
                         )
@@ -588,6 +590,15 @@ class SqlAlchemyContentParsingRepository:
                     )
                     .values(module_id=module_row.id)
                 )
+            from nevo.harness import trace
+
+            trace.lesson_prepared(
+                session,
+                lesson_id=lesson_id,
+                uploaded_by=requested_by_user_id,
+                segments=parsed.segments,
+                subject=request.source_metadata.get("subject"),
+            )
         return StoredParsedLesson(
             lesson_id=lesson_id,
             parse_run_id=parse_run_id,
@@ -604,6 +615,18 @@ class SqlAlchemyContentParsingRepository:
             modules=parsed.modules,
             page_total=parsed.page_total,
         )
+
+
+def _own_lesson_scope(school_id: UUID | None, lesson_id: UUID) -> ColumnElement[bool]:
+    """A school shares its concepts across its lessons. A /me learner has no
+    school, and ``school_id IS NULL`` matched every other /me learner's
+    concept of the same name, so one learner's lesson was bound to another's
+    concept. Without a school, a concept belongs to its own lesson.
+    """
+
+    from sqlalchemy import true
+
+    return true() if school_id is not None else Concept.lesson_id == lesson_id
 
 
 def _count_tts_calls(segments: Sequence[ParsedLessonSegment]) -> int:

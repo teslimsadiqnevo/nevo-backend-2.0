@@ -64,7 +64,7 @@ def test_a_year_group_label_is_matched_without_punishing_spacing() -> None:
     source = inspect.getsource(metrics.year_group_metrics)
     assert "casefold()" in source
     assert "func.btrim(Class.year_group)" in source
-    assert 'year_group.split()' in source
+    assert "year_group.split()" in source
 
 
 def test_it_cannot_read_another_schools_year_group() -> None:

@@ -46,9 +46,7 @@ SCHOOL = "school"
 
 
 async def main(*, lesson_id: UUID, route: str, learner_id: UUID | None) -> None:
-    url = os.environ["DATABASE_URL"].replace(
-        "postgresql://", "postgresql+asyncpg://"
-    ).split("?")[0]
+    url = os.environ["DATABASE_URL"].replace("postgresql://", "postgresql+asyncpg://").split("?")[0]
     engine = create_async_engine(url)
     try:
         async with engine.connect() as connection:
@@ -173,6 +171,4 @@ if __name__ == "__main__":
         help="omit to total the serving calls for every learner on the lesson",
     )
     args = parser.parse_args()
-    asyncio.run(
-        main(lesson_id=args.lesson, route=args.route, learner_id=args.learner)
-    )
+    asyncio.run(main(lesson_id=args.lesson, route=args.route, learner_id=args.learner))

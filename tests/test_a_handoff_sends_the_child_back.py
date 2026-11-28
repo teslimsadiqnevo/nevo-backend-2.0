@@ -29,8 +29,6 @@ def test_the_route_hardcodes_it_and_does_not_consult_the_gate() -> None:
     assert 'payload["advanceAfterHandoff"] = False' in source
     # Guard against the regression itself returning: the flag that gates
     # *holding* a child at a missed check must never decide this field again.
-    advance_lines = [
-        line for line in source.splitlines() if "advanceAfterHandoff" in line
-    ]
+    advance_lines = [line for line in source.splitlines() if "advanceAfterHandoff" in line]
     assert len(advance_lines) == 1
     assert "comprehension_gate_enabled" not in advance_lines[0]

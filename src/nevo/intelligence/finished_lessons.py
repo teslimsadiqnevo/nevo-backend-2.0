@@ -83,10 +83,7 @@ async def judge_finished(
     """
     has_check = await session.scalar(select(_marked_check_exists(sitting.id)))
     if RULE == "app_and_check":
-        stands = bool(
-            has_check
-            and sitting.completion_status is LessonCompletionStatus.COMPLETED
-        )
+        stands = bool(has_check and sitting.completion_status is LessonCompletionStatus.COMPLETED)
     elif RULE == "ended_and_check":
         stands = bool(has_check and sitting.ended_at is not None)
     else:

@@ -87,9 +87,7 @@ async def test_a_school_upload_is_held_exactly_as_before() -> None:
     ],
 )
 async def test_a_hard_refusal_holds_for_a_learner_too(categories, disposition) -> None:
-    parsed = await _parse(
-        Refuses(categories=categories, disposition=disposition), individual=True
-    )
+    parsed = await _parse(Refuses(categories=categories, disposition=disposition), individual=True)
 
     assert all("safety_hold" in segment.review_reasons for segment in parsed.segments)
     assert all("Okonkwo" not in segment.body for segment in parsed.segments)

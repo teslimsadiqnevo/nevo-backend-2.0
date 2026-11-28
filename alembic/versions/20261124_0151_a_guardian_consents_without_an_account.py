@@ -60,20 +60,14 @@ def upgrade() -> None:
     # Committed on its own: Postgres will not let a value added in a
     # transaction be used (here, in the constraint below) inside it.
     with op.get_context().autocommit_block():
-        op.execute(
-            "ALTER TYPE consent_confirmation_source ADD VALUE IF NOT EXISTS 'guardian'"
-        )
+        op.execute("ALTER TYPE consent_confirmation_source ADD VALUE IF NOT EXISTS 'guardian'")
 
     op.drop_constraint(op.f(CONSTRAINT), "consent_records", type_="check")
-    op.create_check_constraint(
-        "confirmation_fields_match_status", "consent_records", WITH_GUARDIAN
-    )
+    op.create_check_constraint("confirmation_fields_match_status", "consent_records", WITH_GUARDIAN)
 
     op.create_table(
         "guardian_invitations",
-        sa.Column(
-            "id", sa.Uuid(), primary_key=True, server_default=sa.text("gen_random_uuid()")
-        ),
+        sa.Column("id", sa.Uuid(), primary_key=True, server_default=sa.text("gen_random_uuid()")),
         sa.Column(
             "student_id",
             sa.Uuid(),

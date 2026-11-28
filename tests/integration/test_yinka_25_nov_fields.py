@@ -46,7 +46,8 @@ def _school(session):
     from nevo.db.models.account import School
 
     school = School(
-        name="S", school_code=uuid.uuid4().hex[:4].upper(),
+        name="S",
+        school_code=uuid.uuid4().hex[:4].upper(),
         school_url_slug=f"s-{uuid.uuid4().hex[:8]}",
     )
     session.add(school)
@@ -65,7 +66,9 @@ def test_every_invitation_row_carries_its_classes(me):
             school = _school(session)
             await session.flush()
             admin = User(
-                school_id=school.id, role="senco_admin", status="active",
+                school_id=school.id,
+                role="senco_admin",
+                status="active",
                 auth_method="email_password",
                 email=f"a-{uuid.uuid4().hex[:6]}@nevolearning-tests.com",
             )
@@ -78,16 +81,20 @@ def test_every_invitation_row_carries_its_classes(me):
             invitations = []
             for with_classes in (True, False):
                 invitation = SchoolInvitation(
-                    school_id=school.id, role="teacher", token_digest=uuid.uuid4().hex,
+                    school_id=school.id,
+                    role="teacher",
+                    token_digest=uuid.uuid4().hex,
                     email=f"t-{uuid.uuid4().hex[:6]}@nevolearning-tests.com",
-                    expires_at=datetime.now(UTC) + timedelta(days=7), created_by_id=admin.id,
+                    expires_at=datetime.now(UTC) + timedelta(days=7),
+                    created_by_id=admin.id,
                 )
                 session.add(invitation)
                 await session.flush()
                 if with_classes:
                     session.add(
                         SchoolInvitationClass(
-                            invitation_id=invitation.id, class_id=jss.id,
+                            invitation_id=invitation.id,
+                            class_id=jss.id,
                             school_subject_id=biology.id,
                         )
                     )
@@ -123,12 +130,17 @@ def test_a_help_seeking_topic_below_the_floor_is_not_listed(me):
             school = _school(session)
             await session.flush()
             admin = User(
-                school_id=school.id, role="senco_admin", status="active",
+                school_id=school.id,
+                role="senco_admin",
+                status="active",
                 auth_method="email_password",
                 email=f"a-{uuid.uuid4().hex[:6]}@nevolearning-tests.com",
             )
             child = User(
-                school_id=school.id, role="student", status="active", auth_method="pin",
+                school_id=school.id,
+                role="student",
+                status="active",
+                auth_method="pin",
                 login_identifier=f"NV-{uuid.uuid4().hex[:6]}",
             )
             session.add_all([admin, child])
@@ -142,7 +154,9 @@ def test_a_help_seeking_topic_below_the_floor_is_not_listed(me):
                 for _ in range(times):
                     session.add(
                         AskNevoInteraction(
-                            actor_user_id=child.id, role="student", current_page="/lesson",
+                            actor_user_id=child.id,
+                            role="student",
+                            current_page="/lesson",
                             question_category=category,
                             context_ids={"studentId": str(child.id)},
                         )

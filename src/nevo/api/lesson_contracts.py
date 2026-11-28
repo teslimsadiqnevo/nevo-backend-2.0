@@ -458,9 +458,7 @@ class ComprehensionCheckpoint(BaseModel):
     #: Whether this item may be worked on paper. Set by the one renderer every
     #: player path goes through, including the offline package - a child
     #: working offline is the one most likely to be working on paper. T6.
-    paper_work: PaperWorkOffer = Field(
-        default_factory=PaperWorkOffer, alias="paperWork"
-    )
+    paper_work: PaperWorkOffer = Field(default_factory=PaperWorkOffer, alias="paperWork")
 
     @model_validator(mode="after")
     def unique_guided_steps(self):
@@ -1470,9 +1468,7 @@ def checkpoint_payloads(
 #: What a child is told when an item may be worked on paper. One sentence,
 #: fixed here rather than generated, because it is an instruction to a child
 #: about what to do and must not vary between two questions on one screen.
-PAPER_WORK_INSTRUCTION = (
-    "You can work this out on paper, then type each step in below."
-)
+PAPER_WORK_INSTRUCTION = "You can work this out on paper, then type each step in below."
 
 
 def paper_work_offer(question, *, teacher_reviewed: bool) -> dict[str, object]:

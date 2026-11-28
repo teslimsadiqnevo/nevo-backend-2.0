@@ -63,19 +63,25 @@ def _school_with(sessions, *, learners, year_group="JSS 2"):
     async def run():
         async with sessions.begin() as session:
             school = School(
-                name="S", school_code=uuid.uuid4().hex[:4].upper(),
+                name="S",
+                school_code=uuid.uuid4().hex[:4].upper(),
                 school_url_slug=f"s-{uuid.uuid4().hex[:8]}",
             )
             session.add(school)
             await session.flush()
             admin = User(
-                school_id=school.id, role="senco_admin", status="active",
+                school_id=school.id,
+                role="senco_admin",
+                status="active",
                 auth_method="email_password",
                 email=f"a-{uuid.uuid4().hex[:6]}@nevolearning-tests.com",
             )
             children = [
                 User(
-                    school_id=school.id, role="student", status="active", auth_method="pin",
+                    school_id=school.id,
+                    role="student",
+                    status="active",
+                    auth_method="pin",
                     login_identifier=f"NV-{uuid.uuid4().hex[:6]}",
                 )
                 for _ in range(learners)
@@ -103,16 +109,22 @@ def _levels(sessions, student_id, concept_id, rows, *, reading=None):
             for level, (p, independent, supported, practice) in rows.items():
                 session.add(
                     StudentConceptLevelMastery(
-                        student_id=student_id, concept_id=concept_id, mastery_level=level,
-                        mastery_probability=p, independent_pass_count=independent,
-                        supported_pass_count=supported, practice_count=practice,
+                        student_id=student_id,
+                        concept_id=concept_id,
+                        mastery_level=level,
+                        mastery_probability=p,
+                        independent_pass_count=independent,
+                        supported_pass_count=supported,
+                        practice_count=practice,
                     )
                 )
             if reading is not None:
                 session.add(
                     StudentConceptMastery(
-                        student_id=student_id, concept_id=concept_id,
-                        mastery_probability_concept=0.5, mastery_probability_reading=reading,
+                        student_id=student_id,
+                        concept_id=concept_id,
+                        mastery_probability_concept=0.5,
+                        mastery_probability_reading=reading,
                         practice_count=3,
                     )
                 )
@@ -124,7 +136,9 @@ def test_a_teacher_sees_a_state_for_each_level_observed(me):
     _, _, sessions = me
     admin, (child, *_), concept = _school_with(sessions, learners=1)
     _levels(
-        sessions, child, concept,
+        sessions,
+        child,
+        concept,
         {"knowledge": (0.82, 2, 0, 3), "application": (0.3, 0, 1, 2), "analysis": (0.2, 0, 0, 2)},
         reading=0.4,
     )
@@ -153,9 +167,9 @@ def test_a_level_never_observed_is_left_out_not_marked_not(me):
     admin, (child, *_), concept = _school_with(sessions, learners=1)
     _levels(sessions, child, concept, {"knowledge": (0.3, 0, 0, 1)})
 
-    concept_read = _get(
-        sessions, f"/api/v1/students/{child}/mastery", admin, "senco_admin"
-    ).json()["concepts"][0]
+    concept_read = _get(sessions, f"/api/v1/students/{child}/mastery", admin, "senco_admin").json()[
+        "concepts"
+    ][0]
 
     assert concept_read["levels"] == {"knowing_and_understanding": "not"}
     assert "reading" not in concept_read
@@ -166,9 +180,9 @@ def test_reading_alone_still_shows_the_concept(me):
     admin, (child, *_), concept = _school_with(sessions, learners=1)
     _levels(sessions, child, concept, {}, reading=0.9)
 
-    concepts = _get(
-        sessions, f"/api/v1/students/{child}/mastery", admin, "senco_admin"
-    ).json()["concepts"]
+    concepts = _get(sessions, f"/api/v1/students/{child}/mastery", admin, "senco_admin").json()[
+        "concepts"
+    ]
 
     assert [(c["levels"], c["reading"]) for c in concepts] == [({}, "at")]
 
@@ -205,8 +219,10 @@ def test_a_year_group_is_counted_at_each_learners_highest_level(me):
     _levels(sessions, children[5], concept, {"application": reached})
 
     body = _get(
-        sessions, f"/api/v1/reports/year-groups/jss%202/concepts/{concept}/mastery",
-        admin, "senco_admin",
+        sessions,
+        f"/api/v1/reports/year-groups/jss%202/concepts/{concept}/mastery",
+        admin,
+        "senco_admin",
     ).json()
 
     assert body["yearGroup"] == "jss 2"
@@ -227,8 +243,10 @@ def test_a_year_group_below_the_floor_is_withheld(me):
         _levels(sessions, child, concept, {"knowledge": (0.9, 2, 0, 3)})
 
     body = _get(
-        sessions, f"/api/v1/reports/year-groups/JSS 2/concepts/{concept}/mastery",
-        admin, "senco_admin",
+        sessions,
+        f"/api/v1/reports/year-groups/JSS 2/concepts/{concept}/mastery",
+        admin,
+        "senco_admin",
     ).json()
 
     assert body["suppressed"] is True

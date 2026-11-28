@@ -50,15 +50,21 @@ def _seed_lessons(sessions, owner_email):
             await session.flush()
             lessons = {
                 "mine": Lesson(
-                    created_by_user_id=owner.id, title="Osmosis", source_type="pdf",
+                    created_by_user_id=owner.id,
+                    title="Osmosis",
+                    source_type="pdf",
                     status="completed",
                 ),
                 "draft": Lesson(
-                    created_by_user_id=owner.id, title="Draft", source_type="pdf",
+                    created_by_user_id=owner.id,
+                    title="Draft",
+                    source_type="pdf",
                     status="pending",
                 ),
                 "theirs": Lesson(
-                    created_by_user_id=other.id, title="Not yours", source_type="pdf",
+                    created_by_user_id=other.id,
+                    title="Not yours",
+                    source_type="pdf",
                     status="completed",
                 ),
             }
@@ -144,9 +150,7 @@ def test_the_scope_reaches_own_completed_lessons_and_their_concepts_only(me):
     async def run():
         async with sessions() as session:
             owner = await session.get(User, owner_id)
-            available = set(
-                await session.scalars(available_lesson_ids(owner, datetime.now(UTC)))
-            )
+            available = set(await session.scalars(available_lesson_ids(owner, datetime.now(UTC))))
             reachable = set(
                 await session.scalars(select(Concept.id).where(learner_concepts(owner)))
             )

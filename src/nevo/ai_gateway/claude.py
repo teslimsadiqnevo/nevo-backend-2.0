@@ -99,7 +99,7 @@ class ClaudeRestProvider:
                         {
                             "type": "text",
                             "text": request.user_content,
-                        }
+                        },
                     ],
                 },
                 *request.history,
@@ -128,9 +128,7 @@ class ClaudeRestProvider:
             # lifetime, which ADR 0009 does not permit - it says the image is
             # held for the read and then gone.
             if not request.images:
-                payload["messages"][0]["content"][-1]["cache_control"] = {
-                    "type": "ephemeral"
-                }
+                payload["messages"][0]["content"][-1]["cache_control"] = {"type": "ephemeral"}
             # The top-level "cache_control" that used to be set here did
             # nothing at all: the Messages API takes cache_control on content
             # blocks, not on the request. It read like caching was on while

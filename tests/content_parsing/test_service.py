@@ -146,17 +146,25 @@ async def test_parses_ai_segments_and_normalizes_calculation_variant() -> None:
         requested_by_user_id=uuid4(),
     )
 
-    assert result.status is ContentParseStatus.COMPLETED
+    # Step narration is optional media: made later by the deferred-media
+    # worker and reviewed (8564f5d, 23 October), so the core lesson is
+    # reviewable now and says what it is waiting for.
+    assert result.status is ContentParseStatus.COMPLETED_WITH_REVIEW
     segment = repository.parsed.segments[0]  # type: ignore[union-attr]
+    assert segment.review_reasons == ("optional_media_pending_review",)
     assert segment.content_type is LessonContentType.CALCULATION
     assert segment.available_modalities == (ContentModality.INTERACTIVE,)
     assert segment.calculation_variant is not None
-    steps = segment.calculation_variant["steps"]
-    assert steps[0]["narrationAudio"]["provider"] == "tts_provider_tbd"
+    assert segment.calculation_variant["steps"][0]["narrationAudio"] is None
+    source = repository.parsed.optional_media_sources[0]  # type: ignore[union-attr]
+    narration = source.calculation_variant["steps"][0]["narrationAudio"]
+    assert narration["provider"] == "tts_provider_tbd"
 
 
 @pytest.mark.asyncio
-async def test_generates_segment_audio_when_configured() -> None:
+async def test_segment_audio_is_left_to_the_media_worker() -> None:
+    """Audio used to be made inside the parse; since 23 October (8564f5d) the
+    parse hands it to the deferred-media worker and does not wait for it."""
     repository = FakeRepository()
     audio = FakeAudioGeneration()
     service = ContentParsingService(
@@ -184,9 +192,12 @@ async def test_generates_segment_audio_when_configured() -> None:
     )
 
     segment = repository.parsed.segments[0]  # type: ignore[union-attr]
-    assert segment.audio_variant is not None
-    assert segment.audio_variant["provider"] == "yarngpt"
-    assert segment.audio_variant["audioUrl"] == "https://audio.example/1.mp3"
+    assert audio.scripts == []
+    assert segment.audio_variant is None
+    assert ContentModality.AUDIO not in segment.available_modalities
+    assert "optional_media_pending_review" in segment.review_reasons
+    source = repository.parsed.optional_media_sources[0]  # type: ignore[union-attr]
+    assert ContentModality.AUDIO in source.available_modalities
 
 
 @pytest.mark.asyncio
@@ -253,7 +264,10 @@ async def test_visual_modality_is_removed_when_generated_image_is_missing() -> N
     assert result.status is ContentParseStatus.COMPLETED_WITH_REVIEW
     assert ContentModality.VISUAL not in segment.available_modalities
     assert segment.visual_variant is None
-    assert "visual_variant_image_generation_failed" in segment.review_reasons
+    # Not lost: deferred to the media worker, and the lesson says so.
+    assert "optional_media_pending_review" in segment.review_reasons
+    source = repository.parsed.optional_media_sources[0]  # type: ignore[union-attr]
+    assert ContentModality.VISUAL in source.available_modalities
 
 
 def test_a_cut_off_answer_is_told_apart_from_a_badly_written_one() -> None:
@@ -337,54 +351,22 @@ async def test_media_generation_runs_a_few_at_a_time_not_all_at_once() -> None:
     assert VISUAL_CONCURRENCY > 1
 
 
-async def test_a_lost_picture_says_why_in_the_run_notes() -> None:
+def test_a_lost_picture_says_why() -> None:
     """ "visual_generation_failed" on its own told nobody anything, which is
-    how every image in a lesson went missing for two days."""
+    how every image in a lesson went missing for two days. Pictures are made
+    by the deferred-media worker now, so the reason goes on its job."""
+    from nevo.content_parsing.deferred_media import visual_failure
     from nevo.visuals import VisualGenerationError
 
-    class FailingVisuals:
-        configured = True
-
-        async def generate(self, **kwargs):  # type: ignore[no-untyped-def]
-            raise VisualGenerationError("Image generation exceeded its time budget")
-
-    repository = FakeRepository()
-    service = ContentParsingService(
-        repository=repository,
-        ai_gateway=FakeGateway(
-            """
-            {
-              "segments": [
-                {
-                  "segment_key": "visual-1",
-                  "content_type": "explanatory_text",
-                  "body": "A numerator shows selected equal parts.",
-                  "availableModalities": ["text", "visual"]
-                }
-              ]
-            }
-            """
-        ),
-        visual_generation=FailingVisuals(),  # type: ignore[arg-type]
+    failure, result = visual_failure(
+        VisualGenerationError("Image generation exceeded its time budget")
     )
 
-    await service.parse(
-        request=ContentParseRequest(
-            title="Fractions",
-            source_type=LessonSourceType.TEXT,
-            source_text="Fractions are parts of a whole.",
-        ),
-        requested_by_user_id=uuid4(),
+    assert failure == "generation_unavailable"
+    assert "time budget" in str(result["reason"])
+    assert visual_failure(VisualGenerationError("It failed educational review"))[0] == (
+        "educational_review_failed"
     )
-    notes = [
-        note
-        for note in repository.parsed.review_notes
-        if note.get("code") == "visual_generation_failed"
-    ]
-
-    assert notes
-    assert "time budget" in str(notes[0]["reason"])
-    assert "secondsSpent" in notes[0]
 
 
 def test_the_image_budget_is_not_the_thing_that_fails_a_lesson() -> None:

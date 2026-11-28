@@ -105,9 +105,12 @@ async def test_generated_finding_is_captured_then_expired_without_losing_decisio
             assert row.prompt_hash
         submitted = json.loads(seen_payloads[0]["messages"][0]["content"][0]["text"])
         assert submitted["lessonContext"]["subject"] == "Biology"
-        assert await expire_safety_review_text_rows(
-            sessions, now=datetime.now(UTC) + timedelta(days=31)
-        ) == 1
+        assert (
+            await expire_safety_review_text_rows(
+                sessions, now=datetime.now(UTC) + timedelta(days=31)
+            )
+            == 1
+        )
         async with sessions() as session:
             row = await session.get(ContentSafetyEvent, event_id)
             assert row is not None
@@ -134,13 +137,14 @@ async def test_checker_outage_has_no_safety_event():
                 api_key="test-only", client=client, sessions=sessions, policy_v2=True
             )
             with pytest.raises(SafetyUnavailable):
-                await guard.check(
-                    material, phase="lesson_source", lesson_context=lesson_context()
-                )
+                await guard.check(material, phase="lesson_source", lesson_context=lesson_context())
         async with sessions() as session:
-            assert await session.scalar(
-                select(ContentSafetyEvent.id).where(ContentSafetyEvent.input_hash == digest)
-            ) is None
+            assert (
+                await session.scalar(
+                    select(ContentSafetyEvent.id).where(ContentSafetyEvent.input_hash == digest)
+                )
+                is None
+            )
     finally:
         await engine.dispose()
 

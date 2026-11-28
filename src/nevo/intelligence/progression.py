@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
@@ -22,8 +23,12 @@ from nevo.intelligence.learning_runtime import MASTERY_THRESHOLD
 LEVEL_INDEPENDENT_PASSES = 2
 
 
-async def next_work(session, student, subject=None, lesson_id=None):
-    """Choose only assigned, available content with satisfied prerequisites."""
+async def next_work(session, student, subject=None, lesson_id=None, trace=False):
+    """Choose only assigned, available content with satisfied prerequisites.
+
+    ``trace`` records the decision (nevo.harness.trace) when it is one: a
+    lesson being opened, not a dashboard asking what is next.
+    """
     now = datetime.now(UTC)
     # A school learner's assigned lessons, or an individual's own (/me).
     assignment = available_lesson_ids(student, now)
@@ -42,9 +47,7 @@ async def next_work(session, student, subject=None, lesson_id=None):
         blocked = {
             row.lesson_id for row in segments if row.needs_review and row.approved_at is None
         }
-        blocked.update(
-            await outstanding_key_points(session, {row.lesson_id for row in segments})
-        )
+        blocked.update(await outstanding_key_points(session, {row.lesson_id for row in segments}))
     targets = {}
     for segment in segments:
         if segment.lesson_id in blocked:
@@ -187,6 +190,25 @@ async def next_work(session, student, subject=None, lesson_id=None):
                 str(item.id),
             ),
         )
+    if trace:
+        _trace_pitch(
+            session,
+            student=student,
+            lesson_id=lesson_id,
+            concept=concept,
+            review=review,
+            review_item=review_item,
+            concepts=concepts,
+            mastered=mastered,
+            evidence={
+                "concept_mastery": bool(states),
+                "level_mastery": bool(levels),
+                "review_schedule": bool(due),
+                "placement": bool(placements),
+                "completed_lessons": bool(completed_lessons),
+            },
+            level_returns_enabled=level_returns_enabled,
+        )
     if concept is None:
         return None
     target = review_item[0] if review_item else targets[concept.id]
@@ -203,6 +225,54 @@ async def next_work(session, student, subject=None, lesson_id=None):
     if review_item:
         result["reviewQuestionId"] = str(review_item[1]["id"])
     return result
+
+
+def _trace_pitch(
+    session: Any,
+    *,
+    student: Any,
+    lesson_id: UUID | None,
+    concept: Any,
+    review: Any,
+    review_item: Any,
+    concepts: list[Any],
+    mastered: set[str],
+    evidence: dict[str, bool],
+    level_returns_enabled: bool,
+) -> None:
+    from nevo.harness import trace
+
+    held_back = [
+        {
+            "conceptId": str(item.id),
+            "waitingOn": sorted(set(item.prerequisite_ids or []) - mastered),
+        }
+        for item in concepts
+        if not set(item.prerequisite_ids or []).issubset(mastered)
+    ]
+    level = review_item[1].get("masteryLevel") if review_item else None
+    decided: dict[str, object] = {
+        "conceptId": str(concept.id) if concept else None,
+        "kind": None if concept is None else ("review" if review else "new_work"),
+        # A return pitches at the lowest level not yet reached (_due_item).
+        # New work does not choose a level: it starts where the lesson does,
+        # so the trace says that rather than naming one it did not pick.
+        "level": level,
+        "levelFrom": (None if concept is None else "lowest_unreached" if level else "lesson_order"),
+        "prerequisitesMet": sorted(concept.prerequisite_ids or []) if concept else [],
+        "heldBack": held_back,
+        "levelReturns": level_returns_enabled,
+    }
+    used, missing = trace.signals(**evidence)
+    trace.record(
+        session,
+        "lesson_start",
+        learner_id=student.id,
+        lesson_id=lesson_id,
+        decided=decided,
+        used=used,
+        missing=missing,
+    )
 
 
 async def _due_item(session, student_id, concept_id, segments, levels):

@@ -1,10 +1,15 @@
+import logging
 from base64 import b64encode
 
 import httpx
 from pydantic import AliasChoices, AnyHttpUrl, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from nevo.synthetic import is_reserved_address
+
 RESEND_API_URL = "https://api.resend.com/emails"
+
+logger = logging.getLogger(__name__)
 
 
 class EmailSettings(BaseSettings):
@@ -59,6 +64,12 @@ class ResendEmailDelivery:
         ``text`` is always sent and is what a plain-text client renders, so it
         has to stand on its own. ``html`` is optional and additive.
         """
+        if is_reserved_address(to):
+            # A seeded account's address (nevo.synthetic). It can never be
+            # delivered, and it must never cost a send or a bounce: nothing
+            # seeded reaches a real inbox, and nothing asks Resend to try.
+            logger.info("Not sending to reserved address %s: %s", to, subject)
+            return
         if self._settings.resend_api_key is None:
             raise EmailDeliveryUnavailableError("Resend email delivery is not configured")
         try:

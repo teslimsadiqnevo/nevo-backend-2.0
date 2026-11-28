@@ -74,8 +74,7 @@ class SupabaseStorage:
             # JSON error here and no object contents, so it is safe to
             # surface; the key is in the request headers, never the reply.
             raise StorageError(
-                f"Supabase upload failed with status {response.status_code}: "
-                f"{response.text[:300]}"
+                f"Supabase upload failed with status {response.status_code}: {response.text[:300]}"
             )
 
     async def download(self, path: str) -> bytes:

@@ -30,9 +30,7 @@ def _question(**overrides) -> ComprehensionCheckpoint:
         "prompt": "Work it out",
         "answerType": "numeric",
         "answerKey": 12,
-        "guidedSteps": [
-            {"id": "s1", "prompt": "One", "answerType": "numeric", "answerKey": 4}
-        ],
+        "guidedSteps": [{"id": "s1", "prompt": "One", "answerType": "numeric", "answerKey": 4}],
         "guidedStepsReviewStatus": "approved",
     }
     payload.update(overrides)

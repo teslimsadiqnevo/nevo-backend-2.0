@@ -52,7 +52,10 @@ def test_calculation_steps_name_pad_keys_and_addressable_results() -> None:
     assert payload is not None
     calculation = CalculationVariant.model_validate(payload)
     first = calculation.steps[0]
-    assert first.required_characters == ["\u2212"]
+    # Typed on the number pad, so the pad must offer both keys the answer
+    # needs: the minus sign and the x (f15134d, 23 October). Without the x a
+    # child cannot type "x - 3" at all.
+    assert first.required_characters == ["\u2212", "x"]
     assert first.result_target_id == "subtract-result"
     assert first.equation_tokens[0].hidden_until_accepted is True
     assert any(

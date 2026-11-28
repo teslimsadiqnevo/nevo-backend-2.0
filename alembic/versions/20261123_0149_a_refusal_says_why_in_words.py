@@ -17,8 +17,9 @@ was ever asked for, and their material has expired anyway.
 0149, 23 November 2026.
 """
 
-from alembic import op
 import sqlalchemy as sa
+
+from alembic import op
 
 revision = "20261123_0149"
 down_revision = "20261122_0148"
@@ -27,9 +28,7 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column(
-        "content_safety_events", sa.Column("reason", sa.Text(), nullable=True)
-    )
+    op.add_column("content_safety_events", sa.Column("reason", sa.Text(), nullable=True))
     op.execute(
         """
         COMMENT ON COLUMN content_safety_events.reason IS

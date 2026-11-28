@@ -42,6 +42,7 @@ from nevo.me.tiers import Tier
 from nevo.payments.entities import PaymentOutcome, ProviderTransaction
 from nevo.payments.errors import PaymentNotFoundError
 from nevo.payments.paystack import PaystackClient, to_minor_units
+from nevo.synthetic import is_live_paystack_key
 
 logger = logging.getLogger(__name__)
 
@@ -121,9 +122,7 @@ async def subscription_for(
                 MePurchase.period_end <= now,
             )
         )
-        return Subscription(
-            tier=tiers.FREE, period_end=None, reminder_sent_at=None, ended_at=ended
-        )
+        return Subscription(tier=tiers.FREE, period_end=None, reminder_sent_at=None, ended_at=ended)
     # When the learner's paid access actually ends: the last month queued
     # behind this one of the same tier, if they renewed early.
     queued_end = await session.scalar(
@@ -164,6 +163,9 @@ async def start_checkout(
         raise CheckoutRefused("tier_not_for_sale", 422)
     if not learner.email or learner.email_confirmed_at is None:
         raise CheckoutRefused("email_unverified", 403)
+    if learner.synthetic and is_live_paystack_key(client.secret() if client.configured else None):
+        # Seeded learners pay only in Paystack's test mode (harness spec 5).
+        raise CheckoutRefused("synthetic_account_live_payments", 403)
     reference = f"{REFERENCE_PREFIX}{now:%Y%m%d}-{secrets.token_hex(8)}"
     amount = Decimal(tier.price_naira)
     purchase = MePurchase(
@@ -417,6 +419,9 @@ async def alert_double_payments(
                 .where(
                     MePurchase.double_paid_at.is_not(None),
                     MePurchase.double_paid_alerted_at.is_(None),
+                    # A seeded learner's double payment is a scenario, not
+                    # money: the team is never told about it (harness, s.5).
+                    User.synthetic.is_(False),
                 )
             )
         ).all()

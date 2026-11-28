@@ -77,6 +77,22 @@ def core_only(segment):
     )
 
 
+def visual_failure(error: Exception) -> tuple[str, dict[str, object]]:
+    """The code a lost picture is filed under, and why, in words.
+
+    A code on its own told nobody anything: "visual_generation_failed" is how
+    every image in a lesson went missing for two days. The reason goes on the
+    job beside the code, where the media review route shows it.
+    """
+
+    failure = (
+        "educational_review_failed"
+        if "failed educational review" in str(error).casefold()
+        else "generation_unavailable"
+    )
+    return failure, {"reason": str(error)}
+
+
 def enqueue_media(session, row, source, actor_id):
     kinds = []
     if (
@@ -439,12 +455,8 @@ class DeferredMediaWorker:
                 result={"reviewReason": error.reason},
             )
         except VisualGenerationError as error:
-            failure = (
-                "educational_review_failed"
-                if "failed educational review" in str(error).casefold()
-                else "generation_unavailable"
-            )
-            await self._finish(identity, token, failure=failure)
+            failure, result = visual_failure(error)
+            await self._finish(identity, token, failure=failure, result=result)
         except MediaPreparationFailure as error:
             await self._finish(identity, token, failure=str(error))
         except Exception:

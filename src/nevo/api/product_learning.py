@@ -2168,6 +2168,19 @@ async def save_lesson_question_attempt(
     stage("noted")
     await apply_marked_attempt(session, actor, record)
     stage("mastery")
+    if is_individual(actor):
+        # Harness spec section 2: a /me check records its verdict and what
+        # it rested on. Internal; never returned.
+        from nevo.harness import trace
+
+        trace.check(
+            session,
+            learner_id=actor.id,
+            lesson_id=lesson.id,
+            attempt=record,
+            question=question,
+            segment=segment,
+        )
     await session.commit()
     await session.refresh(record)
     stage("committed")

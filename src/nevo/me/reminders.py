@@ -8,7 +8,11 @@ payment service and can charge nobody.
 
 Who is told: a paid month that is the last the learner holds (a month bought
 early and queued behind it means there is nothing to tell), not told before,
-for a learner with a verified address. Each marker is set only once its
+for a learner with a verified address, and neither notice while a payment the
+learner has made is still confirming (harness spec section 4: a learner is never
+invited to buy what they have already bought; when Paystack settles it, a
+paid month queues behind and there is nothing to tell, and a failed one
+leaves the next daily run to remind). Each marker is set only once its
 email is sent, so a mail outage means the next run tries again.
 
 Runs only while ME_BILLING_ENABLED is on: with checkout closed there is
@@ -20,7 +24,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
@@ -63,6 +67,15 @@ def _last_month_held():
     )
 
 
+def _no_payment_confirming() -> ColumnElement[bool]:
+    confirming = aliased(MePurchase)
+    return ~(
+        select(confirming.id)
+        .where(confirming.learner_id == MePurchase.learner_id, confirming.status == "pending")
+        .exists()
+    )
+
+
 async def _due(session: AsyncSession, *conditions):
     return (
         await session.execute(
@@ -100,12 +113,14 @@ async def send_renewal_reminders(
             MePurchase.reminder_sent_at.is_(None),
             MePurchase.period_end > now,
             MePurchase.period_end <= now + REMINDER_LEAD,
+            _no_payment_confirming(),
         )
         lapsed = await _due(
             session,
             MePurchase.lapse_notice_sent_at.is_(None),
             MePurchase.period_end <= now,
             MePurchase.period_end > now - LAPSE_WINDOW,
+            _no_payment_confirming(),
         )
         for kind, rows in (("ending", ending), ("lapsed", lapsed)):
             for purchase, learner in rows:

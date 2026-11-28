@@ -1,6 +1,6 @@
 """The decision trace: what the engine decided and on what (harness spec 2).
 
-Three decision points write here:
+Four decision points write here:
 
 lesson_start     next_work, when a learner opens a lesson: the concept, new
                  work or a return, the level it pitched at, the prerequisites
@@ -8,6 +8,10 @@ lesson_start     next_work, when a learner opens a lesson: the concept, new
 lesson_prepared  the parser, when a lesson is stored: the mechanism chosen
                  for each block of steps (co-construction or not).
 adaptation       a mid-lesson adjustment: the action and its evidence.
+check            a /me learner's answer marked: the verdict, the concept and
+                 level it counts toward, and the mechanism of the block it
+                 sits in, so entering and leaving a co-construction block
+                 inside one lesson shows as consecutive checks.
 
 Each names the signals it used and the ones it had none for. A learner with
 no mastery data at all (every learner in January) shows up as a decision
@@ -102,6 +106,47 @@ def lesson_prepared(
         decided={"blocks": blocks, "coConstructionShare": round(share, 3)},
         used=used,
         missing=missing,
+    )
+
+
+def check(
+    session: AsyncSession,
+    *,
+    learner_id: UUID,
+    lesson_id: UUID,
+    attempt: object,
+    question: dict[str, Any],
+    segment: object | None,
+) -> DecisionTrace:
+    """The verdict on one answer and what it was decided on."""
+
+    concept = question.get("conceptId")
+    level = question.get("masteryLevel")
+    response_ms = getattr(attempt, "response_time_ms", None)
+    used, missing = signals(
+        answer_key=question.get("answerKey") is not None,
+        concept=bool(concept),
+        level=bool(level),
+        response_time=response_ms is not None,
+    )
+    return record(
+        session,
+        "check",
+        decided={
+            "questionId": getattr(attempt, "question_id", None),
+            "correct": getattr(attempt, "correct", None),
+            "attemptNumber": getattr(attempt, "attempt_number", None),
+            "source": getattr(attempt, "source", None),
+            "conceptId": concept,
+            "level": level,
+            "mechanism": mechanism(segment) if segment is not None else None,
+            "blockOrder": getattr(segment, "sequence_order", None),
+            "offlineMarked": getattr(attempt, "offline_marked", False),
+        },
+        used=used,
+        missing=missing,
+        learner_id=learner_id,
+        lesson_id=lesson_id,
     )
 
 

@@ -33,6 +33,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from sqlalchemy import delete, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from nevo.consent.guardian import digest
 from nevo.consent.written import NOTICE_VERSION
 from nevo.content_parsing.entities import (
     ContentParseRequest,
@@ -152,6 +153,8 @@ class Block:
     mechanism: Mechanism = "explanation"
     #: Titles of blocks whose concept must be mastered first.
     needs: tuple[str, ...] = ()
+    #: One knowledge-level check at the end of the block, answer "a".
+    check: bool = False
 
 
 @dataclass(frozen=True)
@@ -219,6 +222,17 @@ def email_for(name: str) -> str:
 
 def guardian_for(name: str) -> str:
     return f"guardian.{name}@{DOMAIN}"
+
+
+def guardian_token(name: str) -> str:
+    """The seeded guardian's link token, so the link can be opened by hand.
+
+    Derived from the name rather than random so a scenario can be walked
+    through (open /guardian/<token>, consent) and a test can drive it. It
+    only ever opens a synthetic learner's request.
+    """
+
+    return _id(name, "guardian-token").hex + _id(name, "t2").hex
 
 
 def _id(name: str, key: str) -> UUID:
@@ -427,7 +441,7 @@ async def _account(
                 student_id=user.id,
                 contact=guardian,
                 contact_method=ParentContactMethod.EMAIL,
-                token_digest=_id(name, "guardian-token").hex + _id(name, "t2").hex,
+                token_digest=digest(guardian_token(name)),
                 created_at=invited,
                 last_sent_at=invited,
                 send_count=1,
@@ -529,6 +543,22 @@ def _uploads(session: AsyncSession, state: LearnerState, learner_id: UUID, now: 
         )
 
 
+def _check(position: int, block: Block) -> tuple[dict[str, object], ...]:
+    return (
+        {
+            "id": f"block-{position}-check",
+            "prompt": f"Which is true of {block.title.lower()}?",
+            "answerType": "single_choice",
+            "options": [
+                {"value": "a", "label": "What the lesson said"},
+                {"value": "b", "label": "Something it did not say"},
+            ],
+            "answerKey": "a",
+            "masteryLevel": "knowledge",
+        },
+    )
+
+
 async def _prepare(sessions: Sessions, learner_id: UUID, lesson_id: UUID, item: OwnLesson) -> None:
     """Prepare a lesson through the parser's store(), as an upload would."""
 
@@ -554,6 +584,7 @@ async def _prepare(sessions: Sessions, learner_id: UUID, lesson_id: UUID, item: 
             calculation_variant=(
                 _co_construction() if block.mechanism == "co_construction" else None
             ),
+            comprehension_checkpoints=_check(position, block) if block.check else (),
         )
         for position, block in enumerate(item.blocks, start=1)
     )

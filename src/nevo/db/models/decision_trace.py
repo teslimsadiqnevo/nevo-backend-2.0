@@ -21,7 +21,7 @@ class DecisionTrace(Base):
     __tablename__ = "decision_traces"
     __table_args__ = (
         CheckConstraint(
-            "kind IN ('lesson_start', 'lesson_prepared', 'adaptation')", name="kind_known"
+            "kind IN ('lesson_start', 'lesson_prepared', 'adaptation', 'check')", name="kind_known"
         ),
         Index("ix_decision_traces_learner_created", "learner_id", "created_at"),
         Index("ix_decision_traces_lesson_created", "lesson_id", "created_at"),

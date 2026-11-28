@@ -12,7 +12,11 @@ refused a real guardian. It refuses to touch any account that is not
 synthetic. Re-running a name replaces what it seeded before.
 
 Prints the address and a fresh password for each, so the scenario can be
-opened in the product (Yinka: rendering against a seeded account).
+opened in the product (Yinka: rendering against a seeded account), and for
+a guardian still to answer, the guardian link token.
+
+On Heroku the image holds no scripts/, so pipe it in:
+    heroku run --no-tty -a nevo-backend-eu -- python - --all < scripts/seed_me_scenario.py
 """
 
 from __future__ import annotations
@@ -27,7 +31,7 @@ from nevo.auth.security import HmacTokenService
 from nevo.auth.wiring import build_credential_hasher
 from nevo.core.config import get_settings
 from nevo.db.session import create_engine, create_session_factory
-from nevo.harness.seed import seed
+from nevo.harness.seed import guardian_token, seed
 from nevo.harness.states import SCENARIOS
 
 
@@ -50,6 +54,9 @@ async def main(names: list[str]) -> None:
                 password=password,
             )
             print(f"{name}\n  {scenario.claim}\n  {seeded.email}  {password}")
+            if seeded.guardian and scenario.state.consent == "outstanding":
+                # Open <frontend>/guardian/<token> to answer as the guardian.
+                print(f"  guardian link token: {guardian_token(name)}")
     finally:
         await engine.dispose()
 

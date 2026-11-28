@@ -15,7 +15,7 @@ API = Path(__file__).resolve().parents[1] / "src" / "nevo" / "api"
 #: What reading the trace would have to mention.
 READS = ("DecisionTrace", "decision_traces", "signals_missing", "signals_used")
 #: The one name a route may use from the harness: writing a decision.
-WRITES = {"record", "lesson_prepared"}
+WRITES = {"record", "lesson_prepared", "check"}
 
 
 @pytest.mark.parametrize("path", sorted(API.rglob("*.py")), ids=lambda p: p.name)

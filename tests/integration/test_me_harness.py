@@ -98,7 +98,7 @@ EXPECT: dict[str, dict[str, dict]] = {
     },
     "under-18-guardian-past-fourteen-days": {"/me/consent": {"state": "dormant"}},
     "under-18-guardian-consented": {"/me/consent": {"state": "granted"}},
-    "guardian-consents-mid-lesson": {"/me/consent": {"state": "granted"}},
+    "guardian-consents-mid-lesson": {"/me/consent": {"state": "outstanding"}},
     "free-partly-used": {"/me/usage": {"tier": "free", "used": 1, "remaining": 2}},
     "free-exhausted": {"/me/usage": {"tier": "free", "used": 3, "remaining": 0}},
     "standard-running": {
@@ -127,7 +127,9 @@ EXPECT: dict[str, dict[str, dict]] = {
     "exhausted-while-payment-confirming": {
         "/me/usage": {"tier": "free", "remaining": 0},
     },
-    "confirming-while-renewal-due": {"/me/subscription": {"tier": "monthly_12"}},
+    "confirming-while-renewal-due": {
+        "/me/subscription": {"tier": "monthly_12", "renewalReminderSentAt": None},
+    },
 }
 
 #: The state each payment scenario's checkout reads back as.
@@ -537,3 +539,224 @@ def test_a_seeded_double_payment_never_alerts_the_team(me, monkeypatch):
     asyncio.run(alert_double_payments(sessions, mailer))
 
     assert mailer.sent[before:] == [], "paid-twice-through-abandoned-page: the team was told"
+
+
+# Transitions (section 4): each starts from a seeded state and drives the move
+# through the same path production takes, then reads where it landed.
+
+
+def _paystack(client, sessions, monkeypatch):
+    from nevo.core.config import get_settings
+    from tests.integration.test_me_billing import FakePaystack
+
+    monkeypatch.setenv("ME_BILLING_ENABLED", "true")
+    get_settings.cache_clear()
+    fake = FakePaystack()
+    fake.install(client.app, sessions)
+    return fake
+
+
+def _purchases(sessions, learner_id):
+    from nevo.db.models.me import MePurchase
+
+    async def go(session):
+        rows = await session.scalars(
+            select(MePurchase)
+            .where(MePurchase.learner_id == learner_id)
+            .order_by(MePurchase.created_at)
+        )
+        return [(row.reference, row.amount_minor, row.currency, row.status) for row in rows]
+
+    return _in_db(sessions, go)
+
+
+def _confirming(sessions, seeded):
+    return next(p for p in _purchases(sessions, seeded.user_id) if p[3] == "pending")
+
+
+@pytest.mark.parametrize(
+    ("verdict", "lands", "tier"),
+    [("success", "success", "monthly_12"), ("failed", "failed", "free")],
+    ids=["confirming-to-paid", "confirming-to-failed"],
+)
+def test_confirming_settles_on_paystacks_answer(me, monkeypatch, verdict, lands, tier):
+    name = "payment-confirming"
+    client, _, sessions = me
+    fake = _paystack(client, sessions, monkeypatch)
+    seeded, _ = _seed(sessions, name)
+    auth = _signed_in(client, seeded)
+    reference, amount, currency, _ = _confirming(sessions, seeded)
+    fake.verdicts[reference] = ("pending", amount, currency)
+    before = client.get(f"/api/v1/me/checkout/{reference}", headers=auth).json()
+    assert before["status"] == "pending", f"{name}: {before}"
+
+    fake.verdicts[reference] = (verdict, amount, currency)
+    after = client.get(f"/api/v1/me/checkout/{reference}", headers=auth).json()
+
+    assert after["status"] == lands, f"{name} -> {lands}: {after}"
+    subscription = client.get("/api/v1/me/subscription", headers=auth).json()
+    assert subscription["tier"] == tier, f"{name} -> {lands}: {subscription}"
+    assert subscription.get("pendingPayment") is None, f"{name} -> {lands}: still pending"
+
+
+def test_abandoned_then_a_new_payment_then_both_paid(me, monkeypatch):
+    """Abandoned to a new payment, and the learner who pays both is told."""
+    name = "return-from-paystack-abandoned"
+    client, _, sessions = me
+    fake = _paystack(client, sessions, monkeypatch)
+    seeded, _ = _seed(sessions, name)
+    auth = _signed_in(client, seeded)
+    (left, amount, currency, status), *_ = _purchases(sessions, seeded.user_id)
+    assert status == "abandoned", name
+    fake.verdicts[left] = ("abandoned", amount, currency)
+
+    again = client.post(
+        "/api/v1/me/checkout", headers=auth, json={"tier": "monthly_12", "payAgain": True}
+    )
+    assert again.status_code == 201, f"{name}: a new payment was refused {again.json()}"
+    fresh = again.json()["reference"]
+    fake.verdicts[fresh] = ("success", amount, currency)
+    assert client.get(f"/api/v1/me/checkout/{fresh}", headers=auth).json()["status"] == "success"
+    assert client.get("/api/v1/me/subscription", headers=auth).json()["tier"] == "monthly_12"
+
+    # The abandoned page was still payable, and the learner paid it too.
+    fake.verdicts[left] = ("success", amount, currency)
+    assert client.get(f"/api/v1/me/checkout/{left}", headers=auth).json()["status"] == "success"
+    subscription = client.get("/api/v1/me/subscription", headers=auth).json()
+    assert subscription.get("doublePayment"), f"{name}: paid twice and not told"
+    paid = [p for p in _purchases(sessions, seeded.user_id) if p[3] == "success"]
+    assert len(paid) == 2, f"{name}: both months not kept"
+
+
+def test_inside_fourteen_days_crosses_to_past_fourteen_days(me):
+    name = "under-18-guardian-waiting"
+    _, _, sessions = me
+    seeded, moment = _seed(sessions, name)
+    from datetime import timedelta
+
+    from nevo.consent.guardian import DORMANT_AFTER, consent_view
+
+    async def state_at(session, at):
+        return (await consent_view(session, await session.get(User, seeded.user_id), at)).state
+
+    named = moment - timedelta(days=2)  # when the seeded guardian was named
+    inside = _in_db(sessions, lambda s: state_at(s, named + DORMANT_AFTER - timedelta(minutes=1)))
+    past = _in_db(sessions, lambda s: state_at(s, named + DORMANT_AFTER + timedelta(minutes=1)))
+    assert (inside, past) == ("outstanding", "dormant"), name
+
+
+def test_guardian_consents_while_a_lesson_is_open(me):
+    name = "guardian-consents-mid-lesson"
+    client, _, sessions = me
+    seeded, moment = _seed(sessions, name)
+    from nevo.harness.seed import guardian_for, guardian_token
+    from nevo.me.usage import require_upload_allowed
+
+    auth = _signed_in(client, seeded)
+    lessons = lambda: {  # noqa: E731
+        item["title"]: item for item in client.get("/api/v1/lessons", headers=auth).json()
+    }
+    before = lessons()["Cell structure"]
+    assert client.get("/api/v1/me/consent", headers=auth).json()["state"] == "outstanding"
+
+    consented = client.post(
+        f"/api/v1/guardian/{guardian_token(name)}/consent",
+        json={
+            "guardianName": "Seeded Guardian",
+            "guardianContact": guardian_for(name),
+            "relationship": "parent",
+            "dataProcessing": True,
+            "crossBorderTransfer": True,
+        },
+    )
+
+    assert consented.status_code == 200, f"{name}: {consented.json()}"
+    assert client.get("/api/v1/me/consent", headers=auth).json()["state"] == "granted", name
+    after = lessons()["Cell structure"]
+    assert after == before, f"{name}: the open lesson lost its place {before} -> {after}"
+
+    async def upload(session):
+        await require_upload_allowed(session, await session.get(User, seeded.user_id), moment)
+
+    _in_db(sessions, upload)  # raises if uploads still wait on consent
+
+
+def test_confirming_while_renewal_due_is_not_reminded_to_renew(me, monkeypatch):
+    """Section 4: never invited to buy what has already been bought."""
+    name = "confirming-while-renewal-due"
+    client, mailer, sessions = me
+    fake = _paystack(client, sessions, monkeypatch)
+    seeded, _ = _seed(sessions, name)
+    auth = _signed_in(client, seeded)
+    from nevo.db.models.me import MePurchase
+    from nevo.me.reminders import send_renewal_reminders
+
+    subscription = client.get("/api/v1/me/subscription", headers=auth).json()
+    assert subscription.get("pendingPayment"), f"{name}: the confirming renewal is not shown"
+
+    def reminded():
+        return _in_db(
+            sessions,
+            lambda s: s.scalar(
+                select(MePurchase.reminder_sent_at).where(
+                    MePurchase.learner_id == seeded.user_id, MePurchase.status == "success"
+                )
+            ),
+        )
+
+    asyncio.run(send_renewal_reminders(sessions, mailer))
+    assert reminded() is None, f"{name}: told to renew while the renewal confirms"
+
+    # The renewal fails: now the reminder means something, and goes.
+    reference, amount, currency, _ = _confirming(sessions, seeded)
+    fake.verdicts[reference] = ("failed", amount, currency)
+    client.get(f"/api/v1/me/checkout/{reference}", headers=auth)
+    asyncio.run(send_renewal_reminders(sessions, mailer))
+    assert reminded() is not None, f"{name}: no reminder once the renewal failed"
+
+
+def test_checks_trace_entering_and_leaving_a_co_construction_block(me):
+    name = "lesson-one-co-construction-block"
+    client, _, sessions = me
+    seeded, _ = _seed(sessions, name)
+    auth = _signed_in(client, seeded)
+    lesson_id = next(iter(seeded.lessons.values()))
+    sitting = client.post(f"/api/v1/lessons/{lesson_id}/session", headers=auth, json={})
+    assert sitting.status_code == 201, f"{name}: {sitting.json()}"
+    session_id = sitting.json()["sessionId"]
+    segments = client.get(f"/api/v1/lessons/{lesson_id}", headers=auth).json()["segments"]
+
+    def answer(segment, question_id, value, source):
+        response = client.post(
+            f"/api/v1/lessons/{lesson_id}/attempts",
+            headers=auth,
+            json={
+                "sessionId": session_id,
+                "questionId": question_id,
+                "segmentId": segment["id"],
+                "answer": value,
+                "source": source,
+                "responseTimeMs": 8000,
+            },
+        )
+        assert response.status_code == 201, f"{name}: {question_id} {response.json()}"
+        return response.json()
+
+    for segment in sorted(segments, key=lambda item: item["sequenceOrder"]):
+        for checkpoint in segment["comprehensionCheckpoints"]:
+            answer(segment, checkpoint["id"], checkpoint["answerKey"], "checkpoint")
+        for step in (segment.get("calculationVariant") or {}).get("steps", []):
+            answer(segment, step["stepId"], step["answer"], "calculation")
+
+    checks = _traces(sessions, seeded.user_id, "check")
+    path = [(trace.decided["blockOrder"], trace.decided["mechanism"]) for trace in checks]
+    mechanisms = [mechanism for _, mechanism in path]
+    assert mechanisms[0] == "explanation" and mechanisms[-1] == "explanation", f"{name}: {path}"
+    assert "co_construction" in mechanisms, f"{name}: never entered the block {path}"
+    entered = mechanisms.index("co_construction")
+    left = len(mechanisms) - mechanisms[::-1].index("co_construction")
+    assert set(mechanisms[entered:left]) == {"co_construction"}, f"{name}: {path}"
+    assert all(trace.decided["correct"] is True for trace in checks), name
+    first = checks[0]
+    assert first.decided["level"] == "knowledge", name
+    assert {"answer_key", "concept", "level", "response_time"} <= set(first.signals_used), name

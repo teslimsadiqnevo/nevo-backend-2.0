@@ -131,10 +131,11 @@ _all: list[tuple[str, Scenario]] = [
             LearnerState(
                 "guardian-consents-mid-lesson",
                 adult=False,
-                consent="granted",
+                consent="outstanding",
                 lessons=(OwnLesson(key="cells", title="Cell structure", progress="in_progress"),),
             ),
-            "Consent lands while a lesson is open part way: the lesson keeps its place.",
+            "A lesson open part way, guardian not yet answered. Open the guardian link "
+            "to consent: the lesson keeps its place and uploads open.",
             tags=("interaction",),
         ),
     ),
@@ -421,9 +422,9 @@ _all: list[tuple[str, Scenario]] = [
                         title="Simple interest",
                         subject="Mathematics",
                         blocks=(
-                            Block("What interest is"),
+                            Block("What interest is", check=True),
                             Block("Working out simple interest", "co_construction"),
-                            Block("Where it is used"),
+                            Block("Where it is used", check=True),
                         ),
                     ),
                 ),

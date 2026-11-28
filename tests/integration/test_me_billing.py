@@ -239,6 +239,44 @@ def test_renewing_early_queues_the_next_month_behind_this_one(paying):
     assert "doublePayment" not in client.get("/api/v1/me/subscription", headers=auth).json()
 
 
+def test_a_month_that_ran_out_says_when_it_ended(paying):
+    """56 Subscription and Lapsed: "Ended on [date]" needs the date, and a
+    learner who never paid must not read as one whose month ended."""
+
+    client, mailer, sessions, fake = paying
+    _, never = _signed_in(client, mailer)
+    assert "endedAt" not in client.get("/api/v1/me/subscription", headers=never).json()
+
+    _, auth = _signed_in(client, mailer)
+    reference = _buy(client, auth, fake)
+    _webhook(client, reference)
+    running = client.get("/api/v1/me/subscription", headers=auth).json()
+    assert running["tier"] == "monthly_12" and "endedAt" not in running
+
+    from datetime import timedelta
+
+    from sqlalchemy import update
+
+    from nevo.db.models.me import MePurchase
+
+    ended = datetime(2026, 10, 18, 9, tzinfo=UTC)
+
+    async def lapse():
+        async with sessions.begin() as session:
+            await session.execute(
+                update(MePurchase)
+                .where(MePurchase.reference == reference)
+                .values(period_start=ended - timedelta(days=31), period_end=ended)
+            )
+
+    asyncio.run(lapse())
+    lapsed = client.get("/api/v1/me/subscription", headers=auth).json()
+
+    assert lapsed["tier"] == "free"
+    assert "periodEnd" not in lapsed
+    assert datetime.fromisoformat(lapsed["endedAt"]) == ended
+
+
 def test_the_top_tier_lifts_the_allowance_to_twenty_five(paying):
     client, mailer, _, fake = paying
     _, auth = _signed_in(client, mailer)

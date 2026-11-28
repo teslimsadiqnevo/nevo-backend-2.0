@@ -346,7 +346,7 @@ export const SCENARIOS: Scenario[] = [
     title: "A month that has ended",
     claim: "The same card; lessons stay openable and progress goes behind the lock.",
     path: "/me/plan",
-    data: base({ lessons: LESSONS, usage: usage("free", 2) }),
+    data: base({ lessons: LESSONS, usage: usage("free", 2), subscription: { ...FREE, endedAt: "2027-01-18T08:00:00Z" } }),
   }),
 
   // Home and material

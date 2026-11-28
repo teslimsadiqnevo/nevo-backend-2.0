@@ -111,6 +111,10 @@ class MeSubscriptionResponse(CamelResponse):
     #: the free tier. Nothing renews by itself.
     period_end: datetime | None = None
     renewal_reminder_sent_at: datetime | None = None
+    #: On the free tier after a paid month ran out: when the last one ended,
+    #: for "Ended on [date]". Omitted while a month runs and for a learner
+    #: who has never paid.
+    ended_at: datetime | None = None
     auto_renews: Literal[False] = False
     #: A payment the learner made that Paystack has not confirmed yet, newest
     #: first. While it is present the app shows "Your payment is still being
@@ -277,6 +281,7 @@ async def me_subscription(
         tier=current.tier.key,
         period_end=current.period_end,
         renewal_reminder_sent_at=current.reminder_sent_at,
+        ended_at=current.ended_at,
         pending_payment=(
             MePendingPayment(reference=still.reference, tier=still.tier_key) if still else None
         ),

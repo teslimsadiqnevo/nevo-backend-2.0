@@ -13,20 +13,19 @@ import type { TierKey } from "../api/types";
 export function Plan() {
   const { data, now, source, reload } = useMeData();
   const card = monthCard(data.subscription, now);
-  const ended = !card.running && !!card.periodEnd;
 
   return (
     <Shell narrow>
       <h1 className="h1" style={{ marginTop: 24 }}>{copy.month.heading}</h1>
-      <dl className="data-card" style={{ margin: 0 }} data-testid={card.running ? "month-running" : "month-free"}>
+      <dl className="data-card" style={{ margin: 0 }} data-testid={card.running ? "month-running" : card.lapsed ? "month-lapsed" : "month-free"}>
         <div className="data-row">
           <dt>{copy.month.whatYouHave}</dt>
           <dd>{card.tier === "free" ? tierName("free") : copy.month.lessonsAMonth(data.usage.allowance)}</dd>
         </div>
-        {card.periodEnd && (
+        {card.date && (
           <div className="data-row">
-            <dt>{ended ? copy.month.endedOn : copy.month.endsOn}</dt>
-            <dd>{longDate(card.periodEnd)}</dd>
+            <dt>{card.date.label === "ended" ? copy.month.endedOn : copy.month.endsOn}</dt>
+            <dd>{longDate(card.date.at)}</dd>
           </div>
         )}
         <div className="data-row">
@@ -52,8 +51,11 @@ export function Plan() {
           </div>
         ) : (
           <div data-testid="month-buy">
-            {card.running && card.periodEnd && <p className="ink" style={{ fontSize: 14 }}>{copy.month.running(longDate(card.periodEnd))}</p>}
-            {ended && card.periodEnd && <p className="ink" style={{ fontSize: 14 }}>{copy.month.lapsed(longDate(card.periodEnd))}</p>}
+            {card.date && (
+              <p className="ink" style={{ fontSize: 14 }}>
+                {card.date.label === "ends" ? copy.month.running(longDate(card.date.at)) : copy.month.lapsed(longDate(card.date.at))}
+              </p>
+            )}
             <div className="actions">
               <Link className="btn btn-primary" to={card.tier === "free" ? "/me/plan/tiers" : `/me/plan/checkout/${card.tier}`}>
                 {copy.month.buyAnother}

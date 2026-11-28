@@ -129,6 +129,24 @@ describe("states and the rulings behind them", () => {
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
+  it("lapsed-to-free: Ended on, the date, and the lapsed line", async () => {
+    await open(named("lapsed-to-free"));
+    const card = screen.getByTestId("month-lapsed");
+    expect(card).toHaveTextContent("Ended on");
+    expect(card).toHaveTextContent("18 January");
+    expect(screen.getByText(copy.month.lapsed("18 January"))).toBeInTheDocument();
+    expect(screen.getByText(copy.month.buyAnother)).toBeInTheDocument();
+  });
+
+  it("january-learner-nothing-yet: never paid is not told a month ended", async () => {
+    window.history.pushState({}, "", "/me/plan?scenario=january-learner-nothing-yet");
+    render(<App />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId("month-free")).not.toHaveTextContent("Ended on");
+  });
+
   it("lesson-waiting-part-way: waiting for them, not owed", async () => {
     await open(named("lesson-waiting-part-way"));
     expect(screen.getByTestId("home-inprogress")).toHaveTextContent(copy.home.waitingLine);

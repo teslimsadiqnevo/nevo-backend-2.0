@@ -89,8 +89,10 @@ export function uploadGate(
 
 export type MonthCard = {
   tier: TierKey;
-  periodEnd?: string;
+  /** The date on the card: "Ends on" while running, "Ended on" once lapsed. */
+  date?: { label: "ends" | "ended"; at: string };
   running: boolean;
+  lapsed: boolean;
   /** What sits under the card: the buy prompt, or the pending card in its place. */
   prompt: "buy" | "pending";
   doublePayment?: Subscription["doublePayment"];
@@ -98,10 +100,19 @@ export type MonthCard = {
 
 export function monthCard(subscription: Subscription, now: Date): MonthCard {
   const running = !!subscription.periodEnd && new Date(subscription.periodEnd) > now && subscription.tier !== "free";
+  // A lapse is told by endedAt, never guessed: a learner who never paid has
+  // no endedAt, and is not told their month ended.
+  const lapsed = !running && !!subscription.endedAt;
+  const date = running
+    ? { label: "ends" as const, at: subscription.periodEnd! }
+    : lapsed
+      ? { label: "ended" as const, at: subscription.endedAt! }
+      : undefined;
   return {
     tier: subscription.tier,
-    periodEnd: subscription.periodEnd,
+    date,
     running,
+    lapsed,
     prompt: subscription.pendingPayment ? "pending" : "buy",
     doublePayment: subscription.doublePayment,
   };

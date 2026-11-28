@@ -30,7 +30,7 @@ from decimal import Decimal
 from html import escape
 from typing import Literal
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.db.models.account import User
@@ -68,6 +68,11 @@ class Subscription:
     tier: Tier
     period_end: datetime | None
     reminder_sent_at: datetime | None
+    #: On the free tier after a paid month has run out: when the last one
+    #: ended. None while a month runs and for a learner who never paid, so a
+    #: lapse is told apart from never having bought (56 Subscription and
+    #: Lapsed draws "Ended on [date]").
+    ended_at: datetime | None = None
 
 
 def add_one_month(moment: datetime) -> datetime:
@@ -109,7 +114,16 @@ async def subscription_for(
     now = now or datetime.now(UTC)
     best = await current_purchase(session, learner_id, now)
     if best is None:
-        return Subscription(tier=tiers.FREE, period_end=None, reminder_sent_at=None)
+        ended = await session.scalar(
+            select(func.max(MePurchase.period_end)).where(
+                MePurchase.learner_id == learner_id,
+                MePurchase.status == "success",
+                MePurchase.period_end <= now,
+            )
+        )
+        return Subscription(
+            tier=tiers.FREE, period_end=None, reminder_sent_at=None, ended_at=ended
+        )
     # When the learner's paid access actually ends: the last month queued
     # behind this one of the same tier, if they renewed early.
     queued_end = await session.scalar(

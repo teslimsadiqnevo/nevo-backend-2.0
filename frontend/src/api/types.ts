@@ -75,6 +75,8 @@ export interface Subscription {
   tier: TierKey;
   periodEnd?: Iso;
   renewalReminderSentAt?: Iso;
+  /** On free after a paid month ran out: when the last one ended. Omitted otherwise. */
+  endedAt?: Iso;
   autoRenews: false;
   pendingPayment?: { reference: string; tier: TierKey };
   doublePayment?: { references: string[]; tier: TierKey; periodEnd?: Iso };

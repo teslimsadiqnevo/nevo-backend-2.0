@@ -28,6 +28,10 @@ jobs:
     env:
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/nevo_test
       TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/nevo_test
+      # The /me integration suite, the scenario harness among it, refuses to
+      # run anywhere but a database named nevo_me_tests on localhost, so it
+      # gets its own. Without this it skipped in CI and gated nothing.
+      ME_TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/nevo_me_tests
 
     steps:
       - uses: actions/checkout@v4
@@ -51,7 +55,7 @@ jobs:
       - name: Format
         run: ruff format --check .
 
-      # Ratcheted, not ignored: 1408 errors across 104 files is not a week's
+      # Ratcheted, not ignored: the count in scripts/ci_baseline.json is not a week's
       # work and is not a reason to keep shipping ungated. The gate fails if
       # the count grows, and also if it shrinks without the baseline being
       # lowered, so progress gets recorded instead of drifting back.
@@ -59,12 +63,14 @@ jobs:
         run: python scripts/ci_gate.py mypy
 
       - name: Migrate
-        run: alembic upgrade head
+        run: |
+          alembic upgrade head
+          PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE nevo_me_tests"
+          DATABASE_URL="$ME_TEST_DATABASE_URL" alembic upgrade head
 
-      # Compared by name against a recorded list of 30, because thirty
-      # failures becoming a different thirty is exactly what a deploy gate
-      # exists to catch. A known failure that starts passing fails the job
-      # too, so the list cannot rot into tests nobody has looked at.
+      # Compared by name against the recorded list of known failures, empty
+      # since 28 November. A new failure fails the job, and so does a known
+      # one that starts passing, so the list cannot rot.
       - name: Test
         run: python scripts/ci_gate.py tests
 
@@ -79,3 +85,53 @@ jobs:
         run: |
           alembic downgrade 20261020_0111
           alembic upgrade head
+
+  # The only way to production. Runs on a push to main once every step above
+  # has passed, so a red tree cannot ship. Heroku builds the image from
+  # heroku.yml and its release phase runs the migrations before the new
+  # dynos take traffic.
+  #
+  # Needs the repository secret HEROKU_API_KEY (heroku authorizations:create).
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    env:
+      HEROKU_APP: nevo-backend-eu
+      HEALTH_URL: https://api.nevolearning.com/health
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Push to Heroku
+        env:
+          HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
+        run: |
+          if [ -z "$HEROKU_API_KEY" ]; then
+            echo "::error::HEROKU_API_KEY is not set as a repository secret, so nothing was deployed."
+            exit 1
+          fi
+          git push "https://heroku:${HEROKU_API_KEY}@git.heroku.com/${HEROKU_APP}.git" HEAD:refs/heads/main
+
+      # Heroku reports the slug commit; the push is done only when the live
+      # app says it is running this one with its schema at head.
+      - name: Smoke check
+        run: |
+          expected="${GITHUB_SHA:0:7}"
+          for attempt in $(seq 1 30); do
+            body="$(curl -fsS "$HEALTH_URL" || true)"
+            commit="$(echo "$body" | python -c 'import json,sys; print(json.load(sys.stdin).get("commit",""))' 2>/dev/null || true)"
+            schema="$(echo "$body" | python -c 'import json,sys; print(json.load(sys.stdin).get("schema",""))' 2>/dev/null || true)"
+            if [ "$commit" = "$expected" ] && [ "$schema" = "up_to_date" ]; then
+              echo "live on $commit, schema up to date"
+              exit 0
+            fi
+            echo "waiting: live commit '$commit', schema '$schema'"
+            sleep 10
+          done
+          echo "::error::$HEALTH_URL never reported commit $expected with schema up_to_date"
+          exit 1

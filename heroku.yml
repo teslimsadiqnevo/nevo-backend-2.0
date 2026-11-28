@@ -7,3 +7,11 @@ build:
   docker:
     web: Dockerfile
     worker: Dockerfile
+# Migrations run here, after the build and before the new release takes
+# traffic. A failed migration fails the release and the old one keeps
+# serving, instead of a migration applied by hand some time after the code
+# that needs it.
+release:
+  image: web
+  command:
+    - alembic upgrade head

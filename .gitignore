@@ -18,3 +18,4 @@ build/
 backups/
 src/nevo/legal/generated_notices.json
 .DS_Store
+seeded_accounts.local.txt

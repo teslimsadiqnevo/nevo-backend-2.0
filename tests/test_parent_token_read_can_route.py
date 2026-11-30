@@ -16,7 +16,13 @@ response said the child was held.
 
 from __future__ import annotations
 
-from nevo.api.consent import ParentConsentInvitationResponse
+from datetime import UTC, datetime
+from typing import Any
+
+from nevo.api.consent import (
+    ParentConsentCompletionResponse,
+    ParentConsentInvitationResponse,
+)
 from nevo.consent.entities import ParentInvitationView
 from nevo.domain.consent.vocabulary import AgeCheckState
 from nevo.main import app
@@ -65,4 +71,32 @@ def test_account_ready_is_decided_by_the_account_not_the_consent() -> None:
     from nevo.consent.repositories import SqlAlchemyConsentRepository
 
     source = inspect.getsource(SqlAlchemyConsentRepository.parent_invitation)
-    assert "parent_link.parent_id is not None" in source
+    assert "parent_account_ready=parent_can_sign_in(" in source
+
+
+def test_ready_is_the_sign_in_rule_not_a_linked_row() -> None:
+    # S36: completing consent links an invited stub, and a parent sent to
+    # sign in with it was refused. Ready means sign-in would let them in.
+    from types import SimpleNamespace
+
+    from nevo.consent.repositories import parent_can_sign_in
+    from nevo.domain.accounts.vocabulary import UserStatus
+
+    def user(status: UserStatus, *, deactivated: bool = False) -> Any:
+        return SimpleNamespace(
+            status=status,
+            deactivated_at=datetime(2026, 11, 1, tzinfo=UTC) if deactivated else None,
+        )
+
+    assert parent_can_sign_in(None) is False
+    assert parent_can_sign_in(user(UserStatus.INVITED)) is False
+    assert parent_can_sign_in(user(UserStatus.ACTIVE)) is True
+    assert parent_can_sign_in(user(UserStatus.DEACTIVATED, deactivated=True)) is False
+    assert parent_can_sign_in(user(UserStatus.ACTIVE, deactivated=True)) is False
+
+
+def test_completion_reports_ready_rather_than_a_fixed_false() -> None:
+    import inspect
+
+    source = inspect.getsource(ParentConsentCompletionResponse.from_completion)
+    assert "parent_account_ready=completion.parent_account_ready" in source

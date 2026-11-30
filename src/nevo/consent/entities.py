@@ -113,6 +113,10 @@ class ParentConsentCompletion:
     #: Where the parent's copy was sent, so the page states a fact rather
     #: than a hope. None when we hold no contact to send one to.
     receipt_sent_to: ParentContactMethod | None = None
+    #: Whether the parent can sign in now. False for the invited account
+    #: consent creates; true when a returning parent's active account was
+    #: reused.
+    parent_account_ready: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,10 +160,10 @@ class ParentInvitationView:
     consent_types: frozenset[ConsentType]
     expires_at: datetime
     decided_at: datetime | None
-    #: Whether this guardian already has an account they can sign in to, so a
-    #: returning parent is sent to sign in rather than through setting a
-    #: password they already have. Without it the screen could only guess from
-    #: the consent status, which says nothing about the account.
+    #: Whether this guardian has an account sign-in would accept right now
+    #: (active, not deactivated), so a returning parent is sent to sign in
+    #: rather than through setting a password they already have. A linked but
+    #: invited account is not ready: it has no password and no verified code.
     parent_account_ready: bool = False
     #: Where the child's date of birth stands between the school and this
     #: parent, or None when no check has been raised. A parent arriving on a

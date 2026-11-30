@@ -31,8 +31,11 @@ Source: `Nevo-admin-asks-Backend-Teslim-2026-10-07.pdf`.
     `detail.code=current_password_incorrect`.
 13. Migration 0094 converts legacy indefinite retention to 365 days. The
     daily retention job already enforces each school's configured window.
-14. Consent completion explicitly returns `parentAccountCreated=true` and
-    `parentAccountReady=false`; verification or password setup makes it ready.
+14. Consent completion explicitly returns `parentAccountCreated=true`.
+    `parentAccountReady` is true only when the parent can sign in now (account
+    active, not deactivated): false for a new parent until verification or
+    password setup, true for a returning parent whose account is already
+    active (S36, 30 Nov).
 15. Revoked teachers can be restored with
     `POST /api/v1/teachers/{teacherId}/restore`.
 16. Transfer details and reporting work for any invoice id, including older

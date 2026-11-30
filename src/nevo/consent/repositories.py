@@ -55,6 +55,21 @@ from nevo.domain.consent.vocabulary import (
 from nevo.notifications.dispatch import notify_each
 
 
+def parent_can_sign_in(parent: User | None) -> bool:
+    """Whether this parent account would be let in by sign-in today.
+
+    The rule AuthService applies to a parent's one-time code sign-in, which
+    every parent can use by email or SMS: the account is active and not
+    deactivated. Password sign-in needs that too, plus a password. An invited stub, created when a parent completes consent,
+    is neither until they set a password or verify a code. Email
+    verification is not part of it; only individual accounts need that,
+    and a parent's contact is the one their school entered.
+    """
+    return (
+        parent is not None and parent.status is UserStatus.ACTIVE and parent.deactivated_at is None
+    )
+
+
 class SqlAlchemyConsentRepository:
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self._sessions = sessions
@@ -351,6 +366,10 @@ class SqlAlchemyConsentRepository:
                     age_check=age_check,
                     completed_at=completed_at,
                     receipt_sent_to=parent_link.contact_method if confirmed_now else None,
+                    # A returning parent's account is reused and already
+                    # usable; a new one is an invited stub until they set a
+                    # password or verify a code.
+                    parent_account_ready=parent_can_sign_in(parent),
                 )
         except IntegrityError as error:
             raise ParentAccountConflictError from error
@@ -702,6 +721,11 @@ class SqlAlchemyConsentRepository:
             student_first_name, school_name, school_phone, school_email = row
 
             parent_link = await session.get(ParentLink, invitation.parent_link_id)
+            parent_user = (
+                await session.get(User, parent_link.parent_id)
+                if parent_link is not None and parent_link.parent_id is not None
+                else None
+            )
             consent_types = frozenset(
                 await session.scalars(
                     select(ConsentInvitationItem.consent_type).where(
@@ -757,10 +781,10 @@ class SqlAlchemyConsentRepository:
             consent_types=consent_types,
             expires_at=invitation.expires_at,
             decided_at=decided_at if status is not ConsentStatus.PENDING else None,
-            # account_created and parent_id move together under
-            # ck_parent_links_account_created_matches_parent, so either one
-            # answers this; the id is the one that lets them sign in.
-            parent_account_ready=bool(parent_link and parent_link.parent_id is not None),
+            # Not parent_id alone: completing consent links an invited stub
+            # that has no way in yet, and a parent sent to sign in with it
+            # is refused (S36). Ready means the sign-in rule would let them.
+            parent_account_ready=parent_can_sign_in(parent_user),
             age_check_state=age_check[0] if age_check is not None else None,
             age_check_hold_reasons=tuple(age_check[1] or ()) if age_check is not None else (),
         )

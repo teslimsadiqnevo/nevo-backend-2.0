@@ -188,8 +188,10 @@ class ParentConsentCompletionResponse(BaseModel):
         default=False,
         alias="parentAccountReady",
         description=(
-            "Consent creates the linked parent identity, but sign-in is enabled only "
-            "after the parent verifies their one-time code or sets a password."
+            "True only when the parent can sign in now: their account is active and "
+            "not deactivated. Consent creates an invited parent identity, which "
+            "becomes ready once the parent sets a password or verifies a one-time "
+            "code; a returning parent whose account is already active is ready at once."
         ),
     )
 
@@ -214,6 +216,7 @@ class ParentConsentCompletionResponse(BaseModel):
             age_check=completion.age_check,
             completed_at=completion.completed_at,
             receipt_sent_to=completion.receipt_sent_to,
+            parent_account_ready=completion.parent_account_ready,
         )
 
 
@@ -255,8 +258,11 @@ class ParentConsentInvitationResponse(BaseModel):
     parent_account_ready: bool = Field(
         alias="parentAccountReady",
         description=(
-            "This guardian already has an account. Send a returning parent to "
-            "sign in rather than through setting a password they have."
+            "True only when this guardian can sign in now: an account that is "
+            "active (a password set or a one-time code verified) and not "
+            "deactivated. Send a ready parent to sign in; otherwise to set up "
+            "their account. An invited account created by completing consent "
+            "is not ready."
         ),
     )
     age_check: AgeCheckState | None = Field(

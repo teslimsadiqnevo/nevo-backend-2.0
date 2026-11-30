@@ -216,7 +216,7 @@ class ParentConsentCompletionResponse(BaseModel):
             age_check=completion.age_check,
             completed_at=completion.completed_at,
             receipt_sent_to=completion.receipt_sent_to,
-            parent_account_ready=completion.parent_account_ready,
+            parentAccountReady=completion.parent_account_ready,
         )
 
 

@@ -99,4 +99,4 @@ def test_completion_reports_ready_rather_than_a_fixed_false() -> None:
     import inspect
 
     source = inspect.getsource(ParentConsentCompletionResponse.from_completion)
-    assert "parent_account_ready=completion.parent_account_ready" in source
+    assert "parentAccountReady=completion.parent_account_ready" in source

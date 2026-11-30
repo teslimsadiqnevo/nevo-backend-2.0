@@ -1893,7 +1893,6 @@ async def start_lesson_session(
                 started_at=min(progress.started_at or completed_at, completed_at),
                 ended_at=completed_at,
                 completion_status=LessonCompletionStatus.COMPLETED,
-                delivery_state={"reviewRecoveredFrom": "lesson_progress"},
             )
             session.add(finished)
         else:
@@ -1901,7 +1900,21 @@ async def start_lesson_session(
             finished.ended_at = max(completed_at, finished.started_at)
         progress.session_id = finished.id
         progress.status = "completed"
+        # A recovered sitting has no delivery snapshot yet. delivery_snapshot
+        # only builds one for an empty delivery_state, so the marker used to
+        # go in first and the read came back without engineConfig, a 500
+        # (found by the /me harness). Snapshot first, then keep what was there.
+        kept = dict(finished.delivery_state or {})
+        recovered = "engineConfig" not in kept
+        if recovered:
+            finished.delivery_state = {}
         await delivery_snapshot(session, actor, finished)
+        if recovered:
+            finished.delivery_state = {
+                **(finished.delivery_state or {}),
+                **kept,
+                "reviewRecoveredFrom": "lesson_progress",
+            }
         await session.commit()
         return {
             "sessionId": str(finished.id),
@@ -3348,6 +3361,8 @@ def _upload_refusal(refusal: UploadRefused) -> HTTPException:
     detail: dict[str, object] = {"code": refusal.code, "offer": refusal.offer}
     if refusal.guardian_contact is not None:
         detail["guardianContact"] = refusal.guardian_contact
+    if refusal.confirming_tier is not None:
+        detail["paymentConfirming"] = {"tier": refusal.confirming_tier}
     if (upgrade := refusal.upgrade_to) is not None:
         detail["upgradeTo"] = {
             "tier": upgrade.key,

@@ -67,6 +67,13 @@ def _last_month_held():
     )
 
 
+def _start_of_tomorrow(now: datetime) -> datetime:
+    """Midnight starting tomorrow in Lagos, as UTC."""
+
+    local = now.astimezone(LAGOS).replace(hour=0, minute=0, second=0, microsecond=0)
+    return (local + timedelta(days=1)).astimezone(UTC)
+
+
 def _no_payment_confirming() -> ColumnElement[bool]:
     confirming = aliased(MePurchase)
     return ~(
@@ -111,7 +118,11 @@ async def send_renewal_reminders(
         ending = await _due(
             session,
             MePurchase.reminder_sent_at.is_(None),
-            MePurchase.period_end > now,
+            # Only while the end date is still ahead (Lydia, 30 November): a
+            # payment that fails on or after the day the month ends must not
+            # bring a "your month is ending" email about something already
+            # past. That learner gets the lapse notice instead.
+            MePurchase.period_end >= _start_of_tomorrow(now),
             MePurchase.period_end <= now + REMINDER_LEAD,
             _no_payment_confirming(),
         )

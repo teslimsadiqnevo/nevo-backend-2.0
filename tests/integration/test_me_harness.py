@@ -231,11 +231,34 @@ def test_paid_twice_through_abandoned_page_keeps_both_months_and_says_so(me):
 def test_exhausted_while_confirming_is_not_offered_what_it_already_bought(me):
     name = "exhausted-while-payment-confirming"
     client, _, sessions = me
-    seeded, _ = _seed(sessions, name)
-    body = client.get("/api/v1/me/subscription", headers=_signed_in(client, seeded)).json()
+    seeded, moment = _seed(sessions, name)
+    auth = _signed_in(client, seeded)
+    body = client.get("/api/v1/me/subscription", headers=auth).json()
 
     assert body.get("pendingPayment"), f"{name}: the confirming payment is not shown"
     assert body["pendingPayment"]["tier"] == "monthly_12", name
+
+    # Asking for one more lesson is not met with an offer to buy Standard,
+    # which is the payment already confirming.
+    from nevo.api.product_learning import _upload_refusal
+    from nevo.me.usage import UploadRefused, require_upload_allowed
+
+    async def attempt(session):
+        with pytest.raises(UploadRefused) as refused:
+            await require_upload_allowed(session, await session.get(User, seeded.user_id), moment)
+        return _upload_refusal(refused.value).detail
+
+    detail = _in_db(sessions, attempt)
+    assert detail["offer"] == "payment_confirming", f"{name}: {detail}"
+    assert "upgradeTo" not in detail, f"{name}: offered to buy it again {detail}"
+    assert detail["paymentConfirming"] == {"tier": "monthly_12"}, name
+
+    # And what they already have still opens.
+    lesson_id = next(iter(seeded.lessons.values()))
+    opened = client.post(f"/api/v1/lessons/{lesson_id}/session", headers=auth, json={})
+    assert opened.status_code == 201, (
+        f"{name}: cannot use what they have {opened.status_code} {opened.text}"
+    )
 
 
 def test_lapsed_to_free_says_when_it_ended(me):
@@ -760,3 +783,42 @@ def test_checks_trace_entering_and_leaving_a_co_construction_block(me):
     first = checks[0]
     assert first.decided["level"] == "knowledge", name
     assert {"answer_key", "concept", "level", "response_time"} <= set(first.signals_used), name
+
+
+def test_a_renewal_that_fails_on_the_last_day_gets_the_lapse_notice_only(me, monkeypatch):
+    """Lydia, 30 November: no "your month is ending" about a past event."""
+    name = "confirming-while-renewal-due"
+    client, mailer, sessions = me
+    fake = _paystack(client, sessions, monkeypatch)
+    seeded, _ = _seed(sessions, name)
+    auth = _signed_in(client, seeded)
+    from datetime import timedelta
+
+    from nevo.db.models.me import MePurchase
+    from nevo.me.reminders import send_renewal_reminders
+    from nevo.me.usage import LAGOS
+
+    def month():
+        return _in_db(
+            sessions,
+            lambda s: s.scalar(
+                select(MePurchase).where(
+                    MePurchase.learner_id == seeded.user_id, MePurchase.status == "success"
+                )
+            ),
+        )
+
+    ends = month().period_end
+    last_day = ends.astimezone(LAGOS).replace(hour=0, minute=0, second=0, microsecond=0)
+    on_the_day = max(last_day.astimezone(UTC) + timedelta(seconds=1), ends - timedelta(hours=1))
+
+    reference, amount, currency, _ = _confirming(sessions, seeded)
+    fake.verdicts[reference] = ("failed", amount, currency)
+    client.get(f"/api/v1/me/checkout/{reference}", headers=auth)
+    asyncio.run(send_renewal_reminders(sessions, mailer, now=on_the_day))
+    assert month().reminder_sent_at is None, f"{name}: 'ending' email on the day it ends"
+
+    asyncio.run(send_renewal_reminders(sessions, mailer, now=ends + timedelta(hours=1)))
+    lapsed = month()
+    assert lapsed.reminder_sent_at is None, name
+    assert lapsed.lapse_notice_sent_at is not None, f"{name}: no lapse notice"

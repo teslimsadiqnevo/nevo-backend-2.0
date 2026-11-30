@@ -57,10 +57,15 @@ class UploadRefused(Exception):
         code: Literal["upload_consent_required", "upload_allowance_exhausted"],
         usage: Usage | None = None,
         guardian_contact: str | None = None,
+        confirming_tier: str | None = None,
     ) -> None:
         super().__init__(code)
         self.code = code
         self.usage = usage
+        #: The tier of a payment still confirming. The learner has already
+        #: paid for more, so nothing is offered to buy (harness spec 4: never
+        #: invited to buy what they have already bought).
+        self.confirming_tier = confirming_tier
         #: Where the consent request went, for "We sent [guardian email] a
         #: page to read" (Lydia's copy). None if nobody is named yet.
         self.guardian_contact = guardian_contact
@@ -75,9 +80,11 @@ class UploadRefused(Exception):
         return min(bigger, key=lambda t: t.lessons_per_month) if bigger else None
 
     @property
-    def offer(self) -> Literal["guardian_consent", "upgrade", "contact"]:
+    def offer(self) -> Literal["guardian_consent", "upgrade", "contact", "payment_confirming"]:
         if self.code == "upload_consent_required":
             return "guardian_consent"
+        if self.confirming_tier is not None:
+            return "payment_confirming"
         assert self.usage is not None
         return "contact" if self.usage.tier == tiers.TOP else "upgrade"
 
@@ -150,5 +157,13 @@ async def require_upload_allowed(
     ceiling = get_settings().me_fair_use_ceiling
     effective = min(usage.allowance, ceiling) if ceiling is not None else usage.allowance
     if usage.used >= effective:
-        raise UploadRefused("upload_allowance_exhausted", usage)
+        from nevo.db.models.me import MePurchase
+
+        confirming = await session.scalar(
+            select(MePurchase.tier_key)
+            .where(MePurchase.learner_id == user.id, MePurchase.status == "pending")
+            .order_by(MePurchase.created_at.desc())
+            .limit(1)
+        )
+        raise UploadRefused("upload_allowance_exhausted", usage, confirming_tier=confirming)
     return usage

@@ -150,34 +150,54 @@ async def read_learner(
 ) -> list[ConceptRead]:
     """Every concept the learner has evidence on, with its level states."""
 
+    return (await read_learners(session, [learner_id], concepts=concepts))[learner_id]
+
+
+async def read_learners(
+    session: AsyncSession,
+    learner_ids: Iterable[UUID],
+    *,
+    concepts: ColumnElement[bool] | None = None,
+) -> dict[UUID, list[ConceptRead]]:
+    """read_learner for many learners at once: three queries, however many.
+
+    Every learner asked for has an entry, empty when nothing is observed.
+    """
+
+    ids = list(dict.fromkeys(learner_ids))
+    if not ids:
+        return {}
     level_query = (
         select(StudentConceptLevelMastery, Concept)
         .join(Concept, Concept.id == StudentConceptLevelMastery.concept_id)
-        .where(StudentConceptLevelMastery.student_id == learner_id)
+        .where(StudentConceptLevelMastery.student_id.in_(ids))
     )
     # Reading is read on its own: a concept with reading evidence and no
     # level evidence yet still appears, with its reading and no levels.
     reading_query = (
         select(StudentConceptMastery, Concept)
         .join(Concept, Concept.id == StudentConceptMastery.concept_id)
-        .where(StudentConceptMastery.student_id == learner_id)
+        .where(StudentConceptMastery.student_id.in_(ids))
     )
     if concepts is not None:
         level_query = level_query.where(concepts)
         reading_query = reading_query.where(concepts)
 
-    by_concept: dict[UUID, tuple[Concept, dict[Level, LevelState]]] = {}
+    by_learner: dict[UUID, dict[UUID, tuple[Concept, dict[Level, LevelState]]]] = {
+        learner: {} for learner in ids
+    }
     for row, concept in (await session.execute(level_query)).all():
-        _, levels = by_concept.setdefault(concept.id, (concept, {}))
+        _, levels = by_learner[row.student_id].setdefault(concept.id, (concept, {}))
         state = level_state(row)
         if state is not None:
             levels[level_from_engine(row.mastery_level)] = state
     concept_key = LessonQuestionAttempt.question_snapshot["conceptId"].as_string()
     densest = {
-        key: float(value)
-        for key, value in (
+        (learner, key): float(value)
+        for learner, key, value in (
             await session.execute(
                 select(
+                    LessonQuestionAttempt.student_id,
                     concept_key,
                     func.max(
                         func.coalesce(
@@ -186,27 +206,32 @@ async def read_learner(
                         )
                     ),
                 )
-                .where(LessonQuestionAttempt.student_id == learner_id, concept_key.is_not(None))
-                .group_by(concept_key)
+                .where(LessonQuestionAttempt.student_id.in_(ids), concept_key.is_not(None))
+                .group_by(LessonQuestionAttempt.student_id, concept_key)
             )
         ).all()
     }
-    reading = {}
+    reading: dict[tuple[UUID, UUID], ReadingState | None] = {}
     for row, concept in (await session.execute(reading_query)).all():
-        by_concept.setdefault(concept.id, (concept, {}))
-        reading[concept.id] = reading_state(row, max_text_density=densest.get(str(row.concept_id)))
-
-    result = [
-        ConceptRead(
-            concept_id=concept.id,
-            concept_name=readable_concept_name(concept.name),
-            levels=levels,
-            reading=reading.get(concept.id),
+        by_learner[row.student_id].setdefault(concept.id, (concept, {}))
+        reading[(row.student_id, concept.id)] = reading_state(
+            row, max_text_density=densest.get((row.student_id, str(row.concept_id)))
         )
-        for concept, levels in by_concept.values()
-        if levels or reading.get(concept.id)
-    ]
-    return sorted(result, key=lambda item: item.concept_name.casefold())
+
+    result: dict[UUID, list[ConceptRead]] = {}
+    for learner, by_concept in by_learner.items():
+        items = [
+            ConceptRead(
+                concept_id=concept.id,
+                concept_name=readable_concept_name(concept.name),
+                levels=levels,
+                reading=reading.get((learner, concept.id)),
+            )
+            for concept, levels in by_concept.values()
+            if levels or reading.get((learner, concept.id))
+        ]
+        result[learner] = sorted(items, key=lambda item: item.concept_name.casefold())
+    return result
 
 
 @dataclass(frozen=True)

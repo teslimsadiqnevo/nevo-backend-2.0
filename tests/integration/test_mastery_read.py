@@ -252,3 +252,111 @@ def test_a_year_group_below_the_floor_is_withheld(me):
     assert body["suppressed"] is True
     assert body["withheldLabel"] == "Too few to report"
     assert "atLevel" not in body and "notYet" not in body
+
+
+def _teacher_of(sessions, school_admin_id, *, assign=True):
+    """A teacher in the admin's school, assigned to its class unless told not."""
+
+    from datetime import UTC, datetime
+
+    from sqlalchemy import select
+
+    from nevo.db.models.account import Class, User
+    from nevo.db.models.teacher_assignment import TeacherClassAssignment
+    from nevo.domain.teacher_assignments.vocabulary import (
+        TeacherAssignmentRole,
+        TeacherAssignmentSource,
+    )
+
+    async def run():
+        async with sessions.begin() as session:
+            admin = await session.get(User, school_admin_id)
+            school_class = await session.scalar(
+                select(Class).where(Class.school_id == admin.school_id)
+            )
+            teacher = User(
+                school_id=admin.school_id,
+                role="teacher",
+                status="active",
+                auth_method="email_password",
+                email=f"t-{uuid.uuid4().hex[:6]}@nevolearning-tests.com",
+            )
+            session.add(teacher)
+            await session.flush()
+            if assign:
+                session.add(
+                    TeacherClassAssignment(
+                        school_id=admin.school_id,
+                        teacher_id=teacher.id,
+                        class_id=school_class.id,
+                        role=TeacherAssignmentRole.PRIMARY,
+                        source=TeacherAssignmentSource.MANUAL,
+                        assigned_at=datetime.now(UTC),
+                    )
+                )
+            return teacher.id, school_class.id
+
+    return asyncio.run(run())
+
+
+def test_a_class_teacher_reads_every_pupils_levels_at_once(me):
+    _, _, sessions = me
+    admin, (first, second, third), concept = _school_with(sessions, learners=3)
+    teacher, class_id = _teacher_of(sessions, admin)
+    _levels(
+        sessions,
+        first,
+        concept,
+        {"knowledge": (0.82, 2, 0, 3), "application": (0.3, 0, 1, 2), "analysis": (0.2, 0, 0, 2)},
+        reading=0.4,
+    )
+    _levels(sessions, second, concept, {"knowledge": (0.3, 0, 0, 1)})
+
+    response = _get(sessions, f"/api/v1/classes/{class_id}/mastery", teacher, "teacher")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["classId"] == str(class_id)
+    by_pupil = {s["studentId"]: s["concepts"] for s in body["students"]}
+    # Every enrolled pupil appears, the one with no evidence with no concepts.
+    assert set(by_pupil) == {str(first), str(second), str(third)}
+    assert by_pupil[str(first)] == [
+        {
+            "conceptId": str(concept),
+            "conceptName": by_pupil[str(first)][0]["conceptName"],
+            "levels": {
+                "knowing_and_understanding": "reached",
+                "application": "working",
+                "analysis_and_evaluation": "not",
+            },
+            "reading": "support",
+        }
+    ]
+    assert [c["levels"] for c in by_pupil[str(second)]] == [{"knowing_and_understanding": "not"}]
+    assert by_pupil[str(third)] == []
+    assert _numbers(body) == []  # no probability, score or count
+
+
+def test_a_teacher_of_another_class_is_forbidden(me):
+    _, _, sessions = me
+    admin, _, _ = _school_with(sessions, learners=1)
+    _, class_id = _teacher_of(sessions, admin)
+    stranger, _ = _teacher_of(sessions, admin, assign=False)
+
+    response = _get(sessions, f"/api/v1/classes/{class_id}/mastery", stranger, "teacher")
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "class_not_assigned"
+
+
+def test_the_class_read_is_for_its_teacher_only(me):
+    _, _, sessions = me
+    admin, (child, *_), _ = _school_with(sessions, learners=1)
+    _, class_id = _teacher_of(sessions, admin)
+    other_admin, _, _ = _school_with(sessions, learners=1)
+    other_teacher, _ = _teacher_of(sessions, other_admin)
+
+    path = f"/api/v1/classes/{class_id}/mastery"
+    assert _get(sessions, path, admin, "senco_admin").status_code == 403
+    assert _get(sessions, path, child, "student").status_code == 403
+    assert _get(sessions, path, other_teacher, "teacher").status_code == 404

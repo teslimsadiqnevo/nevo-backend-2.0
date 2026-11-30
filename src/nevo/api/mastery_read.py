@@ -1,10 +1,14 @@
-"""The mastery read for school staff: per learner, and per year group.
+"""The mastery read for school staff: per learner, per class, and per year group.
 
 S21, section 7 of the engine specification. The data is nevo.mastery.read;
 this is two of its three views. The third, a learner's own, is GET /me/mastery.
 
 Teacher and admin, per learner: all three level states for each concept, as
 drawn in the By Level design, with reading beside them and never as a level.
+
+Class teacher, per class (S29): the same per-learner read for every pupil in
+one class at once, in a fixed number of queries. Only a teacher assigned to
+the class may read it.
 
 Reports, per year group on a concept: how many learners stand at each level,
 under the same floor as every other year-group figure. Below it the counts
@@ -29,6 +33,7 @@ from nevo.api.transformation_metrics import REPORTING_FLOOR, WITHHELD_LABEL
 from nevo.content_parsing.concept_names import readable_concept_name
 from nevo.db.models.account import Class, StudentClassEnrollment, User
 from nevo.db.models.frontend_support import Concept
+from nevo.db.models.teacher_assignment import TeacherClassAssignment
 from nevo.mastery import read
 
 router = APIRouter(prefix="/api/v1", tags=["mastery"])
@@ -53,6 +58,19 @@ class ConceptMasteryRead(CamelResponse):
 class LearnerMasteryRead(CamelResponse):
     student_id: UUID
     concepts: list[ConceptMasteryRead]
+
+
+class ClassLearnerMasteryRead(CamelResponse):
+    student_id: UUID
+    first_name: str | None = None
+    last_name: str | None = None
+    concepts: list[ConceptMasteryRead]
+
+
+class ClassMasteryRead(CamelResponse):
+    class_id: UUID
+    #: Every pupil enrolled in the class, evidence or not.
+    students: list[ClassLearnerMasteryRead]
 
 
 class CohortMasteryRead(CamelResponse):
@@ -100,6 +118,61 @@ async def learner_mastery(
         session, student_id, concepts=Concept.school_id == actor.school_id
     )
     return LearnerMasteryRead(student_id=student_id, concepts=[concept_read(i) for i in items])
+
+
+@router.get(
+    "/classes/{class_id}/mastery",
+    response_model=ClassMasteryRead,
+    response_model_exclude_none=True,
+)
+async def class_mastery(
+    class_id: UUID, principal: PrincipalDependency, session: DatabaseSession
+) -> ClassMasteryRead:
+    """Every pupil in a class, each concept they have evidence on, a state per level."""
+
+    if principal.role != "teacher":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail={"code": "class_teacher_required"})
+    actor = await require_school_actor(session, principal)
+    school_class = await session.get(Class, class_id)
+    if school_class is None or school_class.school_id != actor.school_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Class not found")
+    assigned = await session.scalar(
+        select(TeacherClassAssignment.id)
+        .where(
+            TeacherClassAssignment.class_id == class_id,
+            TeacherClassAssignment.teacher_id == actor.id,
+            TeacherClassAssignment.removed_at.is_(None),
+        )
+        .limit(1)
+    )
+    if assigned is None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail={"code": "class_not_assigned"})
+    pupils = list(
+        await session.scalars(
+            select(User)
+            .join(StudentClassEnrollment, StudentClassEnrollment.student_id == User.id)
+            .where(
+                StudentClassEnrollment.class_id == class_id,
+                User.school_id == actor.school_id,
+            )
+            .order_by(User.last_name, User.first_name, User.id)
+        )
+    )
+    reads = await read.read_learners(
+        session, [pupil.id for pupil in pupils], concepts=Concept.school_id == actor.school_id
+    )
+    return ClassMasteryRead(
+        class_id=class_id,
+        students=[
+            ClassLearnerMasteryRead(
+                student_id=pupil.id,
+                first_name=pupil.first_name,
+                last_name=pupil.last_name,
+                concepts=[concept_read(item) for item in reads[pupil.id]],
+            )
+            for pupil in pupils
+        ],
+    )
 
 
 @router.get(

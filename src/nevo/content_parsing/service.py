@@ -37,6 +37,7 @@ from nevo.content_parsing.entities import (
     StoredParsedLesson,
 )
 from nevo.content_parsing.failures import failure_reason, new_incident
+from nevo.content_parsing.levels import LEVEL_RULE
 from nevo.content_parsing.repositories import SqlAlchemyContentParsingRepository
 from nevo.domain.ai_gateway.vocabulary import AiService
 from nevo.domain.intelligence.vocabulary import (
@@ -449,13 +450,9 @@ class ContentParsingService:
                                 "text, numeric or boolean, never selection. Choice questions "
                                 "require two or more value-label options and matching answerKey "
                                 "values. Use camelCase answerType and answerKey.\n\n"
-                                "For each checkpoint and after-lesson assessment "
-                                "item, propose masteryLevel "
-                                "as knowledge, application, or analysis. Knowledge tests recall "
-                                "or explanation; application uses the idea in a taught kind of "
-                                "situation; analysis compares, judges, or identifies a fault in an "
-                                "unfamiliar situation. Omit the field if the level is unclear. "
-                                "The proposed level requires teacher review.\n\n"
+                                "For each checkpoint and after-lesson assessment item, "
+                                + LEVEL_RULE
+                                + "\n\n"
                                 + "For every checkpoint and after-lesson assessment question, "
                                 "include a short hint that "
                                 "does not reveal its answer and guidedQuestions with two or "

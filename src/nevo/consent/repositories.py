@@ -60,8 +60,9 @@ def parent_can_sign_in(parent: User | None) -> bool:
 
     The rule AuthService applies to a parent's one-time code sign-in, which
     every parent can use by email or SMS: the account is active and not
-    deactivated. Password sign-in needs that too, plus a password. An invited stub, created when a parent completes consent,
-    is neither until they set a password or verify a code. Email
+    deactivated. Password sign-in needs that too, plus a password. An
+    invited stub, created when a parent completes consent, is neither until
+    they set a password or verify a code. Email
     verification is not part of it; only individual accounts need that,
     and a parent's contact is the one their school entered.
     """

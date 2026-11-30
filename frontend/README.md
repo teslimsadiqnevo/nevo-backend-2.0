@@ -28,6 +28,19 @@ it. Any screen can be linked to in a state: `/me/plan?scenario=payment-confirmin
 backend). Pointing it at production works, but production's Paystack key is
 live, so the tiers screen there charges real money.
 
+## The scenario viewer
+
+A scenarios-only build, routed in memory and packed into one page with
+nothing behind it, so Lydia can open every state without a backend:
+
+```bash
+npm --prefix frontend run build:viewer
+```
+
+It writes `frontend/dist-viewer/viewer.html`, published as the private
+claude.ai Artifact "Nevo Me Scenarios". No sign-in and no live mode exist
+in that build.
+
 ## Where things are
 
 - `src/copy.ts`: every learner-facing string, verbatim. Wording nobody has

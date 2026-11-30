@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { BrowserRouter, Link, MemoryRouter, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { live, signOut, token } from "./api/live";
 import { ApiError } from "./api/source";
 import { Loading } from "./components/ui";
@@ -32,7 +32,21 @@ const remembered = {
   },
 };
 
+/**
+ * The scenario viewer build (npm run build:viewer): scenarios only, routed
+ * in memory so it runs as a single static page with no server behind it.
+ * No sign-in, no live mode, nothing that could reach the network.
+ */
+export const SCENARIOS_ONLY = import.meta.env.VITE_SCENARIOS_ONLY === "true";
+
 export function App() {
+  if (SCENARIOS_ONLY) {
+    return (
+      <MemoryRouter initialEntries={["/scenarios"]}>
+        <Root />
+      </MemoryRouter>
+    );
+  }
   return (
     <BrowserRouter>
       <Root />
@@ -49,10 +63,13 @@ function Root() {
   const location = useLocation();
 
   if (location.pathname === "/scenarios") return <ScenarioIndex />;
+  if (SCENARIOS_ONLY && !scenario) return <Navigate to="/scenarios" replace />;
   if (location.pathname === "/sign-in") return <SignIn />;
   if (!scenario && !token.get()) return <Navigate to="/sign-in" replace />;
 
-  return <Mounted key={scenario?.name ?? "live"} scenario={scenario} />;
+  // Reset re-mounts the scenario from its starting state.
+  const reset = (location.state as { reset?: number } | null)?.reset ?? 0;
+  return <Mounted key={`${scenario?.name ?? "live"}:${reset}`} scenario={scenario} />;
 }
 
 function Mounted({ scenario }: { scenario?: Scenario }) {
@@ -126,11 +143,11 @@ function ScenarioIndex() {
           <h2 className="h2" style={{ marginBottom: 8 }}>{g}</h2>
           <div className="list">
             {SCENARIOS.filter((s) => s.group === g).map((s) => (
-              <a key={s.name} className="list-row" href={withScenario(s)} style={{ display: "block" }}>
+              <Link key={s.name} className="list-row" to={withScenario(s)} style={{ display: "block" }}>
                 <div style={{ fontWeight: 500 }}>{s.title}</div>
                 <div className="aside">{s.claim}</div>
                 <div className="eyebrow" style={{ marginTop: 4, textTransform: "none" }}>{s.name}</div>
-              </a>
+              </Link>
             ))}
           </div>
         </section>
@@ -173,8 +190,8 @@ function ScenarioBar({ scenario }: { scenario: Scenario }) {
       <div style={{ opacity: 0.85, marginBottom: 8 }}>{scenario.claim}</div>
       <div style={{ display: "flex", gap: 14 }}>
         <Link to="/scenarios">All scenarios</Link>
-        <a href={withScenario(scenario)}>Reset</a>
-        <a href="/me?scenario=">Leave</a>
+        <Link to={withScenario(scenario)} state={{ reset: Date.now() }}>Reset</Link>
+        {!SCENARIOS_ONLY && <a href="/me?scenario=">Leave</a>}
       </div>
     </div>
   );

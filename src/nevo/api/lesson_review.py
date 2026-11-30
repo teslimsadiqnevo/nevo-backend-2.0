@@ -16,7 +16,7 @@ import hashlib
 import json
 from collections import defaultdict
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, status
@@ -414,6 +414,7 @@ async def set_check_level(
     if question.get("answerKey") is None:
         raise HTTPException(409, detail={"code": "unmarkable_question"})
     checkpoint_payloads([question], segment_key="level-review", strict=True)
+    signed_off = await _current_checks_signoff(session, lesson)
     question["masteryLevel"] = payload.mastery_level
     question["masteryLevelAuthoredBy"] = "person"
     questions[match] = question
@@ -421,7 +422,20 @@ async def set_check_level(
         owner.comprehension_checkpoints = questions
     else:
         owner.assessment = questions
-    await _invalidate_signoffs(session, lesson.id, "checks")
+    # S39. A level change keeps the checks sign-off (SCRUM-308): it used to
+    # invalidate it here, which withdrew every check on a live lesson from
+    # pupils mid-use. Only the level changed, so the sign-off is carried onto
+    # the new material. That matters when the question is one a teacher
+    # wrote: it was in the signed material only because Nevo had inferred its
+    # level, so setting the level takes it out and changes the hash.
+    if signed_off is not None:
+        await session.flush()
+        material, _ = _checks_material(await _lesson_segments(session, lesson.id), lesson)
+        signed = checks_signoff_material(material)
+        if signed_off.content_hash not in checks_signoff_hashes(material):
+            signed_off.content_hash = _hash(signed)
+            signed_off.content_snapshot = signed
+    forget_approvals(session, lesson.id)
     await session.commit()
     return await _review_result(session, lesson)
 
@@ -1044,7 +1058,7 @@ class RewriteEdit(BaseModel):
         return value
 
 
-def _hash(snapshot):
+def _hash(snapshot: Any) -> str:
     return hashlib.sha256(json.dumps(snapshot, sort_keys=True, default=str).encode()).hexdigest()
 
 
@@ -1089,7 +1103,7 @@ def _calculation_parts_material(segments):
 CHECKS_SIGNOFF_IGNORES = ("masteryLevel", "masteryLevelAuthoredBy")
 
 
-def checks_signoff_material(material):
+def checks_signoff_material(material: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The checks material with the separately-approved level removed."""
 
     return [
@@ -1098,7 +1112,7 @@ def checks_signoff_material(material):
     ]
 
 
-def checks_signoff_hashes(material) -> tuple[str, ...]:
+def checks_signoff_hashes(material: list[dict[str, Any]]) -> tuple[str, ...]:
     """Every hash that means "this material is signed off".
 
     SCRUM-308 moved the checks sign-off onto a projection with the mastery
@@ -1125,6 +1139,37 @@ def _current_signoff(record, material):
     if record.kind == "key_points" and isinstance(record.content_snapshot, list):
         return [item for item in record.content_snapshot if "mediaId" not in item] == material
     return False
+
+
+async def _lesson_segments(session: AsyncSession, lesson_id: UUID) -> list[LessonSegment]:
+    return list(
+        await session.scalars(
+            select(LessonSegment)
+            .where(LessonSegment.lesson_id == lesson_id)
+            .order_by(LessonSegment.sequence_order, LessonSegment.id)
+        )
+    )
+
+
+async def _current_checks_signoff(
+    session: AsyncSession, lesson: Lesson
+) -> LessonReviewSignoff | None:
+    """The checks sign-off that covers the lesson as it stands, if there is one."""
+
+    record = await session.scalar(
+        select(LessonReviewSignoff)
+        .where(
+            LessonReviewSignoff.lesson_id == lesson.id,
+            LessonReviewSignoff.kind == "checks",
+            LessonReviewSignoff.invalidated_at.is_(None),
+        )
+        .order_by(LessonReviewSignoff.approved_at.desc(), LessonReviewSignoff.id.desc())
+        .limit(1)
+    )
+    if record is None:
+        return None
+    material, _ = _checks_material(await _lesson_segments(session, lesson.id), lesson)
+    return record if record.content_hash in checks_signoff_hashes(material) else None
 
 
 async def _invalidate_signoffs(session, lesson_id, kind):
@@ -1177,7 +1222,11 @@ async def _review_material(session, lesson):
     return rows, segments, key_material, rewrites
 
 
-def _checks_material(segments, lesson=None, concept_names=None):
+def _checks_material(
+    segments: list[LessonSegment],
+    lesson: Lesson | None = None,
+    concept_names: dict[str, str] | None = None,
+) -> tuple[list[dict[str, Any]], list[CheckReviewItem]]:
     from nevo.api.lesson_contracts import checkpoint_payloads
 
     material = []

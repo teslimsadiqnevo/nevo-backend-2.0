@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
+from nevo.api.dependencies import DatabaseSession
 from nevo.api.permissions import RequireAnyScope, RequireScope
 from nevo.consent.entities import (
     ConsentActor,
@@ -34,6 +35,13 @@ from nevo.consent.errors import (
     StudentNotFoundError,
 )
 from nevo.consent.service import ConsentService
+from nevo.consent.withdraw_links import (
+    WithdrawLinkState,
+    WithdrawLinkUse,
+    WithdrawLinkView,
+    read_withdraw_link,
+    use_withdraw_link,
+)
 from nevo.domain.accounts.vocabulary import (
     ConsentMethod,
     ConsentStatus,
@@ -864,3 +872,142 @@ def public_consent_error(error: ConsentError) -> HTTPException:
             "message": error.public_message,
         },
     )
+
+
+class WithdrawLinkResponse(BaseModel):
+    """What a parent's withdraw link withdraws, and whether it still can (L40, T20)."""
+
+    model_config = CAMEL_CONFIG
+
+    consent_type: ConsentType
+    student_id: UUID
+    student_first_name: str | None
+    stops_access: bool = Field(
+        description="True when withdrawing this consent stops the child using Nevo."
+    )
+    state: WithdrawLinkState = Field(
+        description=(
+            "usable; used (single use, see usedAt); expired (seven days); "
+            "already_withdrawn (withdrawn some other way first)."
+        )
+    )
+    expires_at: datetime
+    used_at: datetime | None = None
+    request_id: UUID | None = Field(
+        default=None,
+        description="The rights-log entry the withdrawal made, on the POST that used it.",
+    )
+
+    @classmethod
+    def from_view(
+        cls, view: WithdrawLinkView, *, request_id: UUID | None = None
+    ) -> "WithdrawLinkResponse":
+        return cls(
+            consent_type=view.consent_type,
+            student_id=view.student_id,
+            student_first_name=view.student_first_name,
+            stops_access=view.stops_access,
+            state=view.state,
+            expires_at=view.expires_at,
+            used_at=view.used_at,
+            request_id=request_id,
+        )
+
+
+class WithdrawLinkRequest(BaseModel):
+    model_config = CAMEL_CONFIG
+
+    reason: str | None = Field(default=None, max_length=1000)
+
+
+WITHDRAW_LINK_NOT_FOUND = HTTPException(
+    status_code=status.HTTP_404_NOT_FOUND,
+    detail={"code": "withdraw_link_not_found", "message": "This link is not recognised."},
+)
+WITHDRAW_LINK_REFUSALS: dict[WithdrawLinkState, tuple[int, str, str]] = {
+    WithdrawLinkState.USED: (
+        status.HTTP_409_CONFLICT,
+        "withdraw_link_used",
+        "This link has already been used. Your choice was recorded.",
+    ),
+    WithdrawLinkState.EXPIRED: (
+        status.HTTP_410_GONE,
+        "withdraw_link_expired",
+        "This link has expired. Sign in to withdraw from your account, or ask the school.",
+    ),
+    WithdrawLinkState.ALREADY_WITHDRAWN: (
+        status.HTTP_409_CONFLICT,
+        "consent_already_withdrawn",
+        "This permission has already been withdrawn.",
+    ),
+}
+
+
+@router.get(
+    "/consents/withdraw-links/{token}",
+    response_model=WithdrawLinkResponse,
+    responses={404: {"description": "withdraw_link_not_found"}},
+)
+async def inspect_withdraw_link(
+    token: str,
+    service: ConsentServiceDependency,
+    session: DatabaseSession,
+) -> WithdrawLinkResponse:
+    """Read a parent's withdraw link: what it withdraws, and its state.
+
+    Unauthenticated: the token is the credential, as for the consent link.
+    Answers 200 with state for any link we issued, so the page can say
+    "already used" or "expired" rather than "not found".
+    """
+
+    found = await read_withdraw_link(
+        session, token_digest=service.token_digest(token), now=service.now()
+    )
+    if found is None:
+        raise WITHDRAW_LINK_NOT_FOUND
+    return WithdrawLinkResponse.from_view(found[2])
+
+
+@router.post(
+    "/consents/withdraw-links/{token}",
+    response_model=WithdrawLinkResponse,
+    responses={
+        404: {"description": "withdraw_link_not_found"},
+        409: {"description": "withdraw_link_used, or consent_already_withdrawn"},
+        410: {"description": "withdraw_link_expired: seven days have passed"},
+    },
+)
+async def use_parent_withdraw_link(
+    token: str,
+    service: ConsentServiceDependency,
+    session: DatabaseSession,
+    payload: WithdrawLinkRequest | None = None,
+) -> WithdrawLinkResponse:
+    """Withdraw the one consent this link names. Single use, seven days (L40).
+
+    Does what withdrawing from the parent's account does: the consent is
+    withdrawn, the child is suspended when it is the consent learning needs,
+    the rights log records it against this link, and the school is not to
+    ask this parent again.
+    """
+
+    outcome = await use_withdraw_link(
+        session,
+        token_digest=service.token_digest(token),
+        reason=payload.reason if payload else None,
+        now=service.now(),
+    )
+    if outcome is None:
+        raise WITHDRAW_LINK_NOT_FOUND
+    if not isinstance(outcome, WithdrawLinkUse):
+        code, name, message = WITHDRAW_LINK_REFUSALS[outcome.state]
+        raise HTTPException(
+            status_code=code,
+            detail={
+                "code": name,
+                "message": message,
+                "usedAt": outcome.used_at.isoformat() if outcome.used_at else None,
+            },
+        )
+    await session.commit()
+    return WithdrawLinkResponse.from_view(outcome.view, request_id=outcome.request_id)

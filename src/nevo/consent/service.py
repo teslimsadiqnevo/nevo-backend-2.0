@@ -202,6 +202,13 @@ class ConsentService:
             now=self._now(),
         )
 
+    def token_digest(self, token: str) -> str:
+        """The stored form of a parent token, for routes that read their own rows."""
+        return self._token_service.digest(token)
+
+    def now(self) -> datetime:
+        return self._now()
+
     async def consent_already_given(self, *, token: str) -> ConsentAlreadyGiven | None:
         """For a link that no longer works: had its parent already agreed?
 

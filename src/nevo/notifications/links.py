@@ -41,6 +41,13 @@ ADMIN_EMAIL_CONFIRMATION_PATH = "/auth/admin/confirm"
 #: swapped for a different guess; raised with the frontend.
 PASSWORD_RESET_PATH = "/reset-password"
 
+#: Where a parent's one-time withdraw link lands (L40, T20).
+#:
+#: None until the app's route for the page is confirmed. Nothing sends a
+#: withdraw link while it is None, so no parent is sent a link to a page that
+#: does not exist; the API it would call is live.
+PARENT_WITHDRAW_PATH: str | None = None
+
 
 def _url(base_url: str, path: str, **query: str) -> str:
     link = f"{base_url.rstrip('/')}{path}"

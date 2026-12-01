@@ -11,6 +11,7 @@ from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.permissions import RequireAnyScope, RequireScope
 from nevo.consent.entities import (
     ConsentActor,
+    ConsentAlreadyGiven,
     ConsentGate,
     ConsentRecordView,
     ParentConsentCompletion,
@@ -340,6 +341,56 @@ class ParentConsentInvitationResponse(BaseModel):
         )
 
 
+class ConsentAlreadyGivenDetail(BaseModel):
+    """A dead link whose parent has already agreed (S5 R9): offer sign-in."""
+
+    model_config = CAMEL_CONFIG
+
+    code: str = Field(default="consent_already_given")
+    message: str
+    consent_types: list[ConsentType]
+    confirmed_at: datetime
+    parent_contact: str = Field(description="What the sign-in screen pre-fills.")
+    parent_contact_method: ParentContactMethod
+    parent_account_ready: bool = Field(
+        description=(
+            "Same meaning as on the token read: true sends them to sign in, false "
+            "to sign in by one-time code, which sets their account up."
+        )
+    )
+
+
+class ConsentAlreadyGivenBody(BaseModel):
+    detail: ConsentAlreadyGivenDetail
+
+
+CONSENT_ALREADY_GIVEN_RESPONSE: dict[int | str, dict[str, object]] = {
+    410: {
+        "model": ConsentAlreadyGivenBody,
+        "description": (
+            "The link no longer works (used, expired, or replaced by a newer "
+            "send), and everything it asked has already been agreed. Offer "
+            "sign-in rather than 'ask your school for a new link'."
+        ),
+    }
+}
+
+
+def consent_already_given_error(given: ConsentAlreadyGiven) -> HTTPException:
+    detail = ConsentAlreadyGivenDetail(
+        message="You have already given consent. Sign in to see your child's learning.",
+        consent_types=sorted(given.consent_types, key=lambda item: item.value),
+        confirmed_at=given.confirmed_at,
+        parent_contact=given.parent_contact,
+        parent_contact_method=given.parent_contact_method,
+        parent_account_ready=given.parent_account_ready,
+    )
+    return HTTPException(
+        status_code=status.HTTP_410_GONE,
+        detail=detail.model_dump(mode="json", by_alias=True),
+    )
+
+
 class ConsentGateResponse(BaseModel):
     model_config = CAMEL_CONFIG
 
@@ -483,6 +534,7 @@ async def request_parent_consent_bulk(
 @router.post(
     "/consents/parent/complete",
     response_model=ParentConsentCompletionResponse,
+    responses=CONSENT_ALREADY_GIVEN_RESPONSE,
 )
 async def complete_parent_consent(
     payload: CompleteParentConsentRequest,
@@ -497,6 +549,9 @@ async def complete_parent_consent(
             parent_name=payload.parent_name,
         )
         if completion is None:
+            given = await service.consent_already_given(token=payload.token)
+            if given is not None:
+                raise consent_already_given_error(given)
             raise InvalidConsentInvitationError
     except ConsentError as error:
         raise public_consent_error(error) from error
@@ -510,6 +565,7 @@ async def complete_parent_consent(
         404: {
             "description": "The consent link is unknown, revoked, or expired",
         },
+        **CONSENT_ALREADY_GIVEN_RESPONSE,
     },
 )
 async def inspect_parent_consent(
@@ -524,6 +580,9 @@ async def inspect_parent_consent(
     """
     invitation = await service.parent_invitation(token=token)
     if invitation is None:
+        given = await service.consent_already_given(token=token)
+        if given is not None:
+            raise consent_already_given_error(given)
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={

@@ -274,6 +274,10 @@ class MemoryConsentRepository:
             ),
         )
 
+    async def consent_already_given(self, *, token_digest: str) -> None:
+        del token_digest
+        return None
+
     async def exercise_parent_right(
         self,
         *,

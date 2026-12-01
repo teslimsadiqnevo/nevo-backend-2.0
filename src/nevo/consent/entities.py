@@ -186,6 +186,21 @@ class ParentInvitationView:
 
 
 @dataclass(frozen=True, slots=True)
+class ConsentAlreadyGiven:
+    """A dead link whose question has already been answered yes (S5 R9).
+
+    A parent who opens an old or replaced link after agreeing should be sent
+    to sign in, not told to ask the school for a new link.
+    """
+
+    consent_types: frozenset[ConsentType]
+    confirmed_at: datetime
+    parent_contact: str
+    parent_contact_method: ParentContactMethod
+    parent_account_ready: bool
+
+
+@dataclass(frozen=True, slots=True)
 class ParentRightOutcome:
     request_id: UUID
     request_type: ParentRightType

@@ -219,3 +219,42 @@ def test_student_gate_reports_pending_and_confirmed() -> None:
     assert confirmed.status_code == 200
     assert confirmed.json()["granted"]
     assert confirmed.json()["blocked"] is False
+
+
+def test_a_dead_link_already_consented_answers_410_with_confirmed_at() -> None:
+    """S5 R9: sign-in, not "ask the school for a new link"."""
+
+    from nevo.consent.entities import ConsentAlreadyGiven
+    from nevo.domain.consent.vocabulary import ParentContactMethod
+
+    client, _, repository = client_for(role="senco_admin", scopes=frozenset())
+    given = ConsentAlreadyGiven(
+        consent_types=frozenset({ConsentType.DATA_PROCESSING}),
+        confirmed_at=NOW,
+        parent_contact="ada@example.com",
+        parent_contact_method=ParentContactMethod.EMAIL,
+        parent_account_ready=True,
+    )
+
+    async def already(*, token_digest: str) -> ConsentAlreadyGiven:
+        del token_digest
+        return given
+
+    repository.consent_already_given = already  # type: ignore[method-assign]
+
+    read = client.get(f"/api/v1/consents/parent/{FixedConsentTokenService.token}")
+    answer = client.post(
+        "/api/v1/consents/parent/complete",
+        json={"token": FixedConsentTokenService.token, "grantedTypes": ["data_processing"]},
+    )
+
+    for response in (read, answer):
+        assert response.status_code == 410
+        detail = response.json()["detail"]
+        assert detail["code"] == "consent_already_given"
+        assert detail["confirmedAt"] == "2026-07-04T12:00:00Z"
+        assert detail["consentTypes"] == ["data_processing"]
+        assert detail["parentContact"] == "ada@example.com"
+        assert detail["parentAccountReady"] is True
+    spec = client.app.openapi()  # type: ignore[attr-defined]
+    assert "410" in spec["paths"]["/api/v1/consents/parent/{token}"]["get"]["responses"]

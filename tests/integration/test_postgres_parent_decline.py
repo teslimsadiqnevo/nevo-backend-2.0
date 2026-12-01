@@ -173,3 +173,62 @@ async def test_the_get_reads_the_type_the_link_asked_about() -> None:
         assert view.status is ConsentStatus.PENDING
     finally:
         await engine.dispose()
+
+
+async def test_a_dead_link_says_so_when_the_parent_already_consented() -> None:
+    """S5 R9: a replaced or expired link, for a child whose parent already agreed."""
+
+    assert TEST_DATABASE_URL is not None
+    school_id, admin_id, child = await _school_with_child()
+    engine = create_engine(TEST_DATABASE_URL)
+    tokens = FixedConsentTokenService()
+    contact = f"dead-{uuid.uuid4().hex[:12]}@example.com"
+    asked = datetime(2026, 7, 4, 12, 0, tzinfo=UTC)
+    agreed_at = datetime(2026, 7, 5, 9, 0, tzinfo=UTC)
+    token = FixedConsentTokenService.token
+    actor = ConsentActor(user_id=admin_id, school_id=school_id)
+    first, second = f"first-{uuid.uuid4().hex}", f"second-{uuid.uuid4().hex}"
+    try:
+        service = _service(engine, tokens, asked)
+        for digest in (first, second):
+            # The school sends twice; the second send replaces the first link.
+            tokens.digest_value = digest
+            await service.request_parent_consent(
+                actor,
+                student_id=child,
+                parent_name="Ada Parent",
+                parent_contact=contact,
+                contact_method=ParentContactMethod.EMAIL,
+                consent_types=frozenset({ConsentType.DATA_PROCESSING}),
+            )
+        tokens.digest_value = first
+        assert await service.parent_invitation(token=token) is None
+        # Not answered yet: a dead link is only dead.
+        assert await service.consent_already_given(token=token) is None
+
+        tokens.digest_value = second
+        later = _service(engine, tokens, agreed_at)
+        await later.complete_parent_consent(
+            token=token, granted_types=frozenset({ConsentType.DATA_PROCESSING})
+        )
+
+        tokens.digest_value = first
+        given = await later.consent_already_given(token=token)
+        assert given is not None
+        assert given.confirmed_at == agreed_at
+        assert given.consent_types == frozenset({ConsentType.DATA_PROCESSING})
+        assert given.parent_account_ready is False
+
+        # Expired as well as replaced: the second link, a year on.
+        tokens.digest_value = second
+        year_on = _service(engine, tokens, datetime(2027, 7, 5, tzinfo=UTC))
+        assert await year_on.parent_invitation(token=token) is None
+        expired = await year_on.consent_already_given(token=token)
+        assert expired is not None
+        assert expired.confirmed_at == agreed_at
+
+        # An unknown token says nothing about anybody.
+        tokens.digest_value = f"unknown-{uuid.uuid4().hex}"
+        assert await year_on.consent_already_given(token=token) is None
+    finally:
+        await engine.dispose()

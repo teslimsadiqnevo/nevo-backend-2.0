@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
 from nevo.consent.entities import (
+    ConsentAlreadyGiven,
     ConsentRecordView,
     ParentAccount,
     ParentChildView,
@@ -863,6 +864,59 @@ class SqlAlchemyConsentRepository:
             parent_account_ready=parent_can_sign_in(parent_user),
             age_check_state=age_check[0] if age_check is not None else None,
             age_check_hold_reasons=tuple(age_check[1] or ()) if age_check is not None else (),
+        )
+
+    async def consent_already_given(
+        self,
+        *,
+        token_digest: str,
+    ) -> ConsentAlreadyGiven | None:
+        """Whether everything this link asked has been agreed, by anyone's link.
+
+        For S5 R9: a link that expired or was replaced by a resend, opened by
+        a parent who has already consented. Any state of the invitation, since
+        the caller asks only after the link was refused.
+        """
+        async with self._sessions() as session:
+            invitation = await session.scalar(
+                select(ConsentInvitation).where(ConsentInvitation.token_digest == token_digest)
+            )
+            if invitation is None:
+                return None
+            consent_types = frozenset(
+                await session.scalars(
+                    select(ConsentInvitationItem.consent_type).where(
+                        ConsentInvitationItem.invitation_id == invitation.id
+                    )
+                )
+            )
+            if not consent_types:
+                return None
+            confirmed = (
+                await session.execute(
+                    select(ConsentRecord.consent_type, ConsentRecord.confirmed_at).where(
+                        ConsentRecord.subject_user_id == invitation.student_id,
+                        ConsentRecord.consent_type.in_(consent_types),
+                        ConsentRecord.status == ConsentStatus.CONFIRMED,
+                    )
+                )
+            ).all()
+            if {row[0] for row in confirmed} != consent_types:
+                return None
+            link = await session.get(ParentLink, invitation.parent_link_id)
+            if link is None:
+                return None
+            parent = await session.get(User, link.parent_id) if link.parent_id else None
+        confirmed_at = max(
+            (row[1] for row in confirmed if row[1] is not None),
+            default=invitation.accepted_at or invitation.created_at,
+        )
+        return ConsentAlreadyGiven(
+            consent_types=consent_types,
+            confirmed_at=confirmed_at,
+            parent_contact=link.parent_contact,
+            parent_contact_method=link.contact_method,
+            parent_account_ready=parent_can_sign_in(parent),
         )
 
     async def exercise_parent_right(

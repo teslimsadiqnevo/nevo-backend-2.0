@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 from nevo.auth.entities import AuthPrincipal
 from nevo.consent.entities import (
     ConsentActor,
+    ConsentAlreadyGiven,
     ConsentGate,
     ConsentRecordView,
     ParentAccount,
@@ -160,6 +161,17 @@ class ConsentService:
         return await self._repository.parent_invitation(
             token_digest=self._token_service.digest(token),
             now=self._now(),
+        )
+
+    async def consent_already_given(self, *, token: str) -> ConsentAlreadyGiven | None:
+        """For a link that no longer works: had its parent already agreed?
+
+        Asked only once the link has been refused, so it never stands in for
+        the live read. None for an unknown token, or one whose question is
+        still open, so a dead link that was never answered stays a dead link.
+        """
+        return await self._repository.consent_already_given(
+            token_digest=self._token_service.digest(token),
         )
 
     async def exercise_parent_right(

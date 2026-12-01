@@ -3,6 +3,7 @@ from typing import Protocol
 from uuid import UUID
 
 from nevo.consent.entities import (
+    ConsentAlreadyGiven,
     ConsentRecordView,
     ParentAccount,
     ParentChildView,
@@ -73,6 +74,12 @@ class ConsentRepository(Protocol):
         token_digest: str,
         now: datetime,
     ) -> ParentInvitationView | None: ...
+
+    async def consent_already_given(
+        self,
+        *,
+        token_digest: str,
+    ) -> ConsentAlreadyGiven | None: ...
 
     async def exercise_parent_right(
         self,

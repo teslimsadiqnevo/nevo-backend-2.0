@@ -721,7 +721,24 @@ async def request_pin_reset(
     return {"status": "accepted"}
 
 
-@router.post("/auth/password-reset/complete")
+#: S20. A code the app can switch on, where it had only an English sentence.
+#: Used, expired and never-issued read the same on purpose: saying which would
+#: tell someone holding a guessed token whether it was ever real.
+RESET_LINK_INVALID = {
+    "code": "reset_link_invalid",
+    "message": "Reset link is invalid or expired",
+}
+
+
+@router.post(
+    "/auth/password-reset/complete",
+    responses={
+        400: {
+            "description": "reset_link_invalid: the link was used, has expired, "
+            "or was never issued. Ask for a new one."
+        }
+    },
+)
 async def complete_password_reset(
     payload: PasswordResetCompleteRequest,
     session: DatabaseSession,
@@ -737,13 +754,13 @@ async def complete_password_reset(
     if record is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Reset link is invalid or expired",
+            detail=RESET_LINK_INVALID,
         )
     user = await session.get(User, record.user_id)
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Reset link is invalid or expired",
+            detail=RESET_LINK_INVALID,
         )
     user.password_hash = await credential_hasher().hash_password_async(payload.password)
     user.auth_method = AuthMethod.EMAIL_PASSWORD

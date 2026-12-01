@@ -87,3 +87,10 @@ class ParentAlreadyRefusedError(ConsentError):
         "Nevo does not contact them again. Speak to them directly if something "
         "has changed."
     )
+
+
+class GuardianAlreadyLinkedError(ConsentError):
+    """That email is already one of this learner's guardians (T18)."""
+
+    code = "guardian_already_linked"
+    public_message = "That email already belongs to one of this learner's guardians."

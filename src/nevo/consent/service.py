@@ -266,6 +266,26 @@ class ConsentService:
             student_id=student_id,
         )
 
+    async def add_guardian(
+        self,
+        actor: ConsentActor,
+        *,
+        student_id: UUID,
+        first_name: str,
+        last_name: str,
+        email: str,
+    ) -> ParentLinkView:
+        """Another guardian for a learner, with their own parent account (T18)."""
+
+        name = " ".join(f"{first_name} {last_name}".split())
+        contact = self._normalize_contact(email, ParentContactMethod.EMAIL)
+        return await self._repository.add_guardian(
+            school_id=actor.school_id,
+            student_id=student_id,
+            name=name,
+            email=contact,
+        )
+
     async def parent_rights_log(
         self,
         actor: ConsentActor,
@@ -274,7 +294,8 @@ class ConsentService:
         request_type: ParentRightType | None = None,
         limit: int = 20,
         offset: int = 0,
-    ) -> tuple[list[ParentRightLogEntry], int]:
+        status: str | None = None,
+    ) -> tuple[list[ParentRightLogEntry], int, dict[str, int]]:
         """Every right parents have exercised over this school's learners.
 
         A school has to be able to show what was asked of it and when, and
@@ -287,6 +308,7 @@ class ConsentService:
             request_type=request_type,
             limit=min(max(limit, 1), 100),
             offset=max(offset, 0),
+            status=status,
         )
 
     async def student_gate(

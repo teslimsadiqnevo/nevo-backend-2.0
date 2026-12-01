@@ -26,6 +26,7 @@ from nevo.consent.errors import (
     ConsentRequiredError,
     ConsentUnavailableError,
     ConsentWithdrawnError,
+    GuardianAlreadyLinkedError,
     InvalidConsentInvitationError,
     ParentAccountConflictError,
     ParentAlreadyRefusedError,
@@ -662,6 +663,57 @@ async def list_parent_links(
     return [ParentLinkResponse.from_link(link) for link in links]
 
 
+class AddGuardianRequest(BaseModel):
+    model_config = CAMEL_CONFIG
+
+    first_name: str = Field(min_length=1, max_length=120)
+    last_name: str = Field(min_length=1, max_length=120)
+    email: str = Field(min_length=3, max_length=255)
+
+
+@router.post(
+    "/students/{student_id}/guardians",
+    response_model=ParentLinkResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        400: {"description": "invalid_parent_contact"},
+        404: {"description": "student_not_found"},
+        409: {
+            "description": (
+                "guardian_already_linked: that email is already this learner's "
+                "guardian; parent_account_conflict: it belongs to a staff or "
+                "learner account"
+            )
+        },
+    },
+)
+async def add_guardian(
+    student_id: UUID,
+    payload: AddGuardianRequest,
+    actor: ConsentRequesterDependency,
+    service: ConsentServiceDependency,
+) -> ParentLinkResponse:
+    """Add another guardian to a learner, with their own parent account (T18, D07d).
+
+    It asks nobody to consent again and records no consent, so it works
+    whether or not the learner's consent is confirmed, and never stands in
+    for it. The guardian follows the child as a parent does but cannot
+    withdraw them: only the guardian who gave a consent can. They sign in
+    with a code sent to this email. Nothing is emailed to them by this call.
+    """
+    try:
+        link = await service.add_guardian(
+            consent_actor(actor),
+            student_id=student_id,
+            first_name=payload.first_name,
+            last_name=payload.last_name,
+            email=payload.email,
+        )
+    except ConsentError as error:
+        raise public_consent_error(error) from error
+    return ParentLinkResponse.from_link(link)
+
+
 class ParentRightLogRow(BaseModel):
     """One entry in a school's record of rights parents have exercised."""
 
@@ -709,6 +761,10 @@ class ParentRightLogResponse(BaseModel):
     total: int
     limit: int
     offset: int
+    #: How many requests are in each status, under the same studentId and
+    #: requestType narrowing but not the status filter, so one read gives the
+    #: Overview's findings count (S26). Statuses with none are absent.
+    counts_by_status: dict[str, int] = Field(default_factory=dict, alias="countsByStatus")
 
 
 @router.get("/consents/rights-log", response_model=ParentRightLogResponse)
@@ -722,6 +778,13 @@ async def parent_rights_log(
     ] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
+    status: Annotated[
+        str | None,
+        Query(
+            max_length=32,
+            description="Show only requests in this status, for example open.",
+        ),
+    ] = None,
 ) -> ParentRightLogResponse:
     """What parents have asked of this school, newest first.
 
@@ -730,12 +793,13 @@ async def parent_rights_log(
     school to be able to produce.
     """
     try:
-        entries, total = await service.parent_rights_log(
+        entries, total, counts_by_status = await service.parent_rights_log(
             consent_actor(actor),
             student_id=student_id,
             request_type=request_type,
             limit=limit,
             offset=offset,
+            status=status,
         )
     except ConsentError as error:
         raise public_consent_error(error) from error
@@ -744,6 +808,7 @@ async def parent_rights_log(
         total=total,
         limit=min(max(limit, 1), 100),
         offset=max(offset, 0),
+        countsByStatus=counts_by_status,
     )
 
 
@@ -854,7 +919,12 @@ def public_consent_error(error: ConsentError) -> HTTPException:
         status_code = status.HTTP_403_FORBIDDEN
     elif isinstance(
         error,
-        (ParentAccountConflictError, ParentAlreadyRefusedError, ConsentAlreadyGivenError),
+        (
+            ParentAccountConflictError,
+            ParentAlreadyRefusedError,
+            ConsentAlreadyGivenError,
+            GuardianAlreadyLinkedError,
+        ),
     ):
         status_code = status.HTTP_409_CONFLICT
     return HTTPException(

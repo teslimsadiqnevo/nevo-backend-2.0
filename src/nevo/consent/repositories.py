@@ -20,6 +20,7 @@ from nevo.consent.entities import (
     QueuedParentConsentRequest,
 )
 from nevo.consent.errors import (
+    GuardianAlreadyLinkedError,
     ParentAccountConflictError,
     ParentAlreadyRefusedError,
     StudentNotFoundError,
@@ -649,6 +650,53 @@ class SqlAlchemyConsentRepository:
             )
         return [self._parent_link_view(link) for link in links]
 
+    async def add_guardian(
+        self,
+        *,
+        school_id: UUID,
+        student_id: UUID,
+        name: str,
+        email: str,
+    ) -> ParentLinkView:
+        """Link another guardian to a learner, with their own parent account.
+
+        D07d (T18): it asks nobody to consent again and touches no consent
+        record, so it neither gives nor stands in for the consent a learner
+        still needs. The guardian cannot withdraw the child, because a consent
+        is withdrawn only by the guardian who gave it. The account is active
+        at once: the parent sign-in code is its credential, as it is for a
+        parent who arrives by a consent link.
+        """
+        async with self._sessions.begin() as session:
+            await self._require_student(session, school_id=school_id, student_id=student_id)
+            existing = await session.scalar(
+                select(ParentLink.id).where(
+                    ParentLink.student_id == student_id,
+                    func.lower(ParentLink.parent_contact) == email,
+                    ParentLink.contact_method == ParentContactMethod.EMAIL,
+                )
+            )
+            if existing is not None:
+                raise GuardianAlreadyLinkedError
+            link = ParentLink(
+                id=uuid4(),
+                school_id=school_id,
+                student_id=student_id,
+                parent_name=name,
+                parent_contact=email,
+                contact_method=ParentContactMethod.EMAIL,
+            )
+            session.add(link)
+            await session.flush()
+            parent = await self._parent_for_link(session, parent_link=link)
+            if parent.status is UserStatus.INVITED:
+                parent.status = UserStatus.ACTIVE
+            await session.flush()
+            link.parent_id = parent.id
+            link.account_created = True
+            await session.flush()
+            return self._parent_link_view(link)
+
     async def parent_rights_log(
         self,
         *,
@@ -657,8 +705,14 @@ class SqlAlchemyConsentRepository:
         request_type: ParentRightType | None,
         limit: int,
         offset: int,
-    ) -> tuple[list[ParentRightLogEntry], int]:
-        """What parents have asked of this school, newest first."""
+        status: str | None = None,
+    ) -> tuple[list[ParentRightLogEntry], int, dict[str, int]]:
+        """What parents have asked of this school, newest first.
+
+        Also the count by status under the same narrowing, the status filter
+        aside, so the Overview's findings count is one read rather than a walk
+        through every page (S26).
+        """
 
         student = aliased(User)
         parent = aliased(User)
@@ -667,6 +721,15 @@ class SqlAlchemyConsentRepository:
             conditions.append(ParentDataRequest.student_id == student_id)
         if request_type is not None:
             conditions.append(ParentDataRequest.request_type == request_type.value)
+        unfiltered = (
+            select(ParentDataRequest.status, func.count(ParentDataRequest.id))
+            .join(student, student.id == ParentDataRequest.student_id)
+            .join(parent, parent.id == ParentDataRequest.parent_id)
+            .where(*conditions)
+            .group_by(ParentDataRequest.status)
+        )
+        if status is not None:
+            conditions.append(ParentDataRequest.status == status)
         base = (
             select(ParentDataRequest, student, parent)
             .join(student, student.id == ParentDataRequest.student_id)
@@ -687,7 +750,11 @@ class SqlAlchemyConsentRepository:
             total = await session.scalar(
                 base.with_only_columns(func.count(ParentDataRequest.id)).order_by(None)
             )
-        return [_rights_log_entry(*row) for row in rows], int(total or 0)
+            by_status = {
+                str(row_status): int(count)
+                for row_status, count in (await session.execute(unfiltered)).all()
+            }
+        return [_rights_log_entry(*row) for row in rows], int(total or 0), by_status
 
     async def has_confirmed_consent(
         self,

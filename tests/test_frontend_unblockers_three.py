@@ -46,7 +46,12 @@ class TestRightsLog:
 
     def test_it_can_be_narrowed(self) -> None:
         names = {p["name"] for p in _operation(self.PATH)["parameters"]}
-        assert {"studentId", "requestType", "limit", "offset"} <= names
+        assert {"studentId", "requestType", "limit", "offset", "status"} <= names
+
+    def test_it_counts_by_status_in_one_read(self) -> None:
+        # S26: the Overview's findings count, without walking every page.
+        fields = app.openapi()["components"]["schemas"]["ParentRightLogResponse"]["properties"]
+        assert "countsByStatus" in fields
 
     def test_it_does_not_serve_what_a_parent_wrote(self) -> None:
         # The reason is free text about a family. The log says one was given.
@@ -87,3 +92,14 @@ class TestAcademicConfig:
             AcademicConfig.model_validate(
                 {"termStartDates": ["2026-09-14", "2027-01-11", "2027-04-19", "2027-07-01"]}
             )
+
+
+class TestAddGuardian:
+    PATH = "/api/v1/students/{student_id}/guardians"
+
+    def test_an_admin_can_add_a_guardian(self) -> None:
+        # T18 / D07d: first name, last name and email, nothing about consent.
+        operation = app.openapi()["paths"][self.PATH]["post"]
+        assert "409" in operation["responses"]
+        schema = app.openapi()["components"]["schemas"]["AddGuardianRequest"]
+        assert set(schema["properties"]) == {"firstName", "lastName", "email"}

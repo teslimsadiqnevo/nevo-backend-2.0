@@ -98,6 +98,15 @@ class ConsentRepository(Protocol):
         student_id: UUID,
     ) -> list[ParentLinkView]: ...
 
+    async def add_guardian(
+        self,
+        *,
+        school_id: UUID,
+        student_id: UUID,
+        name: str,
+        email: str,
+    ) -> ParentLinkView: ...
+
     async def parent_rights_log(
         self,
         *,
@@ -106,7 +115,8 @@ class ConsentRepository(Protocol):
         request_type: ParentRightType | None,
         limit: int,
         offset: int,
-    ) -> tuple[list[ParentRightLogEntry], int]: ...
+        status: str | None = None,
+    ) -> tuple[list[ParentRightLogEntry], int, dict[str, int]]: ...
 
     async def has_confirmed_consent(
         self,

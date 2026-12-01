@@ -9,7 +9,7 @@ from nevo.auth.entities import AuthUser, SessionDraft, SessionRecord
 from nevo.auth.errors import RateLimitExceededError
 from nevo.db.models.account import School, User
 from nevo.db.models.auth import AuthAuditEvent, AuthLoginAttempt, AuthSession
-from nevo.domain.accounts.vocabulary import AuthMethod, UserRole
+from nevo.domain.accounts.vocabulary import AuthMethod, UserRole, UserStatus
 
 
 class SqlAlchemyUserRepository:
@@ -132,7 +132,25 @@ class SqlAlchemyUserRepository:
             preferences=dict(user.preferences or {}),
             account_type=user.account_type or "school",
             email_confirmed_at=user.email_confirmed_at,
+            closed=_closed(user),
         )
+
+
+def _closed(user: User) -> bool:
+    """Whether this account was removed rather than paused. S54.
+
+    A child is paused by the school's deactivate route or a parent's
+    withdrawal, and either can be undone. Ending the purpose (leaving the
+    school), erasure and the retention purge are removal. Staff have no
+    pause: a deactivated teacher or administrator has been removed.
+    """
+
+    if user.role is UserRole.STUDENT:
+        return any(
+            getattr(user, name, None) is not None
+            for name in ("purpose_ended_at", "anonymised_at", "retention_purged_at")
+        )
+    return user.status is UserStatus.DEACTIVATED
 
 
 class SqlAlchemySessionRepository:

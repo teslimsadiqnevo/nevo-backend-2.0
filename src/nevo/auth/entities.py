@@ -19,6 +19,10 @@ class AuthUser:
     preferences: dict[str, object] = field(default_factory=dict)
     account_type: str = "school"
     email_confirmed_at: datetime | None = None
+    #: Removed rather than paused: it is not coming back on (S54). A child
+    #: whose school ended the purpose, or who was erased; a member of staff
+    #: who was deactivated, since staff have no pause.
+    closed: bool = False
 
 
 @dataclass(frozen=True, slots=True)

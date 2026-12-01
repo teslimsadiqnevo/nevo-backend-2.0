@@ -11,6 +11,7 @@ from nevo.auth.entities import (
     SessionDraft,
 )
 from nevo.auth.errors import (
+    AccountClosedError,
     AccountPausedError,
     AuthError,
     EmailUnverifiedError,
@@ -108,7 +109,7 @@ class AuthService:
                 user=user,
                 identity_digest=identity_digest,
                 ip_digest=ip_digest,
-                error=AccountPausedError,
+                error=AccountClosedError if user.closed else AccountPausedError,
             )
         if not user or not verified or not self._can_use_manual_method(user, "email_password"):
             await self._reject_login(
@@ -203,7 +204,7 @@ class AuthService:
                 user=user,
                 identity_digest=identity_digest,
                 ip_digest=ip_digest,
-                error=AccountPausedError,
+                error=AccountClosedError if user.closed else AccountPausedError,
             )
         if (
             not user
@@ -236,8 +237,17 @@ class AuthService:
             # deliberate sign-out from an ordinary timeout.
             if session.revocation_reason == "concurrent_login":
                 raise SessionReplacedError
-            if session.revocation_reason == "user_unavailable":
-                raise AccountPausedError
+            if session.revocation_reason in {"user_unavailable", "admin_revoked", "account_closed"}:
+                # Removing a member of staff revokes their sessions before
+                # this ever runs, so the account itself is what says whether
+                # this was a removal. S54.
+                if session.revocation_reason == "account_closed":
+                    raise AccountClosedError
+                owner = await self._users.find_by_id(session.user_id)
+                if owner is None or owner.closed:
+                    raise AccountClosedError
+                if session.revocation_reason == "user_unavailable":
+                    raise AccountPausedError
             raise SessionRevokedError
 
         if session.expires_at <= now:
@@ -276,7 +286,16 @@ class AuthService:
             raise SessionExpiredError
 
         user = await self._users.find_by_id(session.user_id)
-        if user is None or not self._is_active(user):
+        if user is None or user.closed:
+            # Removed, not resting: telling a removed child their account is
+            # "on pause" says the school can turn it back on. S54.
+            await self._sessions.revoke(
+                session.id,
+                reason="account_closed",
+                revoked_at=now,
+            )
+            raise AccountClosedError
+        if not self._is_active(user):
             await self._sessions.revoke(
                 session.id,
                 reason="user_unavailable",

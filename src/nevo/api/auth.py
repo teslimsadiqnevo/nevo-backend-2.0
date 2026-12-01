@@ -165,7 +165,8 @@ BearerDependency = Annotated[
         401: {
             "description": (
                 "authentication_failed when the credential is wrong, "
-                "account_paused when it is right but the account is not open, "
+                "account_paused when it is right but the account is paused, "
+                "account_closed when it is right but the account was removed, "
                 "too_many_attempts when rate limited"
             )
         },
@@ -219,7 +220,8 @@ async def unified_login(
         401: {
             "description": (
                 "authentication_failed when the credential is wrong, "
-                "account_paused when it is right but the account is not open, "
+                "account_paused when it is right but the account is paused, "
+                "account_closed when it is right but the account was removed, "
                 "too_many_attempts when rate limited"
             )
         },
@@ -250,7 +252,8 @@ async def login_with_password(
         401: {
             "description": (
                 "authentication_failed when the credential is wrong, "
-                "account_paused when it is right but the account is not open, "
+                "account_paused when it is right but the account is paused, "
+                "account_closed when it is right but the account was removed, "
                 "too_many_attempts when rate limited"
             )
         },

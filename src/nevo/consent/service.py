@@ -20,6 +20,7 @@ from nevo.consent.entities import (
     QueuedParentConsentRequest,
 )
 from nevo.consent.errors import (
+    ConsentAlreadyGivenError,
     ConsentError,
     ConsentPendingError,
     ConsentRequiredError,
@@ -27,6 +28,7 @@ from nevo.consent.errors import (
     ConsentWithdrawnError,
     InvalidConsentMethodError,
     InvalidParentContactError,
+    ParentLinkNotFoundError,
     StudentConsentAccessError,
 )
 from nevo.consent.ports import ConsentRepository, ConsentTokenService
@@ -130,6 +132,43 @@ class ConsentService:
             expires_at=now + PARENT_CONSENT_LIFETIME,
         )
         return await self._repository.create_parent_request(draft)
+
+    async def resend_parent_consent(
+        self,
+        actor: ConsentActor,
+        *,
+        student_id: UUID,
+        parent_link_id: UUID,
+        consent_type: ConsentType = ConsentType.DATA_PROCESSING,
+    ) -> QueuedParentConsentRequest:
+        """Send this guardian's consent request again, to the contact on file.
+
+        S61, L114: the teachers' invitations have Resend, and a parent's
+        request had only "type the parent in again". A fresh link replaces
+        any unanswered one; the refusal rule and the one-consent-per-request
+        rule apply exactly as on the first send, because this is that send.
+        """
+
+        links = await self._repository.parent_links(
+            school_id=actor.school_id,
+            student_id=student_id,
+        )
+        link = next((item for item in links if item.id == parent_link_id), None)
+        if link is None:
+            raise ParentLinkNotFoundError
+        if await self._repository.has_confirmed_consent(
+            student_id=student_id,
+            consent_type=consent_type,
+        ):
+            raise ConsentAlreadyGivenError
+        return await self.request_parent_consent(
+            actor,
+            student_id=student_id,
+            parent_name=link.parent_name,
+            parent_contact=link.parent_contact,
+            contact_method=link.contact_method,
+            consent_types=frozenset({consent_type}),
+        )
 
     async def complete_parent_consent(
         self,

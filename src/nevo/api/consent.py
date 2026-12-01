@@ -21,6 +21,7 @@ from nevo.consent.entities import (
     QueuedParentConsentRequest,
 )
 from nevo.consent.errors import (
+    ConsentAlreadyGivenError,
     ConsentError,
     ConsentRequiredError,
     ConsentUnavailableError,
@@ -28,6 +29,7 @@ from nevo.consent.errors import (
     InvalidConsentInvitationError,
     ParentAccountConflictError,
     ParentAlreadyRefusedError,
+    ParentLinkNotFoundError,
     StudentConsentAccessError,
     StudentNotFoundError,
 )
@@ -91,6 +93,14 @@ class ParentConsentRequest(BaseModel):
         min_length=1,
         max_length=1,
     )
+
+
+class ResendParentConsentRequest(BaseModel):
+    """Which consent to ask this guardian about again. One per request (S42)."""
+
+    model_config = CAMEL_CONFIG
+
+    consent_type: ConsentType = ConsentType.DATA_PROCESSING
 
 
 class BulkParentConsentItem(ParentConsentRequest):
@@ -490,6 +500,46 @@ async def request_parent_consent(
 
 
 @router.post(
+    "/students/{student_id}/parent-links/{parent_link_id}/consent-request/resend",
+    response_model=QueuedParentConsentResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={
+        404: {"description": "parent_link_not_found or student_not_found"},
+        409: {
+            "description": (
+                "consent_already_given: nothing to ask; parent_already_refused: "
+                "this parent said no and is not contacted again"
+            )
+        },
+    },
+)
+async def resend_parent_consent(
+    student_id: UUID,
+    parent_link_id: UUID,
+    actor: ConsentRequesterDependency,
+    service: ConsentServiceDependency,
+    payload: ResendParentConsentRequest | None = None,
+) -> QueuedParentConsentResponse:
+    """Send a guardian's consent request again, at any time (S61, L114).
+
+    Uses the name and contact already on the link (GET .../parent-links gives
+    the ids). The new link replaces any the parent has not answered, and is
+    good for the usual thirty days.
+    """
+
+    try:
+        queued = await service.resend_parent_consent(
+            consent_actor(actor),
+            student_id=student_id,
+            parent_link_id=parent_link_id,
+            consent_type=(payload or ResendParentConsentRequest()).consent_type,
+        )
+    except ConsentError as error:
+        raise public_consent_error(error) from error
+    return QueuedParentConsentResponse.from_request(queued)
+
+
+@router.post(
     "/consents/parent-consent-requests/bulk",
     response_model=list[BulkParentConsentResult],
     status_code=status.HTTP_207_MULTI_STATUS,
@@ -791,7 +841,7 @@ def public_consent_error(error: ConsentError) -> HTTPException:
     status_code = status.HTTP_400_BAD_REQUEST
     if isinstance(error, ConsentUnavailableError):
         status_code = status.HTTP_503_SERVICE_UNAVAILABLE
-    elif isinstance(error, StudentNotFoundError):
+    elif isinstance(error, (StudentNotFoundError, ParentLinkNotFoundError)):
         status_code = status.HTTP_404_NOT_FOUND
     elif isinstance(
         error,
@@ -802,7 +852,10 @@ def public_consent_error(error: ConsentError) -> HTTPException:
         ),
     ):
         status_code = status.HTTP_403_FORBIDDEN
-    elif isinstance(error, (ParentAccountConflictError, ParentAlreadyRefusedError)):
+    elif isinstance(
+        error,
+        (ParentAccountConflictError, ParentAlreadyRefusedError, ConsentAlreadyGivenError),
+    ):
         status_code = status.HTTP_409_CONFLICT
     return HTTPException(
         status_code=status_code,

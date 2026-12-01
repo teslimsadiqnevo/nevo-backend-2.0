@@ -258,3 +258,49 @@ def test_a_dead_link_already_consented_answers_410_with_confirmed_at() -> None:
         assert detail["parentAccountReady"] is True
     spec = client.app.openapi()  # type: ignore[attr-defined]
     assert "410" in spec["paths"]["/api/v1/consents/parent/{token}"]["get"]["responses"]
+
+
+def test_a_school_resends_a_parents_consent_request_by_link() -> None:
+    """S61: send it again after activation without retyping the parent."""
+
+    client, _, repository = client_for(role="senco_admin", scopes=frozenset())
+    student_id = uuid4()
+    first = client.post(
+        f"/api/v1/students/{student_id}/parent-consent-requests",
+        json={
+            "parentName": "Ada Parent",
+            "parentContact": "ada@example.com",
+            "contactMethod": "email",
+        },
+    )
+    link_id = first.json()["parentLinkId"]
+    url = f"/api/v1/students/{student_id}/parent-links/{link_id}/consent-request/resend"
+
+    again = client.post(url, json={})
+    assert again.status_code == 202
+    assert again.json()["consentTypes"] == ["data_processing"]
+    assert again.json()["deliveryStatus"] == "queued"
+    drafts = list(repository.requests.values())
+    assert drafts[-1].parent_contact == "ada@example.com"
+    assert drafts[-1].parent_name == "Ada Parent"
+
+    cross_border = client.post(url, json={"consentType": "cross_border_transfer"})
+    assert cross_border.status_code == 202
+    assert cross_border.json()["consentTypes"] == ["cross_border_transfer"]
+
+    missing = client.post(
+        f"/api/v1/students/{student_id}/parent-links/{uuid4()}/consent-request/resend",
+        json={},
+    )
+    assert missing.status_code == 404
+    assert missing.json()["detail"]["code"] == "parent_link_not_found"
+
+    # The newest send is the one the parent answers.
+    client.post(url, json={})
+    client.post(
+        "/api/v1/consents/parent/complete",
+        json={"token": FixedConsentTokenService.token, "grantedTypes": ["data_processing"]},
+    )
+    done = client.post(url, json={})
+    assert done.status_code == 409
+    assert done.json()["detail"]["code"] == "consent_already_given"

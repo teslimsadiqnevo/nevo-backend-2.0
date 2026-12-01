@@ -232,3 +232,37 @@ async def test_a_dead_link_says_so_when_the_parent_already_consented() -> None:
         assert await year_on.consent_already_given(token=token) is None
     finally:
         await engine.dispose()
+
+
+async def test_a_resend_reuses_the_guardian_and_replaces_the_old_link() -> None:
+    """S61: the same guardian, a new link, and the old one stops working."""
+
+    assert TEST_DATABASE_URL is not None
+    school_id, admin_id, child = await _school_with_child()
+    engine = create_engine(TEST_DATABASE_URL)
+    tokens = FixedConsentTokenService()
+    token = FixedConsentTokenService.token
+    actor = ConsentActor(user_id=admin_id, school_id=school_id)
+    first, second = f"r1-{uuid.uuid4().hex}", f"r2-{uuid.uuid4().hex}"
+    try:
+        service = _service(engine, tokens, datetime(2026, 7, 4, 12, 0, tzinfo=UTC))
+        tokens.digest_value = first
+        sent = await service.request_parent_consent(
+            actor,
+            student_id=child,
+            parent_name="Ada Parent",
+            parent_contact=f"resend-{uuid.uuid4().hex[:12]}@example.com",
+            contact_method=ParentContactMethod.EMAIL,
+            consent_types=frozenset({ConsentType.DATA_PROCESSING}),
+        )
+        tokens.digest_value = second
+        again = await service.resend_parent_consent(
+            actor, student_id=child, parent_link_id=sent.parent_link_id
+        )
+        assert again.parent_link_id == sent.parent_link_id
+        assert again.invitation_id != sent.invitation_id
+        assert await service.parent_invitation(token=token) is not None
+        tokens.digest_value = first
+        assert await service.parent_invitation(token=token) is None
+    finally:
+        await engine.dispose()

@@ -58,6 +58,20 @@ class ConsentWithdrawnError(ConsentError):
     public_message = "A parent or guardian has withdrawn consent for this learner."
 
 
+class ParentLinkNotFoundError(ConsentError):
+    code = "parent_link_not_found"
+    public_message = "That parent or guardian is not linked to this learner."
+
+
+class ConsentAlreadyGivenError(ConsentError):
+    """Asking again for a consent this child already has (S61)."""
+
+    code = "consent_already_given"
+    public_message = (
+        "This consent has already been given for this learner, so there is nothing to send."
+    )
+
+
 class ParentAlreadyRefusedError(ConsentError):
     """This parent was asked about this child and did not consent.
 

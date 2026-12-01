@@ -1,6 +1,7 @@
 """Adult DOB reconciliation; no identity documents or staff override."""
 
 from datetime import UTC, date, datetime, timedelta
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
@@ -36,6 +37,14 @@ class AgeCheckResponse(CamelResponse):
     operative_date_of_birth: date | None = None
     operative_date_source: str | None = None
     resolved_at: datetime | None = None
+    resolved_by: Literal["parent", "school"] | None = Field(
+        default=None,
+        description=(
+            "Who resolved the check: parent when their reconfirmation closed it, "
+            "school when a staff member did. Null until it is resolved; a check "
+            "whose dates agreed first time (matched) was never resolved (S58)."
+        ),
+    )
     state: AgeCheckState
     differs: bool
     blocks_access: bool
@@ -79,6 +88,14 @@ class AgeCheckEditResponse(CamelResponse):
     source: str = "school_recheck"
 
 
+def _resolved_by(check: AgeCheck) -> Literal["parent", "school"] | None:
+    if check.resolved_at is None or check.resolved_by_user_id is None:
+        return None
+    if check.resolved_by_user_id == check.parent_reconfirmed_by:
+        return "parent"
+    return "school"
+
+
 def _view(check, student, parent_name=None):
     expired = bool(
         check.school_notified_at
@@ -93,6 +110,7 @@ def _view(check, student, parent_name=None):
         operative_date_of_birth=check.agreed_date_of_birth,
         operative_date_source="parent_reconfirmation" if check.agreed_date_of_birth else None,
         resolved_at=check.resolved_at,
+        resolved_by=_resolved_by(check),
         state=check.state,
         differs=check.school_date_of_birth != check.parent_date_of_birth,
         blocks_access=check.blocks_access,

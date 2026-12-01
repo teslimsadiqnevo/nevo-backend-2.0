@@ -3,15 +3,15 @@
 S41, 1 December 2026. A hand-over to one named holder ends the outgoing
 grant with handed_over and, now, the person it was handed to.
 
-0165, 1 December 2026.
+0166, 1 December 2026.
 """
 
 import sqlalchemy as sa
 
 from alembic import op
 
-revision = "20261201_0165"
-down_revision = "20261201_0164"
+revision = "20261201_0166"
+down_revision = "20261201_0165"
 branch_labels = None
 depends_on = None
 

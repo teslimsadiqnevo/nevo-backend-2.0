@@ -179,7 +179,23 @@ def test_plan_options_publish_prices_and_relationship_manager_switching() -> Non
     response = client.get("/api/billing/plan-options")
 
     assert response.status_code == 200
-    assert response.json() == [
+    body = response.json()
+    published = [
+        {
+            key: item[key]
+            for key in (
+                "plan",
+                "name",
+                "perStudentRate",
+                "currency",
+                "billingPeriod",
+                "accessWindow",
+                "switchMethod",
+            )
+        }
+        for item in body
+    ]
+    assert published == [
         {
             "plan": "annual",
             "name": "Annual",
@@ -199,6 +215,23 @@ def test_plan_options_publish_prices_and_relationship_manager_switching() -> Non
             "switchMethod": "relationship_manager",
         },
     ]
+
+
+def test_each_plan_option_carries_its_label_line_and_the_school_cost() -> None:
+    """S33: the picker's tag, the takes-effect line and this school's cost."""
+    client, _ = client_for()
+
+    annual, per_term = client.get("/api/billing/plan-options").json()
+
+    assert (annual["label"], per_term["label"]) == ("Recommended", "Flexible")
+    for option in (annual, per_term):
+        assert option["takesEffect"] == ("Takes effect at the start of your next billing cycle.")
+        cost = option["schoolCost"]
+        assert cost["pricingPlan"] == option["plan"]
+        assert cost["totalWithVat"]
+    assert [annual["current"], per_term["current"]].count(True) == 1
+    # Same headcount on both, so the two costs compare like for like.
+    assert annual["schoolCost"]["studentCount"] == per_term["schoolCost"]["studentCount"]
 
 
 def test_invoice_history_endpoint_filters_by_status() -> None:

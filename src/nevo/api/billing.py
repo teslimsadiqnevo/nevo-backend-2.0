@@ -31,7 +31,12 @@ from nevo.billing.errors import (
     BillingPaymentMethodError,
     BillingSchoolContextError,
 )
-from nevo.billing.service import ACCESS_WINDOWS, PUBLISHED_RATES_NGN, BillingService
+from nevo.billing.service import (
+    ACCESS_WINDOWS,
+    PUBLISHED_RATES_NGN,
+    BillingService,
+    quote_per_student,
+)
 from nevo.db.models.account import School
 from nevo.db.models.billing import BillingContact, Invoice, PaymentTransaction
 from nevo.domain.billing.vocabulary import (
@@ -180,6 +185,16 @@ class BillingPlanOptionResponse(BaseModel):
         default="relationship_manager",
         alias="switchMethod",
     )
+    #: The tag the plan picker shows. S33.
+    label: Literal["Recommended", "Flexible"] | None = None
+    #: When a change to this plan would apply. S33.
+    takes_effect: str | None = Field(default=None, alias="takesEffect")
+    #: True for the plan the school is on now.
+    current: bool = False
+    #: What this school would pay on this plan at today's headcount, broken
+    #: out like an invoice. The school's own rate on its current plan, the
+    #: published rate on the other. S33.
+    school_cost: PricingResponse | None = Field(default=None, alias="schoolCost")
 
 
 class SubscriptionResponse(BaseModel):
@@ -552,29 +567,53 @@ async def current_subscription(
         raise public_billing_error(error) from error
 
 
+#: Which tag each plan carries in the picker, and the line under it. S33.
+PLAN_LABELS: dict[PricingPlan, Literal["Recommended", "Flexible"]] = {
+    PricingPlan.ANNUAL: "Recommended",
+    PricingPlan.PER_TERM: "Flexible",
+}
+TAKES_EFFECT = "Takes effect at the start of your next billing cycle."
+
+
 @router.get("/plan-options", response_model=list[BillingPlanOptionResponse])
 async def billing_plan_options(
     actor: BillingScopeDependency,
+    service: BillingDependency,
 ) -> list[BillingPlanOptionResponse]:
-    """Published rates; switching is confirmed through the relationship manager."""
+    """Published rates and this school's cost on each; switching is confirmed
+    through the relationship manager. Nothing here charges anything."""
 
-    _school_id(actor)
-    return [
-        BillingPlanOptionResponse(
-            plan=PricingPlan.ANNUAL,
-            name="Annual",
-            perStudentRate=PUBLISHED_RATES_NGN[PricingPlan.ANNUAL],
-            billingPeriod="year",
-            accessWindow=ACCESS_WINDOWS[PricingPlan.ANNUAL],
-        ),
-        BillingPlanOptionResponse(
-            plan=PricingPlan.PER_TERM,
-            name="Per term",
-            perStudentRate=PUBLISHED_RATES_NGN[PricingPlan.PER_TERM],
-            billingPeriod="term",
-            accessWindow=ACCESS_WINDOWS[PricingPlan.PER_TERM],
-        ),
-    ]
+    try:
+        record = await service.subscription(_school_id(actor))
+    except BillingError as error:
+        raise public_billing_error(error) from error
+    current = record.quote
+    options = []
+    for plan, name, period in (
+        (PricingPlan.ANNUAL, "Annual", "year"),
+        (PricingPlan.PER_TERM, "Per term", "term"),
+    ):
+        quote = (
+            current
+            if plan is current.pricing_plan
+            else quote_per_student(
+                plan=plan, student_count=current.student_count, rate_type=RateType.STANDARD
+            )
+        )
+        options.append(
+            BillingPlanOptionResponse(
+                plan=plan,
+                name=name,
+                perStudentRate=PUBLISHED_RATES_NGN[plan],
+                billingPeriod=period,
+                accessWindow=ACCESS_WINDOWS[plan],
+                label=PLAN_LABELS[plan],
+                takesEffect=TAKES_EFFECT,
+                current=plan is current.pricing_plan,
+                schoolCost=PricingResponse.from_quote(quote),
+            )
+        )
+    return options
 
 
 @router.get("/invoices", response_model=list[InvoiceResponse])

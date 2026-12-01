@@ -7,6 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
@@ -228,10 +229,12 @@ async def _safeguarding_actor(session, principal):
     return actor
 
 
-async def _classes(session, student_id):
-    """S56: the child's current (unarchived) classes, by name."""
+async def _classes(
+    session: AsyncSession, student_id: UUID | None
+) -> tuple[UUID | None, str | None, list[str]]:
+    """S56: the child's current (unarchived) classes: first id, first name, all names."""
     if student_id is None:
-        return {}
+        return None, None, []
     rows = (
         await session.execute(
             select(Class.id, Class.name)
@@ -241,15 +244,12 @@ async def _classes(session, student_id):
         )
     ).all()
     if not rows:
-        return {}
-    return {
-        "class_id": rows[0].id,
-        "class_name": rows[0].name,
-        "class_names": [r.name for r in rows],
-    }
+        return None, None, []
+    return rows[0][0], rows[0][1], [row[1] for row in rows]
 
 
 async def _event(session, row):
+    class_id, class_name, class_names = await _classes(session, row.student_id)
     student = await session.get(User, row.student_id)
     reviewer = await session.get(User, row.acknowledged_by) if row.acknowledged_by else None
     return SafetyEventResponse(
@@ -259,11 +259,13 @@ async def _event(session, row):
             if name
             not in {"student_name", "acknowledged_by_name", "class_id", "class_name", "class_names"}
         },
-        **await _classes(session, row.student_id),
         student_name=" ".join(filter(None, (student.first_name, student.last_name))),
         acknowledged_by_name=(
             " ".join(filter(None, (reviewer.first_name, reviewer.last_name))) if reviewer else None
         ),
+        class_id=class_id,
+        class_name=class_name,
+        class_names=class_names,
     )
 
 

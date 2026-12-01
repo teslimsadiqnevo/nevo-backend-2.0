@@ -81,3 +81,27 @@ On every age-check response (`GET /age-checks`, `GET /age-checks/parent`, school
 
 - **S36 part 1**: how long a consented link lives.
 - **S64**: the written consent form's wording.
+
+## S26: rights-log counts (added later on 1 Dec, b29c070)
+
+`GET /consents/rights-log` takes `status=` (for example `open`) and answers `countsByStatus`, e.g. `{"open": 3, "resolved": 1}`.
+
+- The counts follow `studentId` and `requestType` but ignore `status`, so one read gives the Overview's findings count whatever page or filter you show.
+- A status with no requests is absent, not 0.
+- Today every request is `open`: nothing on the server resolves one yet.
+
+## T18: add a guardian (D07d, b29c070)
+
+`POST /students/{studentId}/guardians` with `{firstName, lastName, email}` answers 201 with the `ParentLinkResponse` (`accountCreated: true`, `parentId` set).
+
+- It gives the guardian their own parent account, active at once. They sign in with a code to that email (`POST /auth/parent/request-code` with just the contact).
+- It asks nobody to consent and records no consent, so it works in all three D07d states, including a child whose consent isn't confirmed yet. It never stands in for that consent.
+- The guardian can't withdraw the child: only the guardian who gave a consent can, as today.
+- Errors:
+  - 409 `guardian_already_linked`: that email is already this child's guardian.
+  - 409 `parent_account_conflict`: the email belongs to a staff or learner account.
+  - 404 `student_not_found`.
+  - 400 `invalid_parent_contact`.
+- Same permission as the consent requests.
+- Not done: nothing is emailed to the guardian. The admin tells them, or Lydia decides on an email.
+- The list for D07d's "two guardians" state is `GET /students/{studentId}/parent-links`, or `guardians` on the student record (S31).

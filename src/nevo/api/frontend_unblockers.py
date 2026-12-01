@@ -229,6 +229,11 @@ class LearnerObservationResponse(BaseModel):
     count: int | None = None
 
 
+#: The roster's observations read this far back. Declared on each row (S22)
+#: so the screen can say "in the last 30 days" from the server's number.
+OBSERVATION_WINDOW_DAYS = 30
+
+
 class ClassStudentResponse(BaseModel):
     model_config = ConfigDict(alias_generator=lambda value: _camel(value), populate_by_name=True)
 
@@ -245,6 +250,11 @@ class ClassStudentResponse(BaseModel):
     profile_status: str = Field(alias="profileStatus")
     latest_session_at: datetime | None = Field(alias="latestSessionAt")
     observations: list["LearnerObservationResponse"] = Field(default_factory=list)
+    #: How far back observations and seatContext look, in days (S22). On
+    #: every row because the route answers a list.
+    observation_window_days: int = Field(
+        default=OBSERVATION_WINDOW_DAYS, alias="observationWindowDays"
+    )
     seat_context: str = Field(alias="seatContext")
     consent: StudentConsentSummaryResponse
     admin_support_request_open: bool = False
@@ -970,6 +980,17 @@ async def _require_class_students_access(
     "/api/v1/classes/{class_id}/students",
     response_model=list[ClassStudentResponse],
     tags=["school administration"],
+    responses={
+        403: {
+            "description": (
+                "class_students_forbidden: a teacher who neither teaches the class nor "
+                "holds Learning Support, or an administrator with no roster or SENCO "
+                "scope and no Learning Support grant. A class in another school "
+                "answers 403 with a plain detail."
+            )
+        },
+        404: {"description": "Class not found"},
+    },
 )
 async def class_students(
     class_id: UUID,
@@ -1236,7 +1257,7 @@ async def _student_observations(
 ) -> dict[UUID, dict[str, object]]:
     if not student_ids:
         return {}
-    since = datetime.now(UTC) - timedelta(days=30)
+    since = datetime.now(UTC) - timedelta(days=OBSERVATION_WINDOW_DAYS)
     lesson_sessions = (
         await session.scalars(
             select(LessonSession)

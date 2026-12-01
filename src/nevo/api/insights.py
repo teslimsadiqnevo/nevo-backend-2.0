@@ -218,6 +218,26 @@ async def lesson_class_progress(
     )
     if assigned_ids:
         student_ids = assigned_ids
+    # S1: when the class got it, and how many have finished it.
+    opened_at = await session.scalar(
+        select(
+            func.min(func.coalesce(LessonAssignment.available_from, LessonAssignment.assigned_at))
+        ).where(
+            LessonAssignment.lesson_id == lesson_id,
+            LessonAssignment.student_id.in_(student_ids),
+            LessonAssignment.status != "cancelled",
+        )
+    )
+    finished = int(
+        await session.scalar(
+            select(func.count(func.distinct(LessonSession.student_id))).where(
+                LessonSession.lesson_id == lesson_id,
+                LessonSession.student_id.in_(student_ids),
+                LessonSession.verified_complete_at.is_not(None),
+            )
+        )
+        or 0
+    )
     segments = (
         await session.scalars(
             select(LessonSegment)
@@ -245,6 +265,8 @@ async def lesson_class_progress(
         "lessonId": str(lesson_id),
         "classId": str(class_id),
         "assignedStudentCount": len(student_ids),
+        "finishedStudentCount": finished,
+        "openedAt": opened_at,
         "segments": rows,
         "slowestSegmentId": slowest["segmentId"] if slowest else None,
         "slowdownNote": slowest["note"] if slowest else None,

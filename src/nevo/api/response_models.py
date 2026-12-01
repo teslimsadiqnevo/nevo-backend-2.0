@@ -1208,6 +1208,19 @@ class LessonClassProgressResponse(CamelResponse):
     lesson_id: UUID
     class_id: UUID
     assigned_student_count: int
+    finished_student_count: int = Field(
+        description=(
+            "S1: how many of the counted children have a finished sitting of this "
+            "lesson (the same verified finish the profile and next-work reads use)."
+        )
+    )
+    opened_at: datetime | None = Field(
+        description=(
+            "S1: when the lesson was opened to this class: the earliest of its open "
+            "assignments to these children (availableFrom when set, else when it was "
+            "assigned). Null when nobody in the class has it."
+        )
+    )
     segments: list[SegmentCompletionResponse]
     slowest_segment_id: UUID | None
     slowdown_note: str | None

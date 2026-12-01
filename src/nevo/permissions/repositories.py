@@ -24,6 +24,7 @@ from nevo.permissions.entities import (
 )
 from nevo.permissions.errors import (
     AdminSeatLimitReachedError,
+    LastAdminLearningSupportHolderError,
     LastLearningSupportHolderError,
     LastOversightAdminError,
     LastSeniorAdminError,
@@ -388,6 +389,23 @@ class SqlAlchemyPermissionRepository:
                     )
                     if int(holder_count or 0) <= 1:
                         raise LastLearningSupportHolderError
+                    # L86: the target is an administrator (this path only
+                    # deactivates admins), so another active administrator
+                    # must still hold it.
+                    other_admin_holders = await session.scalar(
+                        select(func.count())
+                        .select_from(LearningSupportGrant)
+                        .join(User, User.id == LearningSupportGrant.holder_user_id)
+                        .where(
+                            LearningSupportGrant.school_id == school_id,
+                            LearningSupportGrant.revoked_at.is_(None),
+                            LearningSupportGrant.holder_user_id != target_user_id,
+                            User.status == UserStatus.ACTIVE,
+                            User.role.in_([UserRole.OTHER_ADMIN, UserRole.SENCO_ADMIN]),
+                        )
+                    )
+                    if int(other_admin_holders or 0) == 0:
+                        raise LastAdminLearningSupportHolderError
             user.status = UserStatus.ACTIVE if active else UserStatus.DEACTIVATED
             user.deactivated_at = None if active else changed_at
             if not active:

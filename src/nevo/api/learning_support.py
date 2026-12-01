@@ -65,6 +65,9 @@ class LearningSupportHistoryItem(CamelResponse):
     revoked_by_user_id: UUID | None
     revoked_by_name: str | None
     handed_over: bool
+    #: Set when this holder handed the role to one named person (S41).
+    handed_over_to_user_id: UUID | None = None
+    handed_over_to_name: str | None = None
 
 
 class GrantRequest(BaseModel):
@@ -75,6 +78,10 @@ class GrantRequest(BaseModel):
     #: second holder. Nevo does not decide this silently in either direction,
     #: so the console asks and sends the answer.
     replace_existing: bool = False
+    #: Hand the role over from this one holder to user_id, in one step: their
+    #: grant ends as a hand-over and nobody else's changes. S41. Not with
+    #: replaceExisting.
+    replace_user_id: UUID | None = None
 
 
 async def _holders(session: AsyncSession, school_id: UUID | None) -> list[LearningSupportGrant]:
@@ -211,7 +218,12 @@ async def learning_support_history(
     user_ids = {
         user_id
         for grant in grants
-        for user_id in (grant.holder_user_id, grant.granted_by_user_id, grant.revoked_by_user_id)
+        for user_id in (
+            grant.holder_user_id,
+            grant.granted_by_user_id,
+            grant.revoked_by_user_id,
+            grant.handed_over_to_user_id,
+        )
         if user_id is not None
     }
     users = {
@@ -237,6 +249,10 @@ async def learning_support_history(
             revoked_by_user_id=grant.revoked_by_user_id,
             revoked_by_name=name(grant.revoked_by_user_id) if grant.revoked_by_user_id else None,
             handed_over=grant.handed_over,
+            handed_over_to_user_id=grant.handed_over_to_user_id,
+            handed_over_to_name=(
+                name(grant.handed_over_to_user_id) if grant.handed_over_to_user_id else None
+            ),
         )
         for grant in grants
     ]
@@ -246,7 +262,17 @@ async def learning_support_history(
     "/holders",
     response_model=LearningSupportHolders,
     status_code=status.HTTP_201_CREATED,
-    responses={403: {"description": "A person cannot grant the role to themselves"}},
+    responses={
+        403: {"description": "A person cannot grant the role to themselves"},
+        404: {"description": "not_a_holder: replaceUserId does not hold the role"},
+        409: {
+            "description": (
+                "last_admin_learning_support_holder: the change would leave no "
+                "administrator holding the role (L86)"
+            )
+        },
+        422: {"description": "replaceUserId with replaceExisting, or naming user_id itself"},
+    },
 )
 async def grant_learning_support(
     payload: GrantRequest,
@@ -278,7 +304,62 @@ async def grant_learning_support(
         )
     now = datetime.now(UTC)
     existing = await _holders(session, actor.school_id)
+    if payload.replace_user_id is not None:
+        if payload.replace_existing or payload.replace_user_id == payload.user_id:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={
+                    "code": "invalid_handover",
+                    "message": (
+                        "Name one other holder to hand over from, without replaceExisting."
+                    ),
+                },
+            )
+        outgoing = next(
+            (grant for grant in existing if grant.holder_user_id == payload.replace_user_id),
+            None,
+        )
+        if outgoing is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={
+                    "code": "not_a_holder",
+                    "message": "That person does not hold Learning Support.",
+                },
+            )
+        await refuse_losing_the_last_admin_holder(
+            session,
+            existing,
+            removing={payload.replace_user_id},
+            adding=holder,
+            operation="hand_over",
+        )
+        # One named holder out, the new one in, in this one transaction. A
+        # teacher who also holds it is untouched. S41.
+        outgoing.revoked_at = now
+        outgoing.revoked_by_user_id = actor.id
+        outgoing.handed_over = True
+        outgoing.handed_over_to_user_id = payload.user_id
+        session.add(
+            AuthAuditEvent(
+                event_type="learning_support_handed_over",
+                user_id=outgoing.holder_user_id,
+                details={
+                    "actorId": str(actor.id),
+                    "schoolId": str(actor.school_id),
+                    "toUserId": str(payload.user_id),
+                },
+            )
+        )
+        await _drop_scope(session, outgoing.holder_user_id)
     if payload.replace_existing:
+        await refuse_losing_the_last_admin_holder(
+            session,
+            existing,
+            removing={grant.holder_user_id for grant in existing},
+            adding=holder,
+            operation="replace_all",
+        )
         for grant in existing:
             if grant.holder_user_id == payload.user_id:
                 continue
@@ -287,11 +368,16 @@ async def grant_learning_support(
             # Handed over, not taken away. Different facts, and a school
             # reading its own history should be able to tell them apart.
             grant.handed_over = True
+            grant.handed_over_to_user_id = payload.user_id
             session.add(
                 AuthAuditEvent(
                     event_type="learning_support_handed_over",
                     user_id=grant.holder_user_id,
-                    details={"actorId": str(actor.id), "schoolId": str(actor.school_id)},
+                    details={
+                        "actorId": str(actor.id),
+                        "schoolId": str(actor.school_id),
+                        "toUserId": str(payload.user_id),
+                    },
                 )
             )
             await _drop_scope(session, grant.holder_user_id)
@@ -325,7 +411,15 @@ async def grant_learning_support(
 @router.delete(
     "/holders/{user_id}",
     response_model=LearningSupportHolders,
-    responses={409: {"description": "The final holder cannot be removed"}},
+    responses={
+        409: {
+            "description": (
+                "last_learning_support_holder: the final holder cannot be removed. "
+                "last_admin_learning_support_holder: nor the final administrator "
+                "holder (L86)"
+            )
+        }
+    },
 )
 async def revoke_learning_support(
     user_id: UUID,
@@ -349,6 +443,10 @@ async def revoke_learning_support(
                 ),
                 "operation": "remove_role",
             },
+        )
+    if target is not None:
+        await refuse_losing_the_last_admin_holder(
+            session, existing, removing={user_id}, operation="remove_role"
         )
     for grant in existing:
         if grant.holder_user_id != user_id:
@@ -383,6 +481,9 @@ async def refuse_last_holder_change(
     """Refuse an operation that would leave an active school with no holder."""
     await session.scalar(select(School.id).where(School.id == school_id).with_for_update())
     grants = await _holders(session, school_id)
+    await refuse_losing_the_last_admin_holder(
+        session, grants, removing={user_id}, operation=operation
+    )
     if len(grants) == 1 and grants[0].holder_user_id == user_id:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -393,6 +494,54 @@ async def refuse_last_holder_change(
                 ),
                 "operation": operation,
             },
+        )
+
+
+LAST_ADMIN_HOLDER = {
+    "code": "last_admin_learning_support_holder",
+    "message": (
+        "At least one administrator must hold Learning Support. Grant it to "
+        "another administrator first."
+    ),
+}
+
+
+async def _admin_holder_ids(session: AsyncSession, grants: list[LearningSupportGrant]) -> set[UUID]:
+    if not grants:
+        return set()
+    rows = await session.scalars(
+        select(User.id).where(
+            User.id.in_([grant.holder_user_id for grant in grants]),
+            User.role.in_([UserRole.OTHER_ADMIN, UserRole.SENCO_ADMIN]),
+        )
+    )
+    return set(rows)
+
+
+async def refuse_losing_the_last_admin_holder(
+    session: AsyncSession,
+    grants: list[LearningSupportGrant],
+    *,
+    removing: set[UUID],
+    adding: User | None = None,
+    operation: str,
+) -> None:
+    """L86: once an administrator holds the role, one always does.
+
+    Enforced here rather than only in the app. A change that would take the
+    school from one or more administrator holders to none is refused.
+    """
+
+    before = await _admin_holder_ids(session, grants)
+    if not before:
+        return
+    after = before - removing
+    if adding is not None and adding.role.value in ADMIN_ROLES:
+        after.add(adding.id)
+    if not after:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={**LAST_ADMIN_HOLDER, "operation": operation},
         )
 
 

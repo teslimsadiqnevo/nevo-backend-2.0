@@ -253,3 +253,9 @@ class LearningSupportGrant(Base):
         default=False,
         server_default=text("false"),
     )
+    #: Who it was handed to, when it was handed to one named person (S41).
+    handed_over_to_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )

@@ -40,6 +40,16 @@ class LastLearningSupportHolderError(PermissionError):
     public_message = "Grant Learning Support to another person before changing the final holder."
 
 
+class LastAdminLearningSupportHolderError(LastLearningSupportHolderError):
+    """L86: at least one administrator holds Learning Support. S41."""
+
+    code = "last_admin_learning_support_holder"
+    public_message = (
+        "At least one administrator must hold Learning Support. Grant it to "
+        "another administrator first."
+    )
+
+
 class LearningSupportGrantActiveError(PermissionError):
     code = "learning_support_grant_active"
     public_message = "Remove this person's Learning Support grant before removing the SENCo scope."

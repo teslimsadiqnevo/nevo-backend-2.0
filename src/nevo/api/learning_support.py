@@ -230,7 +230,7 @@ async def learning_support_history(
         user.id: user for user in await session.scalars(select(User).where(User.id.in_(user_ids)))
     }
 
-    def name(user_id):
+    def name(user_id: UUID | None) -> str:
         user = users.get(user_id)
         return (
             " ".join(filter(None, (user.first_name, user.last_name)))

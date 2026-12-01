@@ -589,10 +589,11 @@ async def billing_plan_options(
         raise public_billing_error(error) from error
     current = record.quote
     options = []
-    for plan, name, period in (
+    plans: tuple[tuple[PricingPlan, str, Literal["year", "term"]], ...] = (
         (PricingPlan.ANNUAL, "Annual", "year"),
         (PricingPlan.PER_TERM, "Per term", "term"),
-    ):
+    )
+    for plan, name, period in plans:
         quote = (
             current
             if plan is current.pricing_plan

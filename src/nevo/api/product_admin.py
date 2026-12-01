@@ -1673,7 +1673,7 @@ async def _guardians(session: AsyncSession, student_id: UUID) -> list[dict[str, 
             .order_by(ParentLink.created_at, ParentLink.id)
         )
     )
-    guardians = []
+    guardians: list[dict[str, object]] = []
     for index, link in enumerate(links):
         parent = await session.get(User, link.parent_id) if link.parent_id else None
         relationship = await session.scalar(

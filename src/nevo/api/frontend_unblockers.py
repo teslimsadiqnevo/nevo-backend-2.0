@@ -780,6 +780,10 @@ async def current_user_profile(
     return await _current_user(session, user)
 
 
+def _text_or_none(value: object) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
 async def _current_user(session: AsyncSession, user: User) -> CurrentUserResponse:
     school = await session.get(School, user.school_id) if user.school_id else None
     saved = (user.preferences or {}).get("profileSavedAt")
@@ -804,7 +808,7 @@ async def _current_user(session: AsyncSession, user: User) -> CurrentUserRespons
         profileImageUrl=user.preferences.get("profileImageUrl"),
         avatarTone=user.avatar_tone,
         preferredName=user.preferred_name,
-        roleTitle=user.preferences.get("roleTitle"),
+        roleTitle=_text_or_none(user.preferences.get("roleTitle")),
         profileSavedAt=datetime.fromisoformat(saved) if isinstance(saved, str) else None,
     )
 

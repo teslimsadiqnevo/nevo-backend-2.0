@@ -1027,7 +1027,11 @@ async def _follow_pinned_classes(
         if row.countable and row.normalised_class_name:
             groups.setdefault(row.normalised_class_name, []).append(row)
     for key, members in groups.items():
-        held = [classes[row.class_id] for row in members if row.class_id in classes]
+        held = [
+            classes[row.class_id]
+            for row in members
+            if row.class_id is not None and row.class_id in classes
+        ]
         if not held:
             continue
         target = await session.scalar(
@@ -1051,6 +1055,8 @@ async def _follow_pinned_classes(
     still = {row.class_id for row in rows if row.countable and row.class_id is not None}
     now = datetime.now(UTC)
     for class_id in before - still:
+        if class_id is None:
+            continue
         held_class = classes.get(class_id)
         if held_class is not None and held_class.archived_at is None:
             held_class.archived_at = now

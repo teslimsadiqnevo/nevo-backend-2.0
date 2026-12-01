@@ -23,12 +23,10 @@ from nevo.intelligence.learning_runtime import MASTERY_THRESHOLD
 LEVEL_INDEPENDENT_PASSES = 2
 
 
-async def next_work(session, student, subject=None, lesson_id=None, trace=False):
-    """Choose only assigned, available content with satisfied prerequisites.
+async def _eligible(session, student, subject=None, lesson_id=None):
+    """What next_work and due_concepts both choose from: assigned, available,
+    unblocked content, and the concepts whose prerequisites are met."""
 
-    ``trace`` records the decision (nevo.harness.trace) when it is one: a
-    lesson being opened, not a dashboard asking what is next.
-    """
     now = datetime.now(UTC)
     # A school learner's assigned lessons, or an individual's own (/me).
     assignment = available_lesson_ids(student, now)
@@ -81,6 +79,18 @@ async def next_work(session, student, subject=None, lesson_id=None, trace=False)
     eligible = [
         concept for concept in concepts if set(concept.prerequisite_ids or []).issubset(mastered)
     ]
+    return now, segments, blocked, targets, concepts, states, mastered, eligible
+
+
+async def next_work(session, student, subject=None, lesson_id=None, trace=False):
+    """Choose only assigned, available content with satisfied prerequisites.
+
+    ``trace`` records the decision (nevo.harness.trace) when it is one: a
+    lesson being opened, not a dashboard asking what is next.
+    """
+    now, segments, blocked, targets, concepts, states, mastered, eligible = await _eligible(
+        session, student, subject, lesson_id
+    )
     due = list(
         await session.scalars(
             select(StudentConceptScheduling)
@@ -352,3 +362,43 @@ async def _due_item(session, student_id, concept_id, segments, levels):
             ) in level_approvals[segment.lesson_id]:
                 return by_id[str(question["sourceSegmentId"])], question
     return None
+
+
+async def due_concepts(session, student, subject=None):
+    """Every concept due for a return now, across all subjects, soonest due first.
+
+    S51. next_work picks one of these; this is the whole list, under the
+    same eligibility (assigned, available, reviewed, prerequisites met).
+    """
+    now, segments, _blocked, targets, _concepts, _states, _mastered, eligible = await _eligible(
+        session, student, subject
+    )
+    by_id = {concept.id: concept for concept in eligible}
+    due = list(
+        await session.scalars(
+            select(StudentConceptScheduling)
+            .where(
+                StudentConceptScheduling.student_id == student.id,
+                StudentConceptScheduling.next_review_due <= now,
+                StudentConceptScheduling.concept_id.in_(list(by_id)),
+            )
+            .order_by(StudentConceptScheduling.next_review_due, StudentConceptScheduling.concept_id)
+        )
+    )
+    items = []
+    for schedule in due:
+        concept = by_id[schedule.concept_id]
+        target = targets[concept.id]
+        lesson_segments = [row for row in segments if row.lesson_id == target.lesson_id]
+        items.append(
+            {
+                "conceptId": concept.id,
+                "conceptName": readable_concept_name(concept.name),
+                "subject": concept.subject,
+                "dueAt": schedule.next_review_due,
+                "lessonId": target.lesson_id,
+                "segmentId": target.id,
+                "segmentPosition": lesson_segments.index(target),
+            }
+        )
+    return items

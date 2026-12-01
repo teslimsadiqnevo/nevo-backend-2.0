@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -305,6 +306,47 @@ async def read_next_work(
     await ensure_onboarding(session, student)
     await session.commit()
     return await next_work(session, student, subject)
+
+
+class DueConceptResponse(CamelResponse):
+    concept_id: UUID
+    concept_name: str
+    subject: str | None = None
+    due_at: datetime
+    #: Where the return starts, as nextWork gives it for a review.
+    lesson_id: UUID
+    segment_id: UUID | None = None
+    segment_position: int = Field(ge=0, description="Zero-based position in lesson delivery order.")
+
+
+class DueConceptsResponse(CamelResponse):
+    #: Soonest due first, across every subject. Empty when nothing is due.
+    concepts: list[DueConceptResponse]
+
+
+@router.get("/students/me/due-concepts", response_model=DueConceptsResponse)
+async def read_due_concepts(
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+    subject: str | None = None,
+    consent: StudentLearningConsent = None,
+) -> DueConceptsResponse:
+    """Every concept due for a return now, across all subjects. S51.
+
+    nextWork picks one; this lists them all under the same rules (assigned,
+    available, reviewed content, prerequisites met). ``subject`` narrows it
+    the way it narrows nextWork.
+    """
+    from nevo.intelligence.learning_runtime import ensure_onboarding
+    from nevo.intelligence.progression import due_concepts
+
+    student = await actor_user(session, principal)
+    if student.role != "student":
+        raise HTTPException(403, detail="Student account required")
+    await ensure_onboarding(session, student)
+    await session.commit()
+    items = await due_concepts(session, student, subject)
+    return DueConceptsResponse(concepts=[DueConceptResponse.model_validate(i) for i in items])
 
 
 @router.put("/concepts/{concept_id}/curriculum", response_model=CurriculumResponse)

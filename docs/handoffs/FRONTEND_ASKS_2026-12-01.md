@@ -7,7 +7,7 @@ Numbers match the 19 Nov asks doc. Status column is the backend's.
 |---|---|
 | S30, S39, S36 (parentAccountReady), S29 | Done 30 Nov (90772ae) |
 | S42 | Done 1 Dec (39d41d5): one consent per request; no two-type link was ever sent on production |
-| S6 / S19 item 10 (Dublin) | App is in Heroku EU (Dublin); the database is on Render, Frankfurt. Moving it is Teslim's call |
+| S6 / S19 item 10 (Dublin) | Answered 1 Dec: the app runs in Heroku EU (Dublin) and that is the move. The database stays on Render, Frankfurt (also EU); Teslim is not moving it |
 
 ## Top priority: S42, parents can't consent (done)
 

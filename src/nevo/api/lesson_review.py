@@ -1404,7 +1404,7 @@ async def _signed_off_by_its_own_learner(session, lesson) -> bool:
     return author is not None and author.account_type == "individual"
 
 
-async def approved_check_ids(session, lesson_id):
+async def approved_check_ids(session: Any, lesson_id: Any) -> Any:
     memo = session.info.setdefault(_APPROVALS_MEMO, {})
     key = ("checks", str(lesson_id))
     if key not in memo:

@@ -2456,6 +2456,108 @@ async def control_lesson_break(
     )
 
 
+class StepUpRequest(BaseModel):
+    model_config = CAMEL_CONFIG
+    #: The part the child is on.
+    segment_id: UUID
+
+
+class StepUpResponse(CamelResponse):
+    session_id: UUID
+    #: False when there is nothing harder to give on this concept yet; the
+    #: player carries on as it was.
+    available: bool
+    #: Where the item lives: send it as segmentId when answering.
+    segment_id: UUID | None = None
+    level: Literal["knowing_and_understanding", "application", "analysis_and_evaluation"] | None = (
+        None
+    )
+    #: Presented exactly as checks are in the lesson read, answer fields held.
+    #: Answer it with POST /lessons/{id}/attempts, source checkpoint.
+    question: dict[str, object] | None = None
+
+
+@router.post(
+    "/lessons/{lesson_id}/sessions/{session_id}/step-up",
+    response_model=StepUpResponse,
+    response_model_exclude_none=True,
+    responses={**CONSENT_WITHDRAWN_RESPONSE, **LESSON_WITHDRAWN_RESPONSE},
+)
+async def step_up(
+    lesson_id: UUID,
+    session_id: UUID,
+    payload: StepUpRequest,
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+    consent: StudentLearningConsent = None,
+) -> StepUpResponse:
+    """Boredom's step-up (L112 f): the harder item the engine chose. S46.
+
+    The item is an approved check on the same concept at a level above the
+    child's highest reached, from this part or an earlier one. It is marked
+    by the ordinary attempts route, so hints open on every miss as on any
+    check. See nevo.intelligence.step_up.
+    """
+    del consent
+    from nevo.api.lesson_review import approved_check_ids, approved_level_ids
+    from nevo.intelligence.step_up import DELIVERY_KEY, harder_item
+
+    actor, _ = await _lesson_for_actor(lesson_id, principal, session)
+    if actor.role != UserRole.STUDENT:
+        raise HTTPException(403, detail={"code": "student_account_required"})
+    sitting = await session.get(LessonSession, session_id, with_for_update=True)
+    if not sitting or sitting.student_id != actor.id or sitting.lesson_id != lesson_id:
+        raise HTTPException(404, detail="Lesson session not found")
+    if sitting.ended_at is not None:
+        raise HTTPException(409, detail={"code": "lesson_session_ended"})
+    segment = await session.get(LessonSegment, payload.segment_id)
+    if segment is None or segment.lesson_id != lesson_id:
+        raise HTTPException(404, detail="Lesson segment not found")
+    item = await harder_item(session, sitting, segment)
+    if item is None:
+        return StepUpResponse(session_id=sitting.id, available=False)
+    reviewed_checks = await approved_check_ids(session, lesson_id)
+    reviewed_levels = await approved_level_ids(session, lesson_id)
+    presented = next(
+        (
+            question
+            for question in student_checkpoint_payloads(
+                item.segment.comprehension_checkpoints or [],
+                segment_key=item.segment.segment_key,
+                presentation_seed=str(actor.id),
+                question_offset=item.segment.sequence_order - 1,
+                reviewed_question_ids={
+                    qid for sid, qid in reviewed_checks if sid == str(item.segment.id)
+                },
+                reviewed_level_ids={
+                    qid for sid, qid in reviewed_levels if sid == str(item.segment.id)
+                },
+            )
+            if str(question.get("id")) == str(item.question.get("id"))
+        ),
+        None,
+    )
+    if presented is None:
+        return StepUpResponse(session_id=sitting.id, available=False)
+    sitting.delivery_state = {
+        **(sitting.delivery_state or {}),
+        DELIVERY_KEY: {
+            "segmentId": str(item.segment.id),
+            "questionId": str(item.question.get("id")),
+            "level": item.level,
+            "at": datetime.now(UTC).isoformat(),
+        },
+    }
+    await session.commit()
+    return StepUpResponse(
+        session_id=sitting.id,
+        available=True,
+        segment_id=item.segment.id,
+        level=item.level,
+        question=presented,
+    )
+
+
 @router.get(
     "/lessons/{lesson_id}/attempts",
     response_model=list[LessonQuestionAttemptResponse],

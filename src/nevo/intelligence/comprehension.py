@@ -214,8 +214,16 @@ async def require_gate(
 
 
 async def require_next_question(session, sitting, segment, question_id):
-    """When enabled, accept only the next authored check in the current section."""
+    """When enabled, accept only the next authored check in the current section.
+
+    A step-up the engine delivered (S46) is accepted out of turn: it is extra,
+    and passing it does not stand in for the check the child is on.
+    """
     if not comprehension_gate_enabled():
+        return
+    from nevo.intelligence.step_up import is_delivered
+
+    if is_delivered(sitting, segment, question_id):
         return
     from nevo.api.lesson_review import approved_check_ids
 

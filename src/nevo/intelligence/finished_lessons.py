@@ -94,3 +94,23 @@ async def judge_finished(
     elif not stands and sitting.verified_complete_at is not None:
         sitting.verified_complete_at = None
     return stands
+
+
+async def completed_lesson_count(session: AsyncSession, student_id: UUID) -> int:
+    """How many different lessons this learner has finished, all time, by our rule.
+
+    S25 ("Profile built from N lessons"). A lesson counts once however many
+    sittings of it were judged finished, and only on verified_complete_at,
+    never on the app's completion_status (R8).
+    """
+
+    from sqlalchemy import func
+
+    count = await session.scalar(
+        select(func.count(func.distinct(LessonSession.lesson_id))).where(
+            LessonSession.student_id == student_id,
+            LessonSession.lesson_id.is_not(None),
+            LessonSession.verified_complete_at.is_not(None),
+        )
+    )
+    return int(count or 0)

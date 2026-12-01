@@ -935,6 +935,10 @@ class SafeguardingAcknowledgementResponse(CamelResponse):
 class StudentProfileResponse(CamelResponse):
     student: PersonReferenceResponse
     profile: LearnerProfileSummaryResponse | None
+    #: Different lessons this learner has finished, all time, by Nevo's own
+    #: judgement (a marked check), never the app's claim. For "Profile built
+    #: from N lessons". S25.
+    completed_lesson_count: int = 0
     open_flag_count: int
     safeguarding_acknowledgements: list[SafeguardingAcknowledgementResponse] = Field(
         default_factory=list

@@ -2871,6 +2871,8 @@ async def student_profile(
     principal: PrincipalDependency,
     session: DatabaseSession,
 ) -> dict[str, object]:
+    from nevo.intelligence.finished_lessons import completed_lesson_count
+
     actor = await require_student_access(session, principal, student_id)
     # The deepest per-child view in the product. Held deliberately, by
     # somebody, and refused here rather than by hiding a menu item.
@@ -2941,6 +2943,7 @@ async def student_profile(
             if profile
             else None
         ),
+        "completedLessonCount": await completed_lesson_count(session, student_id),
         "openFlagCount": flags or 0,
         "safeguardingAcknowledgements": acknowledgements,
     }

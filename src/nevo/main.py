@@ -410,7 +410,7 @@ async def unexpected_error_handler(request: Request, error: Exception) -> JSONRe
 async def request_timing(request: Request, call_next):  # type: ignore[no-untyped-def]
     # What is being asked for, for the rules that need to know a read from a
     # write and cannot be handed the request themselves.
-    set_request(request.method, request.url.path)
+    set_request(request.method, request.url.path, request.headers.get("user-agent"))
     started_at = perf_counter()
     response = await call_next(request)
     duration_ms = (perf_counter() - started_at) * 1000

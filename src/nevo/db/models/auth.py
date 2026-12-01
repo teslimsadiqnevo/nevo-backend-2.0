@@ -95,6 +95,9 @@ class AuthSession(Base):
         ForeignKey("auth_sessions.id", ondelete="SET NULL"),
         nullable=True,
     )
+    #: T18: "iPhone", "Safari". Worked out at sign-in; the header is not kept.
+    device: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    browser: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
 
 class AuthLoginAttempt(Base):

@@ -193,8 +193,11 @@ class SqlAlchemySessionRepository:
                         )
                     )
 
+            device, browser = _signing_in_from()
             session.add(
                 AuthSession(
+                    device=device,
+                    browser=browser,
                     id=draft.id,
                     user_id=draft.user_id,
                     role=UserRole(draft.role),
@@ -350,3 +353,18 @@ def to_session_record(session: AuthSession) -> SessionRecord:
         revocation_reason=session.revocation_reason,
         replaced_by_session_id=session.replaced_by_session_id,
     )
+
+
+def _signing_in_from() -> tuple[str | None, str | None]:
+    """T18: the device and browser of the request creating a session.
+
+    Read from the request context because every way of signing in (password,
+    PIN, parent code, SSO, refresh) ends here and none of them is handed the
+    request. Off the request path, a worker or a test, it is unknown.
+    """
+
+    from nevo.api.request_context import current_request
+    from nevo.auth.devices import describe_client
+
+    request = current_request()
+    return describe_client(request.user_agent if request else None)

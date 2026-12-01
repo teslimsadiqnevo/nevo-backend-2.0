@@ -26,6 +26,8 @@ WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 class RequestFacts:
     method: str
     path: str
+    #: T18: the caller's User-Agent, for naming the device a session is on.
+    user_agent: str | None = None
 
     @property
     def writes(self) -> bool:
@@ -35,8 +37,8 @@ class RequestFacts:
 _REQUEST: ContextVar[RequestFacts | None] = ContextVar("nevo_request", default=None)
 
 
-def set_request(method: str, path: str) -> None:
-    _REQUEST.set(RequestFacts(method=method, path=path))
+def set_request(method: str, path: str, user_agent: str | None = None) -> None:
+    _REQUEST.set(RequestFacts(method=method, path=path, user_agent=user_agent))
 
 
 def current_request() -> RequestFacts | None:

@@ -505,6 +505,11 @@ class AuthSessionRecordResponse(CamelResponse):
     last_seen_at: datetime
     expires_at: datetime
     active: bool
+    #: T18: "iPhone", "Mac", "Android phone"... null when not recognised or
+    #: for a session from before 1 December.
+    device: str | None = None
+    #: T18: "Safari", "Chrome", "Edge"... null likewise.
+    browser: str | None = None
 
 
 class InvitedClassResponse(CamelResponse):

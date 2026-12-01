@@ -778,6 +778,8 @@ async def list_auth_sessions(
             "lastSeenAt": item.last_seen_at,
             "expiresAt": item.expires_at,
             "active": item.revoked_at is None and item.expires_at > now,
+            "device": item.device,
+            "browser": item.browser,
         }
         for item in rows
     ]

@@ -316,6 +316,10 @@ class IdNameResponse(CamelResponse):
 class TeacherSummaryResponse(CamelResponse):
     id: UUID
     name: str
+    #: S59: the parts of name, so the app can greet or sort without splitting
+    #: a full name itself (which goes wrong on "Mary Ann Okafor").
+    first_name: str | None = None
+    last_name: str | None = None
     email: str | None
     status: UserStatus
     class_count: int = 0

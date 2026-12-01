@@ -1186,6 +1186,8 @@ async def list_teachers(
         {
             "id": str(item.id),
             "name": _name(item),
+            "firstName": item.first_name,
+            "lastName": item.last_name,
             "email": item.email,
             "status": item.status.value,
             "classCount": class_count,
@@ -1236,6 +1238,8 @@ async def teacher_detail(
     return {
         "id": str(teacher.id),
         "name": _name(teacher),
+        "firstName": teacher.first_name,
+        "lastName": teacher.last_name,
         "email": teacher.email,
         "status": teacher.status.value,
         "classIds": [str(item.class_id) for item in assignments],

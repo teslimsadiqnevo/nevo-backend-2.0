@@ -164,6 +164,13 @@ class NotificationCategory(StrEnum):
     CONSENT = "consent"
     BILLING = "billing"
     ACCOUNT = "account"
+    #: The teachers' weekly notice, governed by the settings screen's
+    #: "Weekly summary" switch (L109, S45). It was filed under attention, so
+    #: that switch had nothing to govern.
+    WEEKLY_SUMMARY = "weekly_summary"
+    #: A new entry on the safeguarding list (S24). Its own switch, so muting
+    #: modality shifts does not also mute safeguarding.
+    SAFEGUARDING = "safeguarding"
 
 
 class NotificationType(StrEnum):
@@ -215,7 +222,7 @@ class NotificationType(StrEnum):
 #: every type in the product and no switch on the settings screen could mute
 #: anything at all. The mechanism was built and never connected.
 NOTIFICATION_CATEGORY_BY_TYPE: dict[NotificationType, NotificationCategory] = {
-    NotificationType.ATTENTION_SUMMARY: NotificationCategory.ATTENTION,
+    NotificationType.ATTENTION_SUMMARY: NotificationCategory.WEEKLY_SUMMARY,
     NotificationType.MODALITY_SHIFT: NotificationCategory.ATTENTION,
     NotificationType.CONCEPT_SUPPORT_NEEDED: NotificationCategory.ATTENTION,
     NotificationType.PIN_RESET_REQUESTED: NotificationCategory.ACCOUNT,
@@ -242,7 +249,7 @@ NOTIFICATION_CATEGORY_BY_TYPE: dict[NotificationType, NotificationCategory] = {
     # Not mutable in practice, but it belongs to a category so the settings
     # screen can describe it rather than show an uncategorised row.
     NotificationType.SIGN_IN_CHANGED: NotificationCategory.ACCOUNT,
-    NotificationType.SAFEGUARDING_FLAG: NotificationCategory.ATTENTION,
+    NotificationType.SAFEGUARDING_FLAG: NotificationCategory.SAFEGUARDING,
 }
 
 

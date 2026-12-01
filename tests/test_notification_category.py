@@ -44,7 +44,8 @@ def test_the_kind_that_was_wrong_in_production() -> None:
 
     _category_follows_type(None, None, record)
 
-    assert record.category == "attention"
+    # Its own switch since S45 (L109), not attention.
+    assert record.category == "weekly_summary"
 
 
 def test_a_type_nothing_maps_is_left_alone_rather_than_guessed() -> None:

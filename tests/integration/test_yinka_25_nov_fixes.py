@@ -173,7 +173,7 @@ def test_a_new_safeguarding_entry_notifies_each_holder_and_no_one_else(me):
 
     notices = _notices(sessions, people["ls_admin"], "safeguarding_flag")
     assert len(notices) == 1
-    assert notices[0].category == "attention"
+    assert notices[0].category == "safeguarding"  # its own switch since S24
     assert _notices(sessions, people["plain_admin"], "safeguarding_flag") == []
 
 

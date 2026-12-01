@@ -55,6 +55,7 @@ from nevo.api.me_usage import router as me_usage_router
 from nevo.api.media_ops import router as media_ops_router
 from nevo.api.onboarding import router as onboarding_router
 from nevo.api.out_of_school import router as out_of_school_router
+from nevo.api.pagination import EXPOSED_HEADERS
 from nevo.api.paper_work import router as paper_work_router
 from nevo.api.parent_rights import router as parent_rights_router
 from nevo.api.parents import router as parent_router
@@ -342,6 +343,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=EXPOSED_HEADERS,
 )
 
 

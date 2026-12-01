@@ -66,6 +66,7 @@ from nevo.api.pagination import (
     OffsetQuery,
     has_more,
     paginate,
+    set_narrowed_header,
     set_page_headers,
 )
 from nevo.api.permissions import (
@@ -2067,10 +2068,13 @@ async def create_escalation(
     response_model=list[EscalationResponse],
     responses={
         200: {
-            "description": "Paged concerns; total and remaining pages are reported in headers.",
+            "description": "Paged concerns; total and remaining pages are reported in headers. "
+            "X-Narrowed is true unless the viewer holds Learning Support, because "
+            "everyone else sees only concerns addressed to them or their own classes.",
             "headers": {
                 "X-Total-Count": {"schema": {"type": "integer"}},
                 "X-Has-More": {"schema": {"type": "boolean"}},
+                "X-Narrowed": {"schema": {"type": "boolean"}},
             },
         }
     },
@@ -2121,6 +2125,9 @@ async def list_escalations(
         )
     else:
         query = query.where(or_(Escalation.recipient_user_id == actor.id, own_class))
+    # S27. Only a Learning Support holder reads the school's concerns; anyone
+    # else reads the ones addressed to them and their own classes'.
+    set_narrowed_header(response, not is_holder)
     if open_only:
         query = query.where(Escalation.acknowledged_at.is_(None))
     if student_id is not None:
@@ -3285,6 +3292,17 @@ async def learner_profile_alias(
     "/api/intelligence/flags",
     response_model=list[AttentionFlagResponse],
     tags=["intelligence"],
+    responses={
+        200: {
+            "description": "X-Narrowed is true when the list is a teacher's own classes "
+            "only (a teacher without Learning Support).",
+            "headers": {
+                "X-Total-Count": {"schema": {"type": "integer"}},
+                "X-Has-More": {"schema": {"type": "boolean"}},
+                "X-Narrowed": {"schema": {"type": "boolean"}},
+            },
+        }
+    },
 )
 async def flags_alias(
     principal: PrincipalDependency,
@@ -3307,9 +3325,11 @@ async def flags_alias(
     query = select(AttentionFlag).order_by(AttentionFlag.generated_at.desc())
     if open_only:
         query = query.where(AttentionFlag.resolved_at.is_(None))
-    if await can_be_class_teacher(session, actor) and not await holds_learning_support(
+    narrowed = await can_be_class_teacher(session, actor) and not await holds_learning_support(
         session, actor
-    ):
+    )
+    set_narrowed_header(response, narrowed)
+    if narrowed:
         query = query.where(
             AttentionFlag.student_id.in_(
                 select(StudentClassEnrollment.student_id)

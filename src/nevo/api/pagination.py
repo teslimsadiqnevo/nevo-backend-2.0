@@ -12,6 +12,12 @@ OffsetQuery = Annotated[int, Query(ge=0, alias="offset")]
 
 TOTAL_HEADER = "X-Total-Count"
 HAS_MORE_HEADER = "X-Has-More"
+#: S27: "true" when the list was cut down to what this viewer may see (a
+#: teacher's own classes), so "no flags" is not read as "no flags in school".
+NARROWED_HEADER = "X-Narrowed"
+#: Headers a browser on another origin may read. Without this CORS hides
+#: every one of them from the app, totals included.
+EXPOSED_HEADERS = [TOTAL_HEADER, HAS_MORE_HEADER, NARROWED_HEADER]
 
 T = TypeVar("T")
 
@@ -52,3 +58,7 @@ def set_page_headers(
 
 def has_more(*, total: int, limit: int, offset: int) -> bool:
     return offset + limit < total
+
+
+def set_narrowed_header(response: Response, narrowed: bool) -> None:
+    response.headers[NARROWED_HEADER] = "true" if narrowed else "false"

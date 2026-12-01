@@ -214,15 +214,19 @@ async def year_group_concept_mastery(
         )
     )
     counts = await read.cohort_counts(session, learners, concept_id)
-    base = {
-        "year_group": label,
-        "concept_id": concept_id,
-        "concept_name": readable_concept_name(concept.name),
-    }
+    name = readable_concept_name(concept.name)
     if counts.learner_count < REPORTING_FLOOR:
-        return CohortMasteryRead(**base, suppressed=True, withheld_label=WITHHELD_LABEL)
+        return CohortMasteryRead(
+            year_group=label,
+            concept_id=concept_id,
+            concept_name=name,
+            suppressed=True,
+            withheld_label=WITHHELD_LABEL,
+        )
     return CohortMasteryRead(
-        **base,
+        year_group=label,
+        concept_id=concept_id,
+        concept_name=name,
         learner_count=counts.learner_count,
         reporting_floor=REPORTING_FLOOR,
         suppressed=False,

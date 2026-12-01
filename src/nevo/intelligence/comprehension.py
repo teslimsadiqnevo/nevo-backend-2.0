@@ -1,7 +1,7 @@
 """Server-owned in-lesson gates and source-backed re-teaching; never AI marking."""
 
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
@@ -196,7 +196,9 @@ async def gate_for_position(session, sitting, position=None, *, complete=False):
     return ComprehensionGate(required=True, can_advance=True)
 
 
-async def require_gate(session, sitting, position=None, *, complete=False):
+async def require_gate(
+    session: Any, sitting: Any, position: int | None = None, *, complete: bool = False
+) -> None:
     gate = await gate_for_position(session, sitting, position, complete=complete)
     if not gate.can_advance:
         raise HTTPException(
@@ -370,7 +372,7 @@ def current_teaching(segment, response, current_depth="original", current_format
     return result
 
 
-async def note_attempt(session, sitting, segment, attempt):
+async def note_attempt(session: Any, sitting: Any, segment: Any, attempt: Any) -> None:
     """Advance the help ladder once per new marked miss, not once per polling request."""
     if attempt.source == "assessment":
         return

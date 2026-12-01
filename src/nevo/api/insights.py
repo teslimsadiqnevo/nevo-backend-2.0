@@ -1,5 +1,5 @@
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -1536,11 +1536,14 @@ async def correct_a_mark(
     }
 
 
+AttemptSource = Literal["checkpoint", "assessment", "calculation"]
+
+
 class StaffAttemptRead(CamelResponse):
     id: UUID
     question_id: str
     segment_id: UUID | None = None
-    source: Literal["checkpoint", "assessment", "calculation"]
+    source: AttemptSource
     attempt_number: int
     #: The question as the child was shown it, held answer fields removed.
     question: dict[str, object]
@@ -1564,7 +1567,7 @@ class StaffAttemptRead(CamelResponse):
 class StaffSessionAttemptsRead(CamelResponse):
     student_id: UUID
     session_id: UUID
-    lesson_id: UUID
+    lesson_id: UUID | None = None
     #: In the order they were answered.
     attempts: list[StaffAttemptRead]
 
@@ -1664,11 +1667,11 @@ async def staff_session_attempts(
                 id=item.id,
                 question_id=item.question_id,
                 segment_id=item.segment_id,
-                source=item.source,
+                source=cast(AttemptSource, item.source),
                 attempt_number=item.attempt_number,
-                question=without_held_answers(item.question_snapshot),
-                answer_key=(item.question_snapshot or {}).get("answerKey"),
-                answer=item.answer,
+                question=cast(dict[str, object], without_held_answers(item.question_snapshot)),
+                answer_key=cast(JsonValue, (item.question_snapshot or {}).get("answerKey")),
+                answer=cast(JsonValue, item.answer),
                 nevo_correct=(
                     overrides[item.id][0].previous_correct
                     if overrides.get(item.id)

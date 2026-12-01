@@ -7,6 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
@@ -16,6 +17,7 @@ from nevo.api.lesson_review import approved_check_ids
 from nevo.api.product_common import actor_user
 from nevo.api.response_models import CamelResponse
 from nevo.content_parsing.answers import answer_matches
+from nevo.db.models.account import User
 from nevo.db.models.content import LessonSegment
 from nevo.db.models.paper_work import PaperWorkEvidence
 from nevo.db.models.product import LessonQuestionAttempt
@@ -79,7 +81,12 @@ def _response(row: PaperWorkEvidence) -> TypedPaperWorkResponse:
 
 
 async def _record_check_pass(
-    session, student, sitting: LessonSession, segment: LessonSegment, question: dict, row
+    session: AsyncSession,
+    student: User,
+    sitting: LessonSession,
+    segment: LessonSegment,
+    question: dict[str, object],
+    row: PaperWorkEvidence,
 ) -> None:
     """The matched paper work is the check's pass, recorded as the check's attempt.
 
@@ -204,7 +211,7 @@ async def submit_typed_paper_work(
     )
     session.add(row)
     await session.flush()
-    if _matched(row):
+    if _matched(row) and question is not None:
         await _record_check_pass(session, student, sitting, segment, question, row)
     await session.commit()
     await session.refresh(row)

@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -123,6 +123,13 @@ class RecordReviewResponse(BaseModel):
     #: Echoed back so a client can see which outcome the server scored, rather
     #: than inferring it from the bool.
     outcome: ReviewOutcome | None = None
+    #: The level of the concept this review went over (S49), in the mastery
+    #: read's names. The lowest when the sitting's checks spanned several,
+    #: since a return is pitched at the lowest level not yet reached. Null
+    #: when its checks carry no level, and on a staff-recorded review.
+    level: Literal["knowing_and_understanding", "application", "analysis_and_evaluation"] | None = (
+        None
+    )
 
     @classmethod
     def from_result(
@@ -237,6 +244,29 @@ async def due_reviews(
     return [row.for_student() for row in responses] if principal.role == "student" else responses
 
 
+async def _level_reviewed(
+    session: DatabaseSession, sitting_id: UUID, concept_id: UUID
+) -> Literal["knowing_and_understanding", "application", "analysis_and_evaluation"] | None:
+    """The level the sitting's marked checks on this concept were set at."""
+
+    from nevo.db.models.product import LessonQuestionAttempt
+    from nevo.mastery.read import _FROM_ENGINE, LEVELS
+
+    snapshots = await session.scalars(
+        select(LessonQuestionAttempt.question_snapshot).where(
+            LessonQuestionAttempt.session_id == sitting_id,
+            LessonQuestionAttempt.correct.is_not(None),
+            LessonQuestionAttempt.question_snapshot["conceptId"].astext == str(concept_id),
+        )
+    )
+    found = {
+        _FROM_ENGINE[str(level)]
+        for snapshot in snapshots
+        if (level := (snapshot or {}).get("masteryLevel")) in _FROM_ENGINE
+    }
+    return next((level for level in LEVELS if level in found), None)
+
+
 @router.post("/record-review", response_model=RecordReviewResponse)
 async def record_review(
     payload: RecordReviewRequest,
@@ -282,6 +312,7 @@ async def record_review(
                     "message": "There are no marked answers for this concept.",
                 },
             )
+        level = await _level_reviewed(session, sitting.id, payload.concept_id)
         await session.commit()
         return RecordReviewResponse(
             schedule=ConceptScheduleResponse.model_validate(
@@ -289,6 +320,7 @@ async def record_review(
             ).for_student(),
             recall_successful=None,
             outcome=None,
+            level=level,
         )
     reviewed_at = payload.reviewed_at
     if reviewed_at is not None and reviewed_at.tzinfo is None:

@@ -8,6 +8,9 @@ Numbers match the 19 Nov asks doc. Status column is the backend's.
 | S30, S39, S36 (parentAccountReady), S29 | Done 30 Nov (90772ae) |
 | S42 | Done 1 Dec (39d41d5): one consent per request; no two-type link was ever sent on production |
 | S6 / S19 item 10 (Dublin) | Answered 1 Dec: the app runs in Heroku EU (Dublin) and that is the move. The database stays on Render, Frankfurt (also EU); Teslim is not moving it |
+| S62, S5 R9, S61, S36 (2), S44, S57, S58 | Done 1 Dec (2472a1f..63f3345) |
+| S19 item 8 / T20 (withdraw link, L40) | Parked 1 Dec: L40's full wording is not in the repo. Open: is the link sent in the consent receipt or issued on request, and which app path opens it. A draft API sits on branch claude/s19-withdraw-link-l40, not deployed |
+| S36 (1), S64 | Wait on Lydia |
 
 ## Top priority: S42, parents can't consent (done)
 

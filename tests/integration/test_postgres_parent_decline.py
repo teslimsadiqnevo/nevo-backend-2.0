@@ -1,0 +1,175 @@
+"""A parent who says no, or not now, has not used up their link (S62).
+
+Completing a request with grantedTypes [] used to set the invitation's
+accepted_at, so the link was spent, create the parent's account, and the GET
+then turned "accepted and still pending" into CONFIRMED. A parent who had
+just declined was shown a consent they had not given, and could not come
+back to give it.
+"""
+
+import os
+import uuid
+from datetime import UTC, datetime
+
+import asyncpg
+import pytest
+
+from nevo.consent.entities import ConsentActor
+from nevo.consent.repositories import SqlAlchemyConsentRepository
+from nevo.consent.service import ConsentService
+from nevo.db.session import create_engine, create_session_factory
+from nevo.domain.accounts.vocabulary import ConsentStatus, ConsentType
+from nevo.domain.consent.vocabulary import ParentContactMethod
+from tests.consent.fakes import FixedConsentTokenService
+from tests.integration.test_postgres_parent_consent import (
+    asyncpg_url,
+    create_school,
+    create_user,
+)
+
+TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(
+        not TEST_DATABASE_URL,
+        reason="TEST_DATABASE_URL is required for PostgreSQL integration tests",
+    ),
+]
+
+
+async def _school_with_child() -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:
+    connection = await asyncpg.connect(asyncpg_url())
+    try:
+        school_id = await create_school(connection)
+        admin_id = await create_user(
+            connection, school_id=school_id, role="senco_admin", auth_method="email_password"
+        )
+        child = await create_user(
+            connection, school_id=school_id, role="student", auth_method="pin"
+        )
+    finally:
+        await connection.close()
+    return school_id, admin_id, child
+
+
+async def _parent_users(contact: str) -> int:
+    connection = await asyncpg.connect(asyncpg_url())
+    try:
+        return int(
+            await connection.fetchval("SELECT count(*) FROM users WHERE lower(email) = $1", contact)
+        )
+    finally:
+        await connection.close()
+
+
+def _service(engine, tokens, at: datetime) -> ConsentService:  # type: ignore[no-untyped-def]
+    return ConsentService(
+        repository=SqlAlchemyConsentRepository(create_session_factory(engine)),
+        token_service=tokens,
+        public_base_url="https://app.nevo.test",
+        now=lambda: at,
+    )
+
+
+async def test_a_decline_keeps_the_link_and_does_not_read_as_confirmed() -> None:
+    assert TEST_DATABASE_URL is not None
+    school_id, admin_id, child = await _school_with_child()
+    engine = create_engine(TEST_DATABASE_URL)
+    tokens = FixedConsentTokenService()
+    tokens.digest_value = f"decline-{uuid.uuid4().hex}"
+    contact = f"decline-{uuid.uuid4().hex[:12]}@example.com"
+    asked = datetime(2026, 7, 4, 12, 0, tzinfo=UTC)
+    declined_at = datetime(2026, 7, 5, 9, 0, tzinfo=UTC)
+    token = FixedConsentTokenService.token
+    try:
+        await _service(engine, tokens, asked).request_parent_consent(
+            ConsentActor(user_id=admin_id, school_id=school_id),
+            student_id=child,
+            parent_name="Ada Parent",
+            parent_contact=contact,
+            contact_method=ParentContactMethod.EMAIL,
+            consent_types=frozenset({ConsentType.DATA_PROCESSING}),
+        )
+
+        service = _service(engine, tokens, declined_at)
+        declined = await service.complete_parent_consent(token=token, granted_types=frozenset())
+        assert declined is not None
+        assert declined.confirmed_types == frozenset()
+        assert declined.declined_types == frozenset({ConsentType.DATA_PROCESSING})
+        # Nobody to sign in: a parent who said no has no account made for them.
+        assert declined.parent_id is None
+        assert declined.parent_account_created is False
+        assert await _parent_users(contact) == 0
+
+        view = await service.parent_invitation(token=token)
+        assert view is not None
+        assert view.status is ConsentStatus.PENDING
+        assert view.decided_at is None
+        assert view.declined_at == declined_at
+
+        # The link still works: the parent can come back and agree.
+        later = datetime(2026, 7, 6, 9, 0, tzinfo=UTC)
+        agreed = await _service(engine, tokens, later).complete_parent_consent(
+            token=token,
+            granted_types=frozenset({ConsentType.DATA_PROCESSING}),
+        )
+        assert agreed is not None
+        assert agreed.confirmed_types == frozenset({ConsentType.DATA_PROCESSING})
+        assert agreed.parent_id is not None
+        confirmed = await _service(engine, tokens, later).parent_invitation(token=token)
+        assert confirmed is not None
+        assert confirmed.status is ConsentStatus.CONFIRMED
+        assert confirmed.decided_at == later
+        assert confirmed.declined_at is None
+
+        # And now it is used up.
+        again = await _service(engine, tokens, later).complete_parent_consent(
+            token=token, granted_types=frozenset()
+        )
+        assert again is None
+    finally:
+        await engine.dispose()
+
+
+async def test_the_get_reads_the_type_the_link_asked_about() -> None:
+    """A cross-border link reports the cross-border answer, not data processing's."""
+
+    assert TEST_DATABASE_URL is not None
+    school_id, admin_id, child = await _school_with_child()
+    engine = create_engine(TEST_DATABASE_URL)
+    tokens = FixedConsentTokenService()
+    contact = f"xborder-{uuid.uuid4().hex[:12]}@example.com"
+    at = datetime(2026, 7, 4, 12, 0, tzinfo=UTC)
+    token = FixedConsentTokenService.token
+    actor = ConsentActor(user_id=admin_id, school_id=school_id)
+    try:
+        service = _service(engine, tokens, at)
+        tokens.digest_value = f"dp-{uuid.uuid4().hex}"
+        await service.request_parent_consent(
+            actor,
+            student_id=child,
+            parent_name="Ada Parent",
+            parent_contact=contact,
+            contact_method=ParentContactMethod.EMAIL,
+            consent_types=frozenset({ConsentType.DATA_PROCESSING}),
+        )
+        await service.complete_parent_consent(
+            token=token, granted_types=frozenset({ConsentType.DATA_PROCESSING})
+        )
+
+        tokens.digest_value = f"xb-{uuid.uuid4().hex}"
+        await service.request_parent_consent(
+            actor,
+            student_id=child,
+            parent_name="Ada Parent",
+            parent_contact=contact,
+            contact_method=ParentContactMethod.EMAIL,
+            consent_types=frozenset({ConsentType.CROSS_BORDER_TRANSFER}),
+        )
+        view = await service.parent_invitation(token=token)
+        assert view is not None
+        assert view.consent_types == frozenset({ConsentType.CROSS_BORDER_TRANSFER})
+        assert view.status is ConsentStatus.PENDING
+    finally:
+        await engine.dispose()

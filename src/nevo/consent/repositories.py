@@ -258,11 +258,6 @@ class SqlAlchemyConsentRepository:
                 )
                 if parent_link is None:
                     return None
-                parent = await self._parent_for_link(
-                    session,
-                    parent_link=parent_link,
-                )
-                await session.flush()
                 consent_types = frozenset(
                     await session.scalars(
                         select(ConsentInvitationItem.consent_type).where(
@@ -276,6 +271,20 @@ class SqlAlchemyConsentRepository:
                 # a cross-border transfer gets consented to by accident.
                 granted = consent_types & granted_types
                 declined = consent_types - granted_types
+                if not granted:
+                    return await self._record_decline(
+                        session,
+                        invitation=invitation,
+                        parent_link=parent_link,
+                        declined=declined,
+                        completed_at=completed_at,
+                        child_date_of_birth=child_date_of_birth,
+                    )
+                parent = await self._parent_for_link(
+                    session,
+                    parent_link=parent_link,
+                )
+                await session.flush()
                 confirmed_now: set[ConsentType] = set()
                 declined_now: set[ConsentType] = set()
                 for consent_type in granted:
@@ -338,6 +347,7 @@ class SqlAlchemyConsentRepository:
                 parent_link.account_created = True
                 parent_link.updated_at = completed_at
                 invitation.accepted_at = completed_at
+                invitation.declined_at = None
                 await session.execute(
                     update(ConsentNotificationOutbox)
                     .where(ConsentNotificationOutbox.invitation_id == invitation.id)
@@ -374,6 +384,63 @@ class SqlAlchemyConsentRepository:
                 )
         except IntegrityError as error:
             raise ParentAccountConflictError from error
+
+    async def _record_decline(
+        self,
+        session: AsyncSession,
+        *,
+        invitation: ConsentInvitation,
+        parent_link: ParentLink,
+        declined: frozenset[ConsentType],
+        completed_at: datetime,
+        child_date_of_birth: date | None,
+    ) -> ParentConsentCompletion:
+        """A parent who granted nothing: a no, or "not now" (S62).
+
+        Recorded, so the school stops chasing an unanswered request, but the
+        link is not used up and no account is made: a parent who said no has
+        nothing to sign in to, and one who said "not now" must be able to
+        come back to the same link and agree. The records stay pending, which
+        is what they are, and the GET reports declinedAt beside them.
+        """
+
+        parent_id = parent_link.parent_id
+        declined_now: set[ConsentType] = set()
+        for consent_type in declined:
+            record = await self._ensure_pending_record(
+                session,
+                student_id=invitation.student_id,
+                consent_type=consent_type,
+            )
+            if record.status in {ConsentStatus.PENDING, ConsentStatus.NOT_SENT}:
+                declined_now.add(consent_type)
+                record.last_actor_user_id = parent_id
+                record.last_changed_at = completed_at
+                record.last_channel = ConsentMethod.DIGITAL.value
+        age_check = await self._run_age_check(
+            session,
+            school_id=parent_link.school_id,
+            student_id=invitation.student_id,
+            parent_date_of_birth=child_date_of_birth,
+            now=completed_at,
+        )
+        invitation.declined_at = completed_at
+        parent_link.updated_at = completed_at
+        parent = await session.get(User, parent_id) if parent_id is not None else None
+        await session.flush()
+        return ParentConsentCompletion(
+            invitation_id=invitation.id,
+            parent_link_id=parent_link.id,
+            parent_id=parent_id,
+            student_id=invitation.student_id,
+            confirmed_types=frozenset(),
+            declined_types=frozenset(declined_now),
+            age_check=age_check,
+            completed_at=completed_at,
+            receipt_sent_to=None,
+            parent_account_ready=parent_can_sign_in(parent),
+            parent_account_created=parent_id is not None,
+        )
 
     async def activate_parent_account(
         self,
@@ -734,11 +801,19 @@ class SqlAlchemyConsentRepository:
                     )
                 )
             )
+            # The answer to what this link asked. Since S42 a link asks one
+            # thing; reading data processing's record for a cross-border link
+            # showed the parent a decision they had not made on it.
+            asked = (
+                REQUIRED_LEARNING_CONSENT
+                if REQUIRED_LEARNING_CONSENT in consent_types or not consent_types
+                else min(consent_types, key=lambda item: item.value)
+            )
             record = (
                 await session.execute(
                     select(ConsentRecord.status, ConsentRecord.last_changed_at).where(
                         ConsentRecord.subject_user_id == invitation.student_id,
-                        ConsentRecord.consent_type == REQUIRED_LEARNING_CONSENT,
+                        ConsentRecord.consent_type == asked,
                     )
                 )
             ).first()
@@ -753,12 +828,11 @@ class SqlAlchemyConsentRepository:
                 )
             ).first()
 
+        # The record's own status, and nothing else. Accepted-and-pending used
+        # to be promoted to CONFIRMED, which turned a parent's "no" into a
+        # consent on their own screen (S62).
         status = record[0] if record is not None else ConsentStatus.PENDING
         decided_at = record[1] if record is not None else None
-        if invitation.accepted_at is not None and status is ConsentStatus.PENDING:
-            # The link was used but the record was seeded for a different type.
-            status = ConsentStatus.CONFIRMED
-            decided_at = invitation.accepted_at
         return ParentInvitationView(
             invitation_id=invitation.id,
             student_id=invitation.student_id,
@@ -782,6 +856,7 @@ class SqlAlchemyConsentRepository:
             consent_types=consent_types,
             expires_at=invitation.expires_at,
             decided_at=decided_at if status is not ConsentStatus.PENDING else None,
+            declined_at=invitation.declined_at if status is ConsentStatus.PENDING else None,
             # Not parent_id alone: completing consent links an invited stub
             # that has no way in yet, and a parent sent to sign in with it
             # is refused (S36). Ready means the sign-in rule would let them.

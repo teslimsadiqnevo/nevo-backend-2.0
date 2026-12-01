@@ -165,6 +165,12 @@ class ConsentInvitation(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    #: When the parent answered no, or "not now", to everything asked. Not
+    #: acceptance: the link stays live so they can come back and agree (S62).
+    declined_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
 
 
 class ConsentInvitationItem(Base):

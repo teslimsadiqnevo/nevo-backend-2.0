@@ -145,6 +145,11 @@ class CompleteParentConsentRequest(BaseModel):
     ticked. There is no default and nothing is pre-selected: an empty list is
     a parent saying no to everything, which is a real answer, and a missing
     list is a client bug rather than a parent agreeing to whatever was asked.
+
+    An empty list (a no, or "not now") is recorded but does not use up the
+    link and creates no account: the GET then answers status pending with
+    declinedAt set, and the parent can come back to the same link and agree.
+    A link is used up only once something is granted (S62).
     """
 
     model_config = CAMEL_CONFIG
@@ -174,7 +179,12 @@ class ParentConsentCompletionResponse(BaseModel):
 
     invitation_id: UUID
     parent_link_id: UUID
-    parent_id: UUID
+    parent_id: UUID | None = Field(
+        description=(
+            "The parent account, or null after a decline from a guardian who had "
+            "none: granting nothing creates no account (S62)."
+        )
+    )
     student_id: UUID
     confirmed_types: list[ConsentType]
     #: Asked for and not granted. The screen can confirm both answers rather
@@ -186,7 +196,15 @@ class ParentConsentCompletionResponse(BaseModel):
     age_check: AgeCheckState = AgeCheckState.AWAITING_PARENT
     completed_at: datetime
     receipt_sent_to: ParentContactMethod | None = None
-    parent_account_created: bool = Field(default=True, alias="parentAccountCreated")
+    parent_account_created: bool = Field(
+        default=True,
+        alias="parentAccountCreated",
+        description=(
+            "Whether a parent account exists after this answer. False after a "
+            "decline from a guardian who had no account. Not the same as being "
+            "able to sign in: route on parentAccountReady."
+        ),
+    )
     parent_account_ready: bool = Field(
         default=False,
         alias="parentAccountReady",
@@ -219,6 +237,7 @@ class ParentConsentCompletionResponse(BaseModel):
             age_check=completion.age_check,
             completed_at=completion.completed_at,
             receipt_sent_to=completion.receipt_sent_to,
+            parentAccountCreated=completion.parent_account_created,
             parentAccountReady=completion.parent_account_ready,
         )
 
@@ -258,6 +277,15 @@ class ParentConsentInvitationResponse(BaseModel):
     consent_types: list[ConsentType] = Field(alias="consentTypes")
     expires_at: datetime = Field(alias="expiresAt")
     decided_at: datetime | None = Field(alias="decidedAt")
+    declined_at: datetime | None = Field(
+        default=None,
+        alias="declinedAt",
+        description=(
+            'When this parent answered no or "not now" on this link, while status '
+            "is still pending. The link stays usable, so offer the question again "
+            "rather than a dead end. Null once they agree, or if they never declined."
+        ),
+    )
     parent_account_ready: bool = Field(
         alias="parentAccountReady",
         description=(
@@ -305,6 +333,7 @@ class ParentConsentInvitationResponse(BaseModel):
             consentTypes=sorted(invitation.consent_types, key=lambda item: item.value),
             expiresAt=invitation.expires_at,
             decidedAt=invitation.decided_at,
+            declinedAt=invitation.declined_at,
             parentAccountReady=invitation.parent_account_ready,
             ageCheck=invitation.age_check_state,
             ageCheckHoldReasons=list(invitation.age_check_hold_reasons),
@@ -480,7 +509,7 @@ async def complete_parent_consent(
     responses={
         404: {
             "description": "The consent link is unknown, revoked, or expired",
-        }
+        },
     },
 )
 async def inspect_parent_consent(

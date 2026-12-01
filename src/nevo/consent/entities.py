@@ -100,7 +100,9 @@ class QueuedParentConsentRequest:
 class ParentConsentCompletion:
     invitation_id: UUID
     parent_link_id: UUID
-    parent_id: UUID
+    #: None when the parent granted nothing: a decline or "not now" creates
+    #: no account, because there is nothing for them to sign in to (S62).
+    parent_id: UUID | None
     student_id: UUID
     confirmed_types: frozenset[ConsentType]
     completed_at: datetime
@@ -117,6 +119,9 @@ class ParentConsentCompletion:
     #: consent creates; true when a returning parent's active account was
     #: reused.
     parent_account_ready: bool = False
+    #: Whether a parent account exists for this guardian after the answer.
+    #: False after a decline from a guardian who had none (S62).
+    parent_account_created: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +165,10 @@ class ParentInvitationView:
     consent_types: frozenset[ConsentType]
     expires_at: datetime
     decided_at: datetime | None
+    #: When this link's parent last said no or "not now", while the answer
+    #: still stands. The link stays usable, so they can come back and agree;
+    #: None once they have, or if they never declined (S62).
+    declined_at: datetime | None = None
     #: Whether this guardian has an account sign-in would accept right now
     #: (active, not deactivated), so a returning parent is sent to sign in
     #: rather than through setting a password they already have. A linked but

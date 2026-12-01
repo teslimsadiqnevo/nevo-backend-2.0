@@ -61,6 +61,7 @@ class ConsentRepository(Protocol):
         *,
         contact: str,
         token_digest: str | None,
+        now: datetime | None = None,
     ) -> ParentAccount | None: ...
 
     async def children_for_parent(

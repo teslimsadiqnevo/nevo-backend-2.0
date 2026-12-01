@@ -266,3 +266,36 @@ async def test_a_resend_reuses_the_guardian_and_replaces_the_old_link() -> None:
         assert await service.parent_invitation(token=token) is None
     finally:
         await engine.dispose()
+
+
+async def test_an_expired_link_cannot_get_a_sign_in_code() -> None:
+    """S36 (2): request-code honours the link's expiry, as the GET does."""
+
+    assert TEST_DATABASE_URL is not None
+    school_id, admin_id, child = await _school_with_child()
+    engine = create_engine(TEST_DATABASE_URL)
+    tokens = FixedConsentTokenService()
+    tokens.digest_value = f"code-{uuid.uuid4().hex}"
+    token = FixedConsentTokenService.token
+    contact = f"code-{uuid.uuid4().hex[:12]}@example.com"
+    try:
+        asked = _service(engine, tokens, datetime(2026, 7, 4, 12, 0, tzinfo=UTC))
+        await asked.request_parent_consent(
+            ConsentActor(user_id=admin_id, school_id=school_id),
+            student_id=child,
+            parent_name="Ada Parent",
+            parent_contact=contact,
+            contact_method=ParentContactMethod.EMAIL,
+            consent_types=frozenset({ConsentType.DATA_PROCESSING}),
+        )
+        late = _service(engine, tokens, datetime(2026, 9, 1, tzinfo=UTC))
+        assert await late.parent_invitation(token=token) is None
+        assert await late.parent_for_login(contact=contact, token=token) is None
+        # Nothing was made or switched on for the expired link.
+        assert await _parent_users(contact) == 0
+
+        # Inside the thirty days the same request works.
+        assert await asked.parent_for_login(contact=contact, token=token) is not None
+        assert await _parent_users(contact) == 1
+    finally:
+        await engine.dispose()

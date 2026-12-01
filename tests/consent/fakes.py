@@ -216,7 +216,9 @@ class MemoryConsentRepository:
         *,
         contact: str,
         token_digest: str | None,
+        now: datetime | None = None,
     ) -> ParentAccount | None:
+        del now
         for draft in self.requests.values():
             if draft.parent_contact.casefold() == contact.strip().casefold():
                 return ParentAccount(

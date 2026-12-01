@@ -249,6 +249,7 @@ class ConsentService:
         return await self._repository.parent_for_login(
             contact=contact,
             token_digest=self._token_service.digest(token) if token else None,
+            now=self._now(),
         )
 
     async def children_for_parent(self, parent_id: UUID) -> list[ParentChildView]:

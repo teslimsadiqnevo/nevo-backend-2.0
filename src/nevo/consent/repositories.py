@@ -510,6 +510,7 @@ class SqlAlchemyConsentRepository:
         *,
         contact: str,
         token_digest: str | None,
+        now: datetime | None = None,
     ) -> ParentAccount | None:
         """Find the parent a sign-in code should go to.
 
@@ -520,9 +521,16 @@ class SqlAlchemyConsentRepository:
 
         Returns None when nothing matches. The caller answers identically
         either way.
+
+        A token works for as long as the token read does, and no longer
+        (S36): once GET /consents/parent/{token} answers 404, the token can
+        no longer activate the invited account either. An expired, revoked
+        or unknown token falls back to the no-token lookup, so a parent who
+        already has an account still gets their code.
         """
         wanted = contact.strip().casefold()
         async with self._sessions.begin() as session:
+            invitation: ConsentInvitation | None = None
             if token_digest is not None:
                 invitation = await session.scalar(
                     select(ConsentInvitation).where(
@@ -530,8 +538,9 @@ class SqlAlchemyConsentRepository:
                         ConsentInvitation.revoked_at.is_(None),
                     )
                 )
-                if invitation is None:
-                    return None
+                if invitation is not None and now is not None and invitation.expires_at <= now:
+                    invitation = None
+            if invitation is not None:
                 link = await session.get(ParentLink, invitation.parent_link_id)
                 if link is None or link.parent_contact.strip().casefold() != wanted:
                     return None

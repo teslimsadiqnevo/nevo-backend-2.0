@@ -2983,6 +2983,25 @@ async def student_profile(
             AttentionFlag.resolved_at.is_(None),
         )
     )
+    classes = list(
+        await session.scalars(
+            select(Class)
+            .join(StudentClassEnrollment, StudentClassEnrollment.class_id == Class.id)
+            .where(StudentClassEnrollment.student_id == student_id, Class.archived_at.is_(None))
+            .order_by(Class.name)
+        )
+    )
+    from nevo.db.models.teacher_assignment import TeacherClassAssignment
+
+    viewer_teaches = classes and await session.scalar(
+        select(TeacherClassAssignment.id)
+        .where(
+            TeacherClassAssignment.teacher_id == actor.id,
+            TeacherClassAssignment.class_id.in_([item.id for item in classes]),
+            TeacherClassAssignment.removed_at.is_(None),
+        )
+        .limit(1)
+    )
     acknowledgements = []
     if await holds_learning_support(session, actor):
         from nevo.api.safety_retention import actionable_by_an_adult
@@ -3038,6 +3057,11 @@ async def student_profile(
         "completedLessonCount": await completed_lesson_count(session, student_id),
         "openFlagCount": flags or 0,
         "safeguardingAcknowledgements": acknowledgements,
+        "viewerTeaches": bool(viewer_teaches),
+        "classNames": [item.name for item in classes],
+        "classes": [
+            {"id": item.id, "name": item.name, "yearGroup": item.year_group} for item in classes
+        ],
     }
 
 

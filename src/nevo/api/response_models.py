@@ -985,6 +985,12 @@ class StudentProfileResponse(CamelResponse):
     #: from N lessons". S25.
     completed_lesson_count: int = 0
     open_flag_count: int
+    #: Whether the person reading teaches one of this child's classes. False
+    #: for a Learning Support holder reading a child they do not teach. S55.
+    viewer_teaches: bool = False
+    #: The child's current classes, by name. S55.
+    class_names: list[str] = Field(default_factory=list)
+    classes: list[ClassOptionResponse] = Field(default_factory=list)
     safeguarding_acknowledgements: list[SafeguardingAcknowledgementResponse] = Field(
         default_factory=list
     )

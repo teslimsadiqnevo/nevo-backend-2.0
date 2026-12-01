@@ -35,11 +35,23 @@ class UploadReasonCode(StrEnum):
     #: upload. Carries no rule and no trigger: the teacher is told that a
     #: check fired, never which one or what in her file matched it.
     SAFETY_HELD = "safety_held"
+    #: Held at the very first check, the one that reads the teacher's own
+    #: file (phase lesson_source). safety_held is then left for a hold
+    #: partway, where her file passed and Nevo's generated content was
+    #: refused - our problem, not hers. One code for both showed one banner
+    #: and read as "your file was rejected". S43 / SCRUM-354, 1 December.
+    SAFETY_HELD_AT_SOURCE = "safety_held_at_source"
     #: The check could not run. A different thing to tell her, because trying
     #: again shortly will work, where a refusal will refuse again.
     SAFETY_CHECK_UNAVAILABLE = "safety_check_unavailable"
     UNCLASSIFIABLE_QUESTION = "unclassifiable_question"
     UNKNOWN = "unknown"
+
+
+#: How SafetyBlocked spells a hold at the first check in its message, which
+#: is all an upload keeps of it ("SafetyBlocked: content safety blocked
+#: lesson_source: ...").
+_SOURCE_HOLD = "content safety blocked lesson_source"
 
 
 def _matches(text: str, marker: str) -> bool:
@@ -59,6 +71,7 @@ def failure_code(error: BaseException | str) -> UploadReasonCode:
             UploadReasonCode.SAFETY_CHECK_UNAVAILABLE,
             ("safetyunavailable", "safety_check_unavailable"),
         ),
+        (UploadReasonCode.SAFETY_HELD_AT_SOURCE, (_SOURCE_HOLD,)),
         (
             UploadReasonCode.SAFETY_HELD,
             ("content safety blocked", "safetyblocked", "content_safety_blocked"),
@@ -106,10 +119,16 @@ GENERIC_FAILURE = (
 #: naming something a teacher can actually do next.
 FAILURE_REASONS: tuple[tuple[tuple[str, ...], str], ...] = (
     (
-        ("content safety blocked", "safetyblocked", "content_safety_blocked"),
+        (_SOURCE_HOLD,),
         "Our safety check held this file back, so the lesson has not been "
         "prepared. If the material is ordinary classroom content, tell us the "
         "reference below and we will look at the check rather than your file.",
+    ),
+    (
+        ("content safety blocked", "safetyblocked", "content_safety_blocked"),
+        "Your file was not the problem. Our safety check held the lesson Nevo "
+        "prepared from it, so it has not been finished. Tell us the reference "
+        "below and we will look at the check.",
     ),
     (
         ("safetyunavailable", "safety_check_unavailable"),

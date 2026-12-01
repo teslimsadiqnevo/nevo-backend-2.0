@@ -158,9 +158,11 @@ class ParseRunResponse(BaseModel):
     #: What a teacher quotes for a failed run, and what finds it in the log.
     incident_id: str | None = Field(default=None, alias="incidentId")
     #: Which kind of failure, so the screen can choose its own words instead
-    #: of only echoing failureReason. Carries safety_held for a file the
-    #: safety check refused, which is what lets "Try that again" say a safety
-    #: check held it rather than showing a generic failure. Null unless the
+    #: of only echoing failureReason. Carries safety_held_at_source when the
+    #: first check refused the teacher's own file, and safety_held when a
+    #: later check refused Nevo's generated content, which is what lets "Try
+    #: that again" say a safety check held it rather than showing a generic
+    #: failure. Null unless the
     #: run failed. It never says which rule fired or what matched it.
     reason_code: str | None = Field(default=None, alias="reasonCode")
     review_notes: list[dict[str, object]] = Field(alias="reviewNotes")

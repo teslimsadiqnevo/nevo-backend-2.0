@@ -554,7 +554,9 @@ def _state(
             if row.rejected
         ],
         class_merges=merges,
-        delivery_failures=[DeliveryFailure(**item) for item in record.delivery_failures or []],
+        delivery_failures=[
+            DeliveryFailure.model_validate(item) for item in record.delivery_failures or []
+        ],
         delivery_warnings=[_warning(item) for item in record.delivery_failures or []],
         imports=[
             ImportRecord.model_validate({"kind": kind, **value})

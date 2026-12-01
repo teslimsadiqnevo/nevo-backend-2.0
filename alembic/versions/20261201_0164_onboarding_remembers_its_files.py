@@ -3,7 +3,7 @@
 L23 (S19), 1 December 2026: the staff import screen shows which file it read
 and how many rows it had. Kept per kind on the onboarding record.
 
-0163, 1 December 2026.
+0164, 1 December 2026.
 """
 
 import sqlalchemy as sa
@@ -11,8 +11,8 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from alembic import op
 
-revision = "20261201_0163"
-down_revision = "20261201_0162"
+revision = "20261201_0164"
+down_revision = "20261201_0163"
 branch_labels = None
 depends_on = None
 

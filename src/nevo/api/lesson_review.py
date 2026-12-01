@@ -532,6 +532,87 @@ async def approve_class_practical(
     )
 
 
+TRANSFER_KINDS = ("application_a", "application_b", "comparison", "judgement")
+
+
+def _transfer_question(
+    row: dict[str, Any], lesson_id: UUID, concept: Concept, concept_name: str, segment_id: UUID
+) -> dict[str, Any]:
+    """One generated transfer row as a stored end-of-lesson question."""
+
+    kind = row["kind"]
+    level = "application" if kind.startswith("application") else "analysis"
+    question = {
+        "id": f"transfer-{lesson_id.hex[:12]}-{concept.id.hex[:12]}-{kind}",
+        "conceptId": str(concept.id),
+        "conceptName": concept_name,
+        "sourceSegmentId": str(segment_id),
+        "transferKind": kind,
+        "transferContext": str(row["context"]).strip(),
+        "prompt": row["prompt"],
+        "answerType": "single_choice",
+        "options": row["options"],
+        "answerKey": row["answerKey"],
+        "explanation": row.get("explanation"),
+        "authoredBy": "nevo",
+        "masteryLevel": level,
+        "masteryLevelAuthoredBy": "nevo",
+    }
+    normalized = checkpoint_payloads([question], segment_key="transfer", strict=True)[0]
+    if len(normalized["options"]) < 3:
+        raise ValueError("Transfer item needs at least three options")
+    return question
+
+
+def _check_transfer_set(questions: list[dict[str, Any]]) -> None:
+    """The pairing: two application contexts that really differ, no repeats."""
+
+    contexts = {
+        str(item["transferKind"]): str(item.get("transferContext") or "").strip()
+        for item in questions
+    }
+    first_context = set(contexts["application_a"].casefold().split())
+    second_context = set(contexts["application_b"].casefold().split())
+    overlap = len(first_context & second_context) / max(1, len(first_context | second_context))
+    if any(len(value) < 12 for value in contexts.values()) or overlap >= 0.8:
+        raise ValueError("Transfer contexts are missing or identical")
+    if len({str(item["prompt"]).casefold().strip() for item in questions}) != len(questions):
+        raise ValueError("Transfer items repeat a question")
+
+
+def _transfer_hash(item: dict[str, Any]) -> str:
+    """What a set approval stands behind: change any of it and it lapses."""
+
+    return hashlib.sha256(
+        json.dumps(
+            {
+                key: item.get(key)
+                for key in (
+                    "prompt",
+                    "options",
+                    "answerKey",
+                    "transferKind",
+                    "transferContext",
+                    "masteryLevel",
+                )
+            },
+            sort_keys=True,
+            default=str,
+        ).encode()
+    ).hexdigest()
+
+
+def set_approved(item: dict[str, Any]) -> bool:
+    """S40: a transfer item stood behind by a set approval that still holds."""
+
+    approval = item.get("setApproval")
+    return (
+        bool(item.get("transferKind"))
+        and isinstance(approval, dict)
+        and approval.get("contentHash") == _transfer_hash(item)
+    )
+
+
 @router.post(
     "/lessons/{lesson_id}/transfer-items/generate",
     response_model=TransferGenerationResponse,
@@ -602,38 +683,10 @@ async def generate_transfer_items(
             or {row.get("kind") for row in rows if isinstance(row, dict)} != kinds
         ):
             raise ValueError("Expected four distinct transfer kinds")
-        contexts = {row["kind"]: str(row.get("context") or "").strip() for row in rows}
-        first_context = set(contexts["application_a"].casefold().split())
-        second_context = set(contexts["application_b"].casefold().split())
-        overlap = len(first_context & second_context) / max(1, len(first_context | second_context))
-        if any(len(value) < 12 for value in contexts.values()) or overlap >= 0.8:
-            raise ValueError("Transfer contexts are missing or identical")
-        questions = []
-        for row in rows:
-            kind = row["kind"]
-            level = "application" if kind.startswith("application") else "analysis"
-            question = {
-                "id": f"transfer-{lesson_id.hex[:12]}-{concept.id.hex[:12]}-{kind}",
-                "conceptId": str(concept.id),
-                "conceptName": concept_name,
-                "sourceSegmentId": str(segment_id),
-                "transferKind": kind,
-                "transferContext": str(row["context"]).strip(),
-                "prompt": row["prompt"],
-                "answerType": "single_choice",
-                "options": row["options"],
-                "answerKey": row["answerKey"],
-                "explanation": row.get("explanation"),
-                "authoredBy": "nevo",
-                "masteryLevel": level,
-                "masteryLevelAuthoredBy": "nevo",
-            }
-            normalized = checkpoint_payloads([question], segment_key="transfer", strict=True)[0]
-            if len(normalized["options"]) < 3:
-                raise ValueError("Transfer item needs at least three options")
-            questions.append(question)
-        if len({str(item["prompt"]).casefold().strip() for item in questions}) != len(questions):
-            raise ValueError("Transfer items repeat a question")
+        questions = [
+            _transfer_question(row, lesson_id, concept, concept_name, segment_id) for row in rows
+        ]
+        _check_transfer_set(questions)
     except (KeyError, TypeError, ValueError, DepthVariantError) as error:
         raise HTTPException(502, detail={"code": "transfer_generation_invalid_output"}) from error
     lesson = await session.get(Lesson, lesson_id, with_for_update=True)
@@ -656,6 +709,190 @@ async def generate_transfer_items(
         ai_call_id=result.call_id,
         review=await _review_result(session, lesson),
     )
+
+
+class TransferSetItem(CamelResponse):
+    question_id: str
+    kind: Literal["application_a", "application_b", "comparison", "judgement"]
+    #: Covered by a set approval that still matches the item as it stands.
+    approved: bool
+
+
+class TransferSetResponse(CamelResponse):
+    lesson_id: UUID
+    concept_id: UUID
+    #: Every item in the set is approved: one approval covers the set (C25).
+    approved: bool
+    items: list[TransferSetItem]
+    review: "LessonReviewResponse"
+
+
+def _transfer_set(lesson: Lesson, concept_id: UUID) -> list[dict[str, Any]]:
+    return [
+        item
+        for item in lesson.assessment or []
+        if item.get("transferKind") and str(item.get("conceptId")) == str(concept_id)
+    ]
+
+
+async def _transfer_set_response(
+    session: AsyncSession, lesson: Lesson, concept_id: UUID
+) -> TransferSetResponse:
+    items = _transfer_set(lesson, concept_id)
+    rows = [
+        TransferSetItem(
+            question_id=str(item["id"]), kind=item["transferKind"], approved=set_approved(item)
+        )
+        for item in sorted(items, key=lambda item: TRANSFER_KINDS.index(item["transferKind"]))
+    ]
+    return TransferSetResponse(
+        lesson_id=lesson.id,
+        concept_id=concept_id,
+        approved=bool(rows) and all(row.approved for row in rows),
+        items=rows,
+        review=await _review_result(session, lesson),
+    )
+
+
+@router.put(
+    "/lessons/{lesson_id}/transfer-items/{concept_id}/approval",
+    response_model=TransferSetResponse,
+    responses={
+        404: {"description": "transfer_set_not_found"},
+        409: {"description": "transfer_set_incomplete: the set does not have all four parts"},
+    },
+)
+async def approve_transfer_set(
+    lesson_id: UUID,
+    concept_id: UUID,
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+) -> TransferSetResponse:
+    """One approval covers the set (C25, S40).
+
+    The teacher stands behind all four parts at once. The approval is kept
+    on each item with a hash of what it says, so changing any part later
+    lapses that part's approval and nothing else.
+    """
+    lesson, actor = await _lesson_for_review(session, principal, lesson_id)
+    items = _transfer_set(lesson, concept_id)
+    if not items:
+        raise HTTPException(404, detail={"code": "transfer_set_not_found"})
+    if {item["transferKind"] for item in items} != set(TRANSFER_KINDS):
+        raise HTTPException(409, detail={"code": "transfer_set_incomplete"})
+    at = datetime.now(UTC).isoformat()
+    lesson.assessment = [
+        {
+            **item,
+            "setApproval": {
+                "approvedBy": str(actor.id),
+                "approvedAt": at,
+                "contentHash": _transfer_hash(item),
+            },
+        }
+        if item in items
+        else item
+        for item in lesson.assessment or []
+    ]
+    await session.commit()
+    return await _transfer_set_response(session, lesson, concept_id)
+
+
+@router.post(
+    "/lessons/{lesson_id}/transfer-items/{concept_id}/{kind}/replace",
+    response_model=TransferSetResponse,
+    responses={
+        404: {"description": "transfer_item_not_found"},
+        502: {
+            "description": (
+                "transfer_generation_invalid_output, or transfer_pairing_invalid when the "
+                "new part does not pair with the rest (contexts too alike, or a repeat)"
+            )
+        },
+        503: {"description": "transfer_generation_unavailable"},
+    },
+)
+async def replace_transfer_item(
+    lesson_id: UUID,
+    concept_id: UUID,
+    kind: Literal["application_a", "application_b", "comparison", "judgement"],
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+    gateway: AiGatewayDependency,
+) -> TransferSetResponse:
+    """Change one (C25, S40): a new version of one part of the set.
+
+    The part is generated again, re-checked against the three it is kept
+    with (the two applications must still be in different contexts, and no
+    part may repeat another), and reopened: its approval lapses while the
+    other three keep theirs, so the set reads approved again only after the
+    teacher approves it. Nothing changes if the new part does not pair.
+    """
+    lesson, actor = await _lesson_for_review(session, principal, lesson_id)
+    items = _transfer_set(lesson, concept_id)
+    current = next((item for item in items if item["transferKind"] == kind), None)
+    concept = await session.get(Concept, concept_id)
+    if current is None or concept is None:
+        raise HTTPException(404, detail={"code": "transfer_item_not_found"})
+    segments = list(
+        await session.scalars(
+            select(LessonSegment)
+            .where(LessonSegment.lesson_id == lesson.id, LessonSegment.concept_id == concept.id)
+            .order_by(LessonSegment.sequence_order)
+        )
+    )
+    if not segments:
+        raise HTTPException(409, detail={"code": "concept_has_no_source_section"})
+    source = "\n\n".join(segment.body for segment in segments)[:12000]
+    concept_name = readable_concept_name(concept.name)
+    await session.commit()
+    try:
+        result = await gateway.generate(
+            AiGenerationRequest(
+                requester_user_id=actor.id,
+                lesson_safety_context=_lesson_safety_context(
+                    lesson, segments[0], review_status="generation_pending_review"
+                ),
+                service=AiService.LESSON_GENERATION,
+                prompt_name="content_transfer.default",
+                variables={"concept_name": concept_name, "source_text": source},
+                max_output_tokens=4096,
+                timeout_seconds=90,
+                json_output=True,
+            )
+        )
+    except AiGatewayError as error:
+        raise public_ai_error(error, audience="teacher") from error
+    if result.fallback_used or result.stop_reason == "max_tokens":
+        raise HTTPException(503, detail={"code": "transfer_generation_unavailable"})
+    try:
+        rows = _json_payload(result.text)["items"]
+        row = next(row for row in rows if isinstance(row, dict) and row.get("kind") == kind)
+        replacement = _transfer_question(
+            row,
+            lesson_id,
+            concept,
+            concept_name,
+            UUID(str(current.get("sourceSegmentId") or segments[0].id)),
+        )
+    except (KeyError, TypeError, ValueError, StopIteration, DepthVariantError) as error:
+        raise HTTPException(502, detail={"code": "transfer_generation_invalid_output"}) from error
+    try:
+        _check_transfer_set(
+            [replacement if item is current else item for item in items],
+        )
+    except (KeyError, ValueError) as error:
+        raise HTTPException(502, detail={"code": "transfer_pairing_invalid"}) from error
+    lesson = await session.get(Lesson, lesson_id, with_for_update=True)
+    lesson.assessment = [
+        replacement
+        if item.get("transferKind") == kind and str(item.get("conceptId")) == str(concept_id)
+        else item
+        for item in lesson.assessment or []
+    ]
+    await _invalidate_signoffs(session, lesson.id, "checks")
+    await session.commit()
+    return await _transfer_set_response(session, lesson, concept_id)
 
 
 @router.post(
@@ -1277,7 +1514,7 @@ def _checks_material(
                 item["transferKind"] = raw["transferKind"]
                 item["transferContext"] = raw.get("transferContext")
                 item["sourceSegmentId"] = raw.get("sourceSegmentId")
-            authored = question.get("authoredBy") == "person"
+            authored = question.get("authoredBy") == "person" or set_approved(raw)
             inferred_level = (
                 item.get("masteryLevel") is not None
                 and item.get("masteryLevelAuthoredBy") != "person"
@@ -1444,6 +1681,12 @@ async def _approved_check_ids(session, lesson_id):
         ]
         for question in checkpoint_payloads(raw_questions, segment_key=segment_key)
         if question.get("authoredBy") == "person" and question.get("answerKey") is not None
+    }
+    # S40: a transfer set approved as a set stands on its own approval.
+    authored = authored | {
+        (str(lesson.id), str(item.get("id")))
+        for item in ((lesson.assessment or []) if lesson is not None else [])
+        if isinstance(item, dict) and set_approved(item)
     }
     if not material:
         return authored

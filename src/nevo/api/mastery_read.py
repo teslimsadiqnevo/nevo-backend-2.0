@@ -7,8 +7,9 @@ Teacher and admin, per learner: all three level states for each concept, as
 drawn in the By Level design, with reading beside them and never as a level.
 
 Class teacher, per class (S29): the same per-learner read for every pupil in
-one class at once, in a fixed number of queries. Only a teacher assigned to
-the class may read it.
+one class at once, in a fixed number of queries, with the class's own state
+per level per concept beside them (S60). Only a teacher assigned to the
+class may read it.
 
 Reports, per year group on a concept: how many learners stand at each level,
 under the same floor as every other year-group figure. Below it the counts
@@ -24,6 +25,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, status
+from pydantic import Field
 from sqlalchemy import func, select
 
 from nevo.api.auth import PrincipalDependency
@@ -70,6 +72,12 @@ class ClassLearnerMasteryRead(CamelResponse):
 
 class ClassMasteryRead(CamelResponse):
     class_id: UUID
+    #: The class's own state per level per concept, decided by the engine
+    #: (S60, L113), in the same shape as a pupil's so one component draws
+    #: both. A concept appears when any pupil has evidence on it; a level
+    #: appears when any pupil was observed at it. See nevo.mastery.read for
+    #: the rule.
+    concepts: list[ConceptMasteryRead] = Field(default_factory=list)
     #: Every pupil enrolled in the class, evidence or not.
     students: list[ClassLearnerMasteryRead]
 
@@ -167,6 +175,7 @@ async def class_mastery(
     )
     return ClassMasteryRead(
         class_id=class_id,
+        concepts=[concept_read(item) for item in read.class_concepts(reads)],
         students=[
             ClassLearnerMasteryRead(
                 student_id=pupil.id,

@@ -67,3 +67,18 @@ def test_the_engine_word_knowledge_never_leaves() -> None:
     )
     assert read.level_from_engine("knowledge") == "knowing_and_understanding"
     assert read.level_from_engine("analysis") == "analysis_and_evaluation"
+
+
+def test_a_class_state_is_the_majority_and_working_between() -> None:
+    """S60: the class's state per level, decided by the engine (L113)."""
+    from nevo.mastery.read import class_level_state, class_reading_state
+
+    assert class_level_state([]) is None
+    assert class_level_state(["reached", "reached", "not"]) == "reached"
+    assert class_level_state(["reached", "not"]) == "working"
+    assert class_level_state(["not", "not", "working"]) == "not"
+    assert class_level_state(["working", "reached", "not"]) == "working"
+    assert class_reading_state([]) is None
+    assert class_reading_state(["support", "at"]) == "support"
+    assert class_reading_state(["none", "none", "at"]) == "none"
+    assert class_reading_state(["at", "at", "support"]) == "at"

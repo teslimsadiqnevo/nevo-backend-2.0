@@ -274,3 +274,74 @@ async def cohort_counts(
         at_level={level: highest.get(level, 0) for level in LEVELS},
         not_yet=highest.get(None, 0),
     )
+
+
+# A class's own state (S60, L113). Decided here, from the per-pupil states
+# above, so the app never adds pupils up itself. The edges are this module's
+# reading of the ruling and live only here:
+#
+#   per level, over the pupils with a state at that level
+#     reached   more than half of them reached it
+#     not       more than half of them are `not`
+#     working   anything else: the class is part-way
+#     (absent)  no pupil observed at that level
+#
+#   reading, over the pupils with a reading state on the concept
+#     support   at least half need support: half a class held back by the
+#               text is the class's reading problem, not a few pupils'
+#     none      more than half met it only in very light-reading material
+#     at        anything else
+
+
+def class_level_state(states: list[LevelState]) -> LevelState | None:
+    if not states:
+        return None
+    counts = Counter(states)
+    if counts["reached"] * 2 > len(states):
+        return "reached"
+    if counts["not"] * 2 > len(states):
+        return "not"
+    return "working"
+
+
+def class_reading_state(states: list[ReadingState]) -> ReadingState | None:
+    if not states:
+        return None
+    counts = Counter(states)
+    if counts["support"] * 2 >= len(states):
+        return "support"
+    if counts["none"] * 2 > len(states):
+        return "none"
+    return "at"
+
+
+def class_concepts(reads: dict[UUID, list[ConceptRead]]) -> list[ConceptRead]:
+    """One ConceptRead per concept any pupil has evidence on, for the class."""
+
+    names: dict[UUID, str] = {}
+    levels: dict[UUID, dict[Level, list[LevelState]]] = {}
+    reading: dict[UUID, list[ReadingState]] = {}
+    for items in reads.values():
+        for item in items:
+            names[item.concept_id] = item.concept_name
+            per_level = levels.setdefault(item.concept_id, {})
+            for level, state in item.levels.items():
+                per_level.setdefault(level, []).append(state)
+            if item.reading is not None:
+                reading.setdefault(item.concept_id, []).append(item.reading)
+    result = []
+    for concept_id, name in names.items():
+        decided: dict[Level, LevelState] = {}
+        for level in LEVELS:
+            decision = class_level_state(levels.get(concept_id, {}).get(level, []))
+            if decision is not None:
+                decided[level] = decision
+        result.append(
+            ConceptRead(
+                concept_id=concept_id,
+                concept_name=name,
+                levels=decided,
+                reading=class_reading_state(reading.get(concept_id, [])),
+            )
+        )
+    return sorted(result, key=lambda item: item.concept_name.casefold())

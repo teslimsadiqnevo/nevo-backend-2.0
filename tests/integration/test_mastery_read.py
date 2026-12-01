@@ -364,3 +364,36 @@ def test_the_class_read_is_for_its_teacher_only(me):
     assert _get(sessions, path, admin, "senco_admin").status_code == 403
     assert _get(sessions, path, child, "student").status_code == 403
     assert _get(sessions, path, other_teacher, "teacher").status_code == 404
+
+
+def test_the_class_has_a_state_per_level_decided_here(me):
+    """S60, L113: the class's own state per level per concept, decided by the
+    engine and not added up in the app. More than half the pupils observed at
+    a level reached it: reached. More than half not: not. Otherwise working.
+    Reading the same way. Still no numbers."""
+
+    _, _, sessions = me
+    admin, (first, second, third), concept = _school_with(sessions, learners=3)
+    teacher, class_id = _teacher_of(sessions, admin)
+    reached, working, missed = (0.9, 2, 0, 3), (0.4, 1, 0, 2), (0.2, 0, 0, 2)
+    _levels(
+        sessions,
+        first,
+        concept,
+        {"knowledge": reached, "application": working, "analysis": missed},
+        reading=0.3,
+    )
+    _levels(sessions, second, concept, {"knowledge": reached, "application": missed}, reading=0.9)
+    _levels(sessions, third, concept, {"knowledge": missed}, reading=0.3)
+
+    body = _get(sessions, f"/api/v1/classes/{class_id}/mastery", teacher, "teacher").json()
+
+    (summary,) = body["concepts"]
+    assert summary["conceptId"] == str(concept)
+    assert summary["levels"] == {
+        "knowing_and_understanding": "reached",
+        "application": "working",
+        "analysis_and_evaluation": "not",
+    }
+    assert summary["reading"] == "support"
+    assert _numbers(body) == []

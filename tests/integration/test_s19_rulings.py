@@ -211,3 +211,53 @@ def test_the_students_list_names_each_guardian(me):
     (row,) = [item for item in response.json() if item["id"] == str(child_id)]
     # The parent's own name once they have an account, the school's otherwise.
     assert sorted(row["guardianNames"]) == ["Funmi Ade", "Tunde Ade"]
+
+
+# -- S5 R10 -------------------------------------------------------------------
+
+
+def test_the_class_form_has_option_lists(me):
+    _, _, sessions = me
+    from nevo.api.auth import authenticated_principal
+    from nevo.api.dependencies import database_session
+    from nevo.api.product_admin import router
+    from nevo.auth.entities import AuthPrincipal
+    from nevo.db.models.account import Class, User
+
+    admin_id = _school_admin(sessions, academic_config={"current_academic_session": "2026/2027"})
+
+    async def seed():
+        async with sessions.begin() as session:
+            admin = await session.get(User, admin_id)
+            session.add(
+                Class(
+                    school_id=admin.school_id,
+                    name="JSS 1G",
+                    section="G",
+                    academic_session="2020/2021",
+                )
+            )
+
+    asyncio.run(seed())
+    app = __import__("fastapi").FastAPI()
+    app.include_router(router)
+
+    async def db():
+        async with sessions() as session:
+            yield session
+
+    app.dependency_overrides[database_session] = db
+    app.dependency_overrides[authenticated_principal] = lambda: AuthPrincipal(
+        user_id=admin_id, role="other_admin", session_id=uuid.uuid4()
+    )
+
+    async def read():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://t"
+        ) as client:
+            return await client.get("/api/v1/classes/options")
+
+    body = asyncio.run(read()).json()
+    assert body["sections"] == ["A", "B", "C", "D", "E", "F", "G"]
+    assert body["academicSessions"] == ["2027/2028", "2026/2027", "2025/2026", "2020/2021"]
+    assert body["defaultAcademicSession"] == "2026/2027"

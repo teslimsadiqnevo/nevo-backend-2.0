@@ -643,6 +643,52 @@ async def accept_dpa(
     return await _dpa_response(session, acceptance)
 
 
+class ClassOptionsResponse(CamelResponse):
+    """What the class form's two pickers offer. S5 R10."""
+
+    #: A to F, then any other section this school already uses.
+    sections: list[str]
+    #: Last year, this year and next, then any other year this school's
+    #: classes are filed under; newest first.
+    academic_sessions: list[str]
+    #: The year new classes default to: the school's own (L75) or today's.
+    default_academic_session: str
+
+
+@router.get("/classes/options", response_model=ClassOptionsResponse)
+async def class_options(
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+) -> ClassOptionsResponse:
+    """Option lists for a class's section and academic session. S5 R10."""
+
+    user = await require_school_actor(session, principal)
+    default = await _default_session(session, user)
+    used = (
+        await session.execute(
+            select(Class.section, Class.academic_session).where(
+                Class.school_id == user.school_id, Class.archived_at.is_(None)
+            )
+        )
+    ).all()
+    sections = list("ABCDEF")
+    for section, _ in used:
+        tidy = (section or "").strip().upper()
+        if tidy and tidy not in sections:
+            sections.append(tidy)
+    try:
+        start = int(default.split("/")[0])
+    except ValueError:
+        start = int(academic_session(datetime.now(UTC).date()).split("/")[0])
+    years = {f"{year}/{year + 1}" for year in (start - 1, start, start + 1)}
+    years.update(item for _, item in used if item)
+    return ClassOptionsResponse(
+        sections=sections,
+        academic_sessions=sorted(years, reverse=True),
+        default_academic_session=default,
+    )
+
+
 @router.get("/classes", response_model=list[ClassSummaryResponse])
 async def list_classes(
     principal: PrincipalDependency,

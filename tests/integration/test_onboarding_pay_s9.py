@@ -25,7 +25,7 @@ def _uploaded_school(sessions):
     async def run():
         async with sessions.begin() as session:
             school = School(
-                name="S9", school_code=uuid.uuid4().hex[:4].upper(), school_url_slug=f"s9-{tag}"
+                name="S9", school_code=uuid.uuid4().hex[:10].upper(), school_url_slug=f"s9-{tag}"
             )
             session.add(school)
             await session.flush()

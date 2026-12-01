@@ -29,7 +29,7 @@ def _paid_school_awaiting_activation(sessions):
         async with sessions.begin() as session:
             school = School(
                 name="S53",
-                school_code=uuid.uuid4().hex[:4].upper(),
+                school_code=uuid.uuid4().hex[:10].upper(),
                 school_url_slug=f"s53-{tag}",
             )
             session.add(school)

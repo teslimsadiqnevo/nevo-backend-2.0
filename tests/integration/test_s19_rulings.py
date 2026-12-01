@@ -26,7 +26,7 @@ def _school_admin(sessions, *, academic_config=None):
         async with sessions.begin() as session:
             school = School(
                 name="S19",
-                school_code=uuid.uuid4().hex[:4].upper(),
+                school_code=uuid.uuid4().hex[:10].upper(),
                 school_url_slug=f"s19-{tag}",
                 academic_config=academic_config or {},
             )

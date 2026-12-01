@@ -86,10 +86,10 @@ def test_the_transfer_out_of_nigeria_is_its_own_consent() -> None:
     assert ConsentType.CROSS_BORDER_TRANSFER is not ConsentType.DATA_PROCESSING
 
 
-def test_a_parent_is_asked_both_questions_by_default() -> None:
-    assert DEFAULT_REQUESTED_CONSENT == frozenset(
-        {ConsentType.DATA_PROCESSING, ConsentType.CROSS_BORDER_TRANSFER}
-    )
+def test_one_request_asks_one_thing_by_default() -> None:
+    # S42: a two-type request is one the parent page cannot take. The
+    # transfer outside Nigeria is asked as its own request (L108).
+    assert DEFAULT_REQUESTED_CONSENT == frozenset({ConsentType.DATA_PROCESSING})
 
 
 def test_nothing_is_pre_selected(spec: dict) -> None:
@@ -220,3 +220,20 @@ def test_the_consent_record_now_carries_the_missing_definition_fields() -> None:
         "confirmed_via",
         "confirmed_at",
     } <= columns
+
+
+def test_a_request_for_two_consents_is_refused() -> None:
+    from pydantic import ValidationError
+
+    from nevo.api.consent import ParentConsentRequest
+    from nevo.consent.service import ConsentService
+
+    assert "len(consent_types) > 1" in inspect.getsource(ConsentService.request_parent_consent)
+    with pytest.raises(ValidationError):
+        ParentConsentRequest.model_validate(
+            {
+                "parentContact": "parent@example.com",
+                "contactMethod": "email",
+                "consentTypes": ["data_processing", "cross_border_transfer"],
+            }
+        )

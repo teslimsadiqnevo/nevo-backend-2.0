@@ -47,10 +47,13 @@ from nevo.notifications.links import parent_consent_url
 PARENT_CONSENT_LIFETIME = timedelta(days=30)
 
 #: What a parent is asked for by default: the consent a learner cannot start
-#: without, and the transfer outside Nigeria as its own separate question.
-DEFAULT_REQUESTED_CONSENT = frozenset(
-    {ConsentType.DATA_PROCESSING, ConsentType.CROSS_BORDER_TRANSFER}
-)
+#: without, alone. One request asks one thing: the parent page answers each
+#: consent separately and refuses a request that asks about two (Lydia's
+#: ruling). From 4 Nov activation asked for this and the transfer outside
+#: Nigeria together, and every such link showed only "This request needs to
+#: come from your school again" (S42). Lydia's L108, 1 Dec: data processing
+#: alone at activation; the transfer is asked as its own request.
+DEFAULT_REQUESTED_CONSENT = frozenset({ConsentType.DATA_PROCESSING})
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -97,6 +100,10 @@ class ConsentService:
         contact_method: ParentContactMethod,
         consent_types: frozenset[ConsentType],
     ) -> QueuedParentConsentRequest:
+        if len(consent_types) > 1:
+            # The parent page answers one consent per request and refuses a
+            # link that asks about two: sending one to a parent is S42.
+            raise ValueError("A parent consent request asks about one consent type")
         normalized_name = " ".join(parent_name.split())
         normalized_contact = self._normalize_contact(
             parent_contact,
@@ -281,9 +288,9 @@ class ConsentService:
     ) -> frozenset[ConsentType]:
         """What a parent is asked about when the school names nothing.
 
-        Both of these, always. The transfer outside Nigeria is asked as its
-        own question - the parent may grant one and refuse the other, and a
-        screen that never shows the second cannot be answered affirmatively.
+        Data processing alone. The transfer outside Nigeria is its own
+        request, answered on its own, so a parent may grant one and refuse
+        the other (L108).
         """
 
         return consent_types or DEFAULT_REQUESTED_CONSENT

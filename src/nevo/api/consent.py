@@ -83,9 +83,12 @@ class ParentConsentRequest(BaseModel):
     parent_name: str = Field(default="", max_length=255)
     parent_contact: str = Field(min_length=3, max_length=255)
     contact_method: ParentContactMethod
+    #: One consent per request: the parent page answers each separately and
+    #: cannot take a request that asks about two (S42, L108).
     consent_types: set[ConsentType] = Field(
         default_factory=lambda: {ConsentType.DATA_PROCESSING},
         min_length=1,
+        max_length=1,
     )
 
 

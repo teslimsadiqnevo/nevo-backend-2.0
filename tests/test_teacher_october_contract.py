@@ -26,7 +26,7 @@ async def test_class_teacher_can_read_profile_without_support_grant(monkeypatch)
         id=student_id, first_name="Amara", last_name="Demo", age_band=None, date_of_birth=None
     )
     session = SimpleNamespace(
-        get=AsyncMock(return_value=student), scalar=AsyncMock(side_effect=[None, 0])
+        get=AsyncMock(return_value=student), scalar=AsyncMock(side_effect=[None, 0, 0])
     )
     result = await product_learning.student_profile(student_id, SimpleNamespace(), session)
     assert result["student"]["id"] == str(student_id)

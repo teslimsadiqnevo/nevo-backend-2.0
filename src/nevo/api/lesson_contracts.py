@@ -930,6 +930,44 @@ class CalculationMiniStep(BaseModel):
         return self
 
 
+#: How one calculation step is set out on screen (S50). Separate from the
+#: scaffold, which is a drawing beside the working, not the working itself.
+CalculationLayout = Literal["table", "vertical", "equation", "grid", "formula"]
+CALCULATION_LAYOUTS: frozenset[str] = frozenset(
+    ("table", "vertical", "equation", "grid", "formula")
+)
+_LETTER = re.compile(r"[A-Za-z]")
+_OPERAND = re.compile(r"\d+(?:\.\d+)?")
+
+
+def step_layout(assembles: str, scaffold_kind: str | None) -> CalculationLayout:
+    """The layout for a step nobody named one for.
+
+    In order: an array scaffold is worked on a grid and a place-value one in
+    a table; letters on either side of an equals sign make a formula; adding
+    or taking away numbers of two or more digits is set out vertically, in
+    columns; anything else is an equation on one line.
+    """
+
+    if scaffold_kind == "array":
+        return "grid"
+    if scaffold_kind == "place_value":
+        return "table"
+    text = assembles.replace("x", "*").replace("X", "*")
+    if "=" in assembles and _LETTER.search(text):
+        return "formula"
+    left = assembles.split("=", 1)[0]
+    operands = _OPERAND.findall(left)
+    if (
+        len(operands) >= 2
+        and re.search(r"[+\-\u2212]", left)
+        and not re.search(r"[*/\u00d7\u00f7xX]", left)
+        and any(len(operand.split(".")[0]) >= 2 for operand in operands)
+    ):
+        return "vertical"
+    return "equation"
+
+
 class CalculationStep(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
@@ -939,6 +977,10 @@ class CalculationStep(BaseModel):
     expected_input: Literal["selection", "numeric", "text", "drag"] = Field(alias="expectedInput")
     hint: str
     concept_explanation: str | None = Field(default=None, alias="conceptExplanation")
+    #: How the step is set out: table, vertical, equation, grid or formula.
+    #: Authored when the lesson gave one; otherwise derived by step_layout,
+    #: so every delivered step has one. S50.
+    layout: CalculationLayout | None = None
 
     #: The numbers in the prompt, for numerical support (S47). Derived.
     @computed_field  # type: ignore[prop-decorator]
@@ -1280,6 +1322,14 @@ class CalculationVariant(BaseModel):
     #: when this calculation is worked through in numbers alone.
     manipulative: Manipulative | None = None
     completion_statement: str = Field(alias="completionStatement")
+
+    @model_validator(mode="after")
+    def every_step_has_a_layout(self):
+        kind = self.scaffold.kind if self.scaffold is not None else None
+        for step in self.steps:
+            if step.layout is None:
+                step.layout = step_layout(step.assembles or step.equation_state, kind)
+        return self
 
     @model_validator(mode="after")
     def markable_steps(self):

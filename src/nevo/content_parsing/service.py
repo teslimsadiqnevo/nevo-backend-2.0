@@ -2211,6 +2211,14 @@ def _validated_calculation_variant(
                 "answer": step_answer,
                 "options": options,
                 "unit": str(step.get("unit") or "").strip() or None,
+                # S50: kept when the lesson named one we know; otherwise the
+                # contract derives it.
+                "layout": (
+                    str(step.get("layout"))
+                    if str(step.get("layout"))
+                    in {"table", "vertical", "equation", "grid", "formula"}
+                    else None
+                ),
                 "confirmationText": str(step.get("confirmationText") or "").strip(),
                 "visualUpdate": str(step.get("visualUpdate") or "").strip(),
                 "equationState": str(step.get("equationState") or "").strip(),

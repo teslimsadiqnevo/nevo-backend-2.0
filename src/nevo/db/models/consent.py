@@ -105,6 +105,12 @@ class ParentLink(Base):
         server_default=func.now(),
         onupdate=func.now(),
     )
+    #: When this guardian last opened their child's learning evidence (D02b),
+    #: so the screen can mark what is new since (S57).
+    evidence_viewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
 
 
 class ConsentInvitation(Base):

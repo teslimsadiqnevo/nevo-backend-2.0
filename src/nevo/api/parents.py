@@ -6,13 +6,14 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.response_models import CamelResponse
 from nevo.consent.entities import ParentChildView
 from nevo.content_parsing.concept_names import readable_concept_name
+from nevo.db.models.consent import ParentLink
 from nevo.db.models.frontend_support import Concept
 from nevo.db.models.mastery import StudentConceptLevelMastery, StudentConceptScheduling
 from nevo.db.models.out_of_school import OutOfSchoolLearning
@@ -161,6 +162,14 @@ class ParentLearningEvidence(CamelResponse):
     strengthened_concepts: list[StrengthenedConcept]
     scheduled_returns: list[ScheduledConceptReturn]
     out_of_school_learning: list[ReportedOutsideWork]
+    last_viewed_at: datetime | None = Field(
+        default=None,
+        description=(
+            "When this parent last opened this child's learning evidence, before "
+            "this read; null the first time. Each read records a view unless "
+            "markViewed=false (S57)."
+        ),
+    )
 
 
 @router.get(
@@ -171,8 +180,22 @@ async def parent_learning_evidence(
     parent_id: ParentDependency,
     session: DatabaseSession,
     service: ParentInsightDependency,
+    mark_viewed: Annotated[bool, Query(alias="markViewed")] = True,
 ) -> ParentLearningEvidence:
     await service.require_linked_child(parent_id=parent_id, student_id=student_id)
+    link_matches = (ParentLink.parent_id == parent_id, ParentLink.student_id == student_id)
+    last_viewed_at = await session.scalar(
+        select(func.max(ParentLink.evidence_viewed_at)).where(*link_matches)
+    )
+    if mark_viewed:
+        # updated_at kept as it was: opening a screen is not a change to the
+        # link, and updated_at is what the school's guardian list reads.
+        await session.execute(
+            update(ParentLink)
+            .where(*link_matches)
+            .values(evidence_viewed_at=datetime.now(UTC), updated_at=ParentLink.updated_at)
+        )
+        await session.commit()
     strengthened = (
         await session.execute(
             select(StudentConceptLevelMastery, Concept)
@@ -215,6 +238,7 @@ async def parent_learning_evidence(
         )
     return ParentLearningEvidence(
         student_id=student_id,
+        last_viewed_at=last_viewed_at,
         strengthened_concepts=list(by_concept.values()),
         scheduled_returns=[
             ScheduledConceptReturn(

@@ -992,10 +992,69 @@ async def correct_derived_classes(
             elif correction.rename_to:
                 row.class_name = parse_class_name(correction.rename_to).name
                 row.normalised_class_name = normalise_class_name(correction.rename_to)
+    await _follow_pinned_classes(session, actor.school_id, rows)
     await session.flush()
     state = await _state_for(session, record)
     await session.commit()
     return state
+
+
+async def _follow_pinned_classes(
+    session: AsyncSession, school_id: UUID | None, rows: list[OnboardingRow]
+) -> None:
+    """Carry an edit made after Confirm through to the classes Confirm made.
+
+    S34. Since T18 a row keeps its class by id, so a rename after Confirm no
+    longer splits a class - but it also never reached the class: the live
+    class kept its old name. A drop left an empty class on the school, and a
+    merge left the children in the class they were merged out of. Before
+    activation nobody is enrolled or assigned, so the classes can follow.
+
+    Per name the rows now carry: an existing class of that name takes them
+    (a merge), otherwise the class they were in is renamed. A class no
+    counted row points at any more is archived.
+    """
+
+    pinned = [row for row in rows if getattr(row, "class_id", None) is not None]
+    if not pinned:
+        return
+    before = {row.class_id for row in pinned}
+    classes = {
+        item.id: item for item in await session.scalars(select(Class).where(Class.id.in_(before)))
+    }
+    groups: dict[str, list[OnboardingRow]] = {}
+    for row in pinned:
+        if row.countable and row.normalised_class_name:
+            groups.setdefault(row.normalised_class_name, []).append(row)
+    for key, members in groups.items():
+        held = [classes[row.class_id] for row in members if row.class_id in classes]
+        if not held:
+            continue
+        target = await session.scalar(
+            select(Class).where(
+                Class.school_id == school_id,
+                Class.academic_session == held[0].academic_session,
+                Class.normalised_name == key,
+                Class.archived_at.is_(None),
+            )
+        )
+        if target is None:
+            # The class most of these rows are in takes the new name.
+            target = max(held, key=lambda item: sum(1 for c in held if c.id == item.id))
+            parsed = parse_class_name(members[0].class_name or key)
+            target.name = parsed.name
+            target.year_group = parsed.year_group
+            target.section = parsed.section
+            await session.flush()
+        for row in members:
+            row.class_id = target.id
+    still = {row.class_id for row in rows if row.countable and row.class_id is not None}
+    now = datetime.now(UTC)
+    for class_id in before - still:
+        held_class = classes.get(class_id)
+        if held_class is not None and held_class.archived_at is None:
+            held_class.archived_at = now
+    await session.flush()
 
 
 @router.post("/classes/merges", response_model=OnboardingState)
@@ -1057,6 +1116,7 @@ async def decide_class_merges(
     # Reassigned rather than mutated: SQLAlchemy does not track a change made
     # inside a JSONB dict, so a mutated one is silently not saved.
     record.class_merge_decisions = decided
+    await _follow_pinned_classes(session, actor.school_id, rows)
     await session.flush()
     state = await _state_for(session, record)
     await session.commit()

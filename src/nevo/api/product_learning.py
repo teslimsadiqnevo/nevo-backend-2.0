@@ -1817,6 +1817,67 @@ async def cancel_assignment(
     await session.commit()
 
 
+async def _resume_point(
+    session: DatabaseSession, student_id: UUID, lesson_id: UUID, position: int
+) -> dict[str, object] | None:
+    """Where the child stopped, in words, and whether at a check not yet passed.
+
+    position is the saved segmentPosition, which is sequence_order - 1. A
+    check counts as unpassed when it was answered in this lesson and never
+    answered correctly: a part the child had not reached the check of yet is
+    simply where they were reading.
+    """
+
+    from nevo.api.lesson_review import approved_check_ids
+
+    parts = [
+        segment
+        for segment in await session.scalars(
+            select(LessonSegment)
+            .where(LessonSegment.lesson_id == lesson_id)
+            .order_by(LessonSegment.sequence_order, LessonSegment.id)
+        )
+        if "safety_hold" not in (segment.review_reasons or [])
+    ]
+    here = next((part for part in parts if part.sequence_order == position + 1), None)
+    if here is None:
+        return None
+    number = parts.index(here) + 1
+    title = (here.title or "").strip() or None
+    label = f"Part {number} of {len(parts)}" + (f": {title}" if title else "")
+    approved = await approved_check_ids(session, lesson_id)
+    checks = [
+        str(item.get("id"))
+        for item in here.comprehension_checkpoints or []
+        if (str(here.id), str(item.get("id"))) in approved
+    ]
+    unpassed = None
+    if checks:
+        marks = (
+            await session.execute(
+                select(LessonQuestionAttempt.question_id, LessonQuestionAttempt.correct).where(
+                    LessonQuestionAttempt.student_id == student_id,
+                    LessonQuestionAttempt.lesson_id == lesson_id,
+                    LessonQuestionAttempt.segment_id == here.id,
+                    LessonQuestionAttempt.question_id.in_(checks),
+                    LessonQuestionAttempt.correct.is_not(None),
+                )
+            )
+        ).all()
+        answered = {question for question, _ in marks}
+        passed = {question for question, correct in marks if correct}
+        unpassed = next((q for q in checks if q in answered and q not in passed), None)
+    return {
+        "segmentId": str(here.id),
+        "partNumber": number,
+        "partCount": len(parts),
+        "partTitle": title,
+        "label": label,
+        "stoppedAtUnpassedCheck": unpassed is not None,
+        "unpassedCheckQuestionId": unpassed,
+    }
+
+
 @router.post(
     "/lessons/{lesson_id}/session",
     response_model=LessonSessionResponse,
@@ -1836,6 +1897,17 @@ async def start_lesson_session(
     principal: PrincipalDependency,
     session: DatabaseSession,
     consent: StudentLearningConsent = None,
+    start_again: Annotated[
+        bool,
+        Query(
+            alias="startAgain",
+            description=(
+                "Begin an unfinished lesson again from the first part: the open sitting "
+                "is closed as exited and a new one starts at segmentPosition 0. "
+                "Ignored for a completed lesson, which opens for review."
+            ),
+        ),
+    ] = False,
 ) -> dict[str, object]:
     del consent
     actor, _ = await _lesson_for_actor(lesson_id, principal, session)
@@ -1938,8 +2010,17 @@ async def start_lesson_session(
         )
         .order_by(LessonSession.started_at.desc())
     )
+    if start_again and progress is not None:
+        # S48: from the top. The open sitting ends as exited, the place and
+        # any half-done after-lesson check are forgotten, and the new sitting
+        # below starts at the first part.
+        progress.segment_position = 0
+        progress.module_position = 0
+        progress.check_position = None
+        progress.check_resumable_until = None
     if existing and (
-        existing.started_at.date() != datetime.now(UTC).date()
+        start_again
+        or existing.started_at.date() != datetime.now(UTC).date()
         or datetime.now(UTC) - existing.started_at >= timedelta(hours=10)
     ):
         existing.completion_status = LessonCompletionStatus.EXITED
@@ -1947,6 +2028,8 @@ async def start_lesson_session(
         existing = None
     if existing:
         await delivery_snapshot(session, actor, existing)
+        position = progress.segment_position if progress else 0
+        resume_point = await _resume_point(session, actor.id, lesson_id, position)
         await session.commit()
         return {
             "sessionId": str(existing.id),
@@ -1956,7 +2039,8 @@ async def start_lesson_session(
             "checkPosition": progress.check_position if progress else None,
             "checkResumableUntil": progress.check_resumable_until if progress else None,
             "deliveryState": delivery_for_read(existing),
-            "segmentPosition": progress.segment_position if progress else 0,
+            "segmentPosition": position,
+            "resumePoint": resume_point,
         }
     if (
         progress is not None
@@ -2016,8 +2100,16 @@ async def start_lesson_session(
     else:
         progress.session_id = record.id
         progress.status = "in_progress"
+    # Carried over from an earlier day's sitting: say where, unless the child
+    # asked to start again or is at the very start.
+    resume_point = (
+        await _resume_point(session, actor.id, lesson_id, progress.segment_position)
+        if not start_again and progress.segment_position
+        else None
+    )
     await session.commit()
     return {
+        "resumePoint": resume_point,
         "sessionId": str(record.id),
         "resumed": False,
         "depth": record.delivery_depth,

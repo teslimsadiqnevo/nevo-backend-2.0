@@ -764,9 +764,28 @@ class AssignmentUpdatedResponse(CamelResponse):
     available_from: datetime | None
 
 
+class ResumePointResponse(CamelResponse):
+    """Where a child stopped, for the "pick up where you left off" screen. S48."""
+
+    segment_id: UUID
+    #: 1-based, counted over the parts the child can see.
+    part_number: int
+    part_count: int
+    part_title: str | None = None
+    #: Ready to show: "Part 2 of 5: Fractions", or "Part 2 of 5" untitled.
+    label: str
+    #: The child answered a check in this part and has not passed it yet, so
+    #: Continue should reopen that check rather than move past it.
+    stopped_at_unpassed_check: bool = False
+    unpassed_check_question_id: str | None = None
+
+
 class LessonSessionResponse(CamelResponse):
     session_id: UUID
     resumed: bool
+    #: Where the child stopped, when this opens a lesson part-way through.
+    #: Null for a first start, a review, and after startAgain. S48.
+    resume_point: ResumePointResponse | None = None
     depth: Literal["standard", "lower"] = "standard"
     rerouted_from_session_id: UUID | None = None
     check_position: int | None = None

@@ -312,3 +312,44 @@ class GuardianInvitation(Base):
     guardian_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     guardian_contact: Mapped[str | None] = mapped_column(String(255), nullable=True)
     guardian_relationship: Mapped[str | None] = mapped_column(String(80), nullable=True)
+
+
+class ConsentWithdrawLink(Base):
+    """A parent's one-time link to withdraw one consent (L40, T20, S19 item 8).
+
+    Seven days, single use, and recorded against the consent it withdraws:
+    consent_record_id says which consent, used_at and parent_data_request_id
+    say when it was used and which rights-log entry it made.
+    """
+
+    __tablename__ = "consent_withdraw_links"
+    __table_args__ = (
+        UniqueConstraint("token_digest", name="uq_consent_withdraw_links_token_digest"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        primary_key=True,
+        server_default=text("gen_random_uuid()"),
+    )
+    token_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    consent_record_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("consent_records.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    parent_link_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("parent_links.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    parent_data_request_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("parent_data_requests.id", ondelete="SET NULL"),
+        nullable=True,
+    )

@@ -57,6 +57,30 @@ class ConsentHeld(CamelResponse):
     #: plainly, so a parent is never surprised by what a button does.
     stops_access: bool
     can_withdraw: bool
+    #: S44. True only for a withdrawn consent that can still be given back:
+    #: false once the child's data purge is scheduled or has run, whoever
+    #: withdrew it. Ownership is canWithdraw's question, not this one; the
+    #: restore button needs both.
+    restorable: bool = False
+
+
+def restorable(status: ConsentStatus, student: User | None) -> bool:
+    """Whether a consent in this state can still be given back.
+
+    A purge is scheduled once the learner's purpose ended (retention_due_at
+    is set by the database from purpose_ended_at) and done once it ran
+    (retention_purged_at), or the record was anonymised when an unanswered
+    request expired (anonymised_at). Restoring after any of those would put
+    a child back into processing whose data is going or gone.
+    """
+
+    if status is not ConsentStatus.WITHDRAWN or student is None:
+        return False
+    return (
+        student.retention_due_at is None
+        and student.retention_purged_at is None
+        and student.anonymised_at is None
+    )
 
 
 class ChildConsents(CamelResponse):
@@ -205,6 +229,7 @@ async def my_consents(
                         can_withdraw=await _can_withdraw(
                             session, link.student_id, parent_id, record
                         ),
+                        restorable=restorable(record.status, student),
                     )
                     for record in records
                 ],
@@ -368,7 +393,18 @@ async def _refuse_restoring_another_parents_consent(
     )
 
 
-@router.post("/consents/restore", response_model=RightOutcome)
+@router.post(
+    "/consents/restore",
+    response_model=RightOutcome,
+    responses={
+        409: {
+            "description": (
+                "nothing_to_restore, or consent_not_restorable: the child's data "
+                "purge is scheduled or has run (S44)"
+            )
+        }
+    },
+)
 async def restore_consent(
     payload: RestoreRequest,
     parent_id: ParentDependency,
@@ -390,6 +426,17 @@ async def restore_consent(
 
     student = await _own_child(session, parent_id, payload.student_id)
     now = datetime.now(UTC)
+    if not restorable(ConsentStatus.WITHDRAWN, student):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "consent_not_restorable",
+                "message": (
+                    "This permission can no longer be given back, because your "
+                    "child's information is being deleted. Speak to the school."
+                ),
+            },
+        )
     wanted = set(payload.consent_types or list(ConsentType))
     records = list(
         await session.scalars(

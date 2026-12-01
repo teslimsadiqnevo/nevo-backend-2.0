@@ -1,12 +1,12 @@
 """No-camera paper-work evidence, marked from approved steps without model judgment."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
@@ -18,6 +18,7 @@ from nevo.api.response_models import CamelResponse
 from nevo.content_parsing.answers import answer_matches
 from nevo.db.models.content import LessonSegment
 from nevo.db.models.paper_work import PaperWorkEvidence
+from nevo.db.models.product import LessonQuestionAttempt
 from nevo.db.models.signal_event import LessonSession
 
 router = APIRouter(prefix="/api/v1", tags=["learning product"])
@@ -55,17 +56,72 @@ class TypedPaperWorkResponse(CamelResponse):
     status: Literal["matched", "needs_work"]
     marks: list[PaperStepMark]
     recorded_at: datetime
-    counts_as_check_pass: Literal[False] = False
+    #: True when every step matched: the server has recorded the check as
+    #: passed, as a marked attempt like an online answer (S38, L94, L103).
+    #: The app never decides this.
+    counts_as_check_pass: bool = False
     source: Literal["typed_no_camera"] = "typed_no_camera"
 
 
+def _matched(row: PaperWorkEvidence) -> bool:
+    return all(mark["matched"] for mark in row.marks)
+
+
 def _response(row: PaperWorkEvidence) -> TypedPaperWorkResponse:
+    matched = _matched(row)
     return TypedPaperWorkResponse(
         evidence_id=row.id,
-        status="matched" if all(mark["matched"] for mark in row.marks) else "needs_work",
+        status="matched" if matched else "needs_work",
         marks=[PaperStepMark.model_validate(mark) for mark in row.marks],
         recorded_at=row.created_at,
+        counts_as_check_pass=matched,
     )
+
+
+async def _record_check_pass(
+    session, student, sitting: LessonSession, segment: LessonSegment, question: dict, row
+) -> None:
+    """The matched paper work is the check's pass, recorded as the check's attempt.
+
+    The same record an online answer makes, marked here, so the comprehension
+    gate, the help ladder and mastery treat it as they treat a correct
+    answer. The typed answers themselves are not kept: the attempt's answer
+    names the paper-work evidence it rests on instead.
+    """
+
+    from nevo.api.lesson_contracts import marking_key_version
+    from nevo.intelligence.comprehension import note_attempt
+    from nevo.intelligence.learning_runtime import apply_marked_attempt
+
+    attempt_number = int(
+        await session.scalar(
+            select(func.coalesce(func.max(LessonQuestionAttempt.attempt_number), 0) + 1).where(
+                LessonQuestionAttempt.session_id == sitting.id,
+                LessonQuestionAttempt.question_id == row.question_id,
+            )
+        )
+        or 1
+    )
+    attempt = LessonQuestionAttempt(
+        student_id=student.id,
+        lesson_id=sitting.lesson_id,
+        session_id=sitting.id,
+        question_id=row.question_id,
+        segment_id=segment.id,
+        source="checkpoint",
+        attempt_number=attempt_number,
+        question_snapshot={**question, "answeredOn": "typed_paper_work"},
+        answer={"typedPaperWorkEvidenceId": str(row.id)},
+        marking_key_version=marking_key_version(question),
+        server_verified_at=datetime.now(UTC),
+        correct=True,
+        hint_count=0,
+    )
+    session.add(attempt)
+    await session.flush()
+    if not question.get("isMiniStep"):
+        await note_attempt(session, sitting, segment, attempt)
+    await apply_marked_attempt(session, student, attempt)
 
 
 @router.post(
@@ -110,6 +166,9 @@ async def submit_typed_paper_work(
             ):
                 raise HTTPException(409, detail={"code": "paper_work_submission_conflict"})
             return _response(existing)
+    from nevo.intelligence.comprehension import require_gate
+
+    await require_gate(session, sitting, segment.sequence_order - 1)
     approved = await approved_check_ids(session, lesson_id)
     if (str(segment.id), payload.question_id) not in approved:
         raise HTTPException(409, detail={"code": "paper_work_steps_not_approved"})
@@ -144,6 +203,9 @@ async def submit_typed_paper_work(
         marks=marks,
     )
     session.add(row)
+    await session.flush()
+    if _matched(row):
+        await _record_check_pass(session, student, sitting, segment, question, row)
     await session.commit()
     await session.refresh(row)
     return _response(row)

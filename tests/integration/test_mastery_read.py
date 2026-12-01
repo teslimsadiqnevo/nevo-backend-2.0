@@ -252,6 +252,10 @@ def test_a_year_group_below_the_floor_is_withheld(me):
     assert body["suppressed"] is True
     assert body["withheldLabel"] == "Too few to report"
     assert "atLevel" not in body and "notYet" not in body
+    # S37: the real number under the floor is what suppression hides, and
+    # the floor beside it would only invite working it out.
+    assert "learnerCount" not in body
+    assert "reportingFloor" not in body
 
 
 def _teacher_of(sessions, school_admin_id, *, assign=True):

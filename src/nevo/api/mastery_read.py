@@ -12,7 +12,8 @@ the class may read it.
 
 Reports, per year group on a concept: how many learners stand at each level,
 under the same floor as every other year-group figure. Below it the counts
-are withheld and say so, rather than reading as zeros.
+are withheld and say so, rather than reading as zeros, and the learner count
+and the floor are left out as well (S37).
 
 No probability, score or percentage is returned by either.
 """
@@ -77,9 +78,12 @@ class CohortMasteryRead(CamelResponse):
     year_group: str
     concept_id: UUID
     concept_name: str
-    #: Learners in the year group with any evidence on the concept.
-    learner_count: int
-    reporting_floor: int
+    #: Learners in the year group with any evidence on the concept. Omitted
+    #: when suppressed: the number under the floor is what is withheld (S37).
+    learner_count: int | None = None
+    #: The floor the counts are held to. Omitted when suppressed too, so a
+    #: withheld answer carries nothing to work the number back out from.
+    reporting_floor: int | None = None
     suppressed: bool
     #: Each learner once, at the highest level reached in order. Null when
     #: suppressed.
@@ -214,13 +218,13 @@ async def year_group_concept_mastery(
         "year_group": label,
         "concept_id": concept_id,
         "concept_name": readable_concept_name(concept.name),
-        "learner_count": counts.learner_count,
-        "reporting_floor": REPORTING_FLOOR,
     }
     if counts.learner_count < REPORTING_FLOOR:
         return CohortMasteryRead(**base, suppressed=True, withheld_label=WITHHELD_LABEL)
     return CohortMasteryRead(
         **base,
+        learner_count=counts.learner_count,
+        reporting_floor=REPORTING_FLOOR,
         suppressed=False,
         at_level=dict(counts.at_level),
         not_yet=counts.not_yet,

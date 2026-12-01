@@ -20,7 +20,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from nevo.domain.intelligence.vocabulary import BreakType
 from nevo.domain.signal_events.vocabulary import SignalEventType
+
+#: Every break type the signals route accepts, stop_for_day included (S28).
+_BREAK_TYPE = "breakType: " + "|".join(member.value for member in BreakType)
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,25 +73,25 @@ SIGNAL_CONTRACTS: dict[SignalEventType, SignalContract] = {
         "The child tries to leave mid-lesson.", ("segmentId",)
     ),
     SignalEventType.BREAK_SUGGESTED: SignalContract(
-        "Nevo offered a break.", ("breakType: micro|movement|consolidation|full", "trigger")
+        "Nevo offered a break.", (_BREAK_TYPE, "trigger")
     ),
     SignalEventType.BREAK_TAKEN: SignalContract(
         "The child accepted an offered break.",
-        ("breakType: micro|movement|consolidation|full", "trigger"),
+        (_BREAK_TYPE, "trigger"),
     ),
     SignalEventType.BREAK_DECLINED: SignalContract(
         "The child refused an offered break. Without this the engine cannot "
         'tell "not now" from no answer and may offer again a minute later.',
-        ("breakType: micro|movement|consolidation|full", "trigger"),
+        (_BREAK_TYPE, "trigger"),
     ),
     SignalEventType.BREAK_START: SignalContract(
         "A break actually began.",
-        ("breakType: micro|movement|consolidation|full", "trigger"),
+        (_BREAK_TYPE, "trigger"),
     ),
     SignalEventType.BREAK_END: SignalContract(
         "A break ended. With break_start this is how long it lasted, which is "
         "the part that says whether it helped.",
-        ("breakType: micro|movement|consolidation|full", "trigger", "durationMs"),
+        (_BREAK_TYPE, "trigger", "durationMs"),
     ),
     SignalEventType.FEELING_CHECKIN: SignalContract(
         "The child answers the consolidation break's question about how they are getting on.",

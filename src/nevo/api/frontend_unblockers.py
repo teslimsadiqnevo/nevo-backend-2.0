@@ -26,6 +26,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 from sqlalchemy import and_, false, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from nevo.access import accessible_lessons_page, accessible_lessons_query
@@ -206,6 +207,12 @@ class CurrentUserResponse(BaseModel):
     subjects: list[str] = Field(default_factory=list)
     profile_image_url: str | None = Field(default=None, alias="profileImageUrl")
     avatar_tone: str | None = Field(default=None, alias="avatarTone")
+    #: What this person calls their job, as they wrote it ("Head of Maths").
+    #: Null until they set one. S32.
+    role_title: str | None = Field(default=None, alias="roleTitle")
+    #: When they last saved their own profile (PATCH /users/me). Null if they
+    #: never have. S32.
+    profile_saved_at: datetime | None = Field(default=None, alias="profileSavedAt")
 
 
 def _camel(value: str) -> str:
@@ -333,6 +340,8 @@ class ProfilePatch(BaseModel):
     #: The name a child chooses for themselves. Send "" to clear it and fall
     #: back to the roster name. Ask B35.
     preferred_name: str | None = Field(default=None, alias="preferredName", max_length=60)
+    #: Their job as they describe it. Send "" to clear. S32.
+    role_title: str | None = Field(default=None, alias="roleTitle", max_length=100)
 
 
 class ProfilePhotoResponse(BaseModel):
@@ -766,9 +775,14 @@ async def current_user_profile(
     session: DatabaseSession,
 ) -> CurrentUserResponse:
     user = await session.get(User, principal.user_id)
-    school = await session.get(School, user.school_id) if user and user.school_id else None
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    return await _current_user(session, user)
+
+
+async def _current_user(session: AsyncSession, user: User) -> CurrentUserResponse:
+    school = await session.get(School, user.school_id) if user.school_id else None
+    saved = (user.preferences or {}).get("profileSavedAt")
     return CurrentUserResponse(
         user_id=user.id,
         role=user.role.value,
@@ -790,6 +804,8 @@ async def current_user_profile(
         profileImageUrl=user.preferences.get("profileImageUrl"),
         avatarTone=user.avatar_tone,
         preferredName=user.preferred_name,
+        roleTitle=user.preferences.get("roleTitle"),
+        profileSavedAt=datetime.fromisoformat(saved) if isinstance(saved, str) else None,
     )
 
 
@@ -838,30 +854,15 @@ async def update_current_user_profile(
         user.avatar_tone = (payload.avatar_tone or "").strip() or None
     if "preferred_name" in changes:
         user.preferred_name = (payload.preferred_name or "").strip() or None
+    if "role_title" in changes:
+        user.preferences = {
+            **user.preferences,
+            "roleTitle": " ".join((payload.role_title or "").split()) or None,
+        }
+    # Every save, whatever it touched: "last saved" is about the save. S32.
+    user.preferences = {**user.preferences, "profileSavedAt": datetime.now(UTC).isoformat()}
     await session.commit()
-    school = await session.get(School, user.school_id) if user.school_id else None
-    return CurrentUserResponse(
-        user_id=user.id,
-        role=user.role.value,
-        first_name=user.first_name,
-        last_name=user.last_name,
-        display_name=_display_name(user),
-        email=user.email,
-        school=(
-            SchoolSummary(
-                id=school.id,
-                name=school.name,
-                slug=school.school_url_slug,
-                code=school.school_code,
-            )
-            if school
-            else None
-        ),
-        subjects=await _subjects_for_user(session, user),
-        profileImageUrl=user.preferences.get("profileImageUrl"),
-        avatarTone=user.avatar_tone,
-        preferredName=user.preferred_name,
-    )
+    return await _current_user(session, user)
 
 
 @router.post(

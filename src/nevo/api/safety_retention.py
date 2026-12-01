@@ -5,7 +5,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import or_, select
 
 from nevo.api.auth import PrincipalDependency
@@ -13,7 +13,7 @@ from nevo.api.dependencies import DatabaseSession
 from nevo.api.learning_support import require_learning_support
 from nevo.api.product_common import require_school_actor
 from nevo.api.response_models import CamelResponse
-from nevo.db.models.account import User
+from nevo.db.models.account import Class, StudentClassEnrollment, User
 from nevo.db.models.retention import LearnerPurgeReceipt
 from nevo.db.models.safety import ContentSafetyEvent, SafetyReviewAccess
 
@@ -183,6 +183,12 @@ class SafetyEventResponse(CamelResponse):
     acknowledged_by: UUID | None
     student_name: str
     acknowledged_by_name: str | None
+    #: S56: the child's current class, so a holder knows whose class it is
+    #: without opening the record. The first by name when they are in more
+    #: than one (all are in class_names); null when in none.
+    class_id: UUID | None = None
+    class_name: str | None = None
+    class_names: list[str] = Field(default_factory=list)
 
 
 #: A finding an adult has to act on.
@@ -222,6 +228,27 @@ async def _safeguarding_actor(session, principal):
     return actor
 
 
+async def _classes(session, student_id):
+    """S56: the child's current (unarchived) classes, by name."""
+    if student_id is None:
+        return {}
+    rows = (
+        await session.execute(
+            select(Class.id, Class.name)
+            .join(StudentClassEnrollment, StudentClassEnrollment.class_id == Class.id)
+            .where(StudentClassEnrollment.student_id == student_id, Class.archived_at.is_(None))
+            .order_by(Class.name)
+        )
+    ).all()
+    if not rows:
+        return {}
+    return {
+        "class_id": rows[0].id,
+        "class_name": rows[0].name,
+        "class_names": [r.name for r in rows],
+    }
+
+
 async def _event(session, row):
     student = await session.get(User, row.student_id)
     reviewer = await session.get(User, row.acknowledged_by) if row.acknowledged_by else None
@@ -229,8 +256,10 @@ async def _event(session, row):
         **{
             name: getattr(row, name)
             for name in SafetyEventResponse.model_fields
-            if name not in {"student_name", "acknowledged_by_name"}
+            if name
+            not in {"student_name", "acknowledged_by_name", "class_id", "class_name", "class_names"}
         },
+        **await _classes(session, row.student_id),
         student_name=" ".join(filter(None, (student.first_name, student.last_name))),
         acknowledged_by_name=(
             " ".join(filter(None, (reviewer.first_name, reviewer.last_name))) if reviewer else None

@@ -101,6 +101,10 @@ def test_safeguarding_queue_is_role_scoped_content_free_and_acknowledged(runtime
     event = result.json()[0]
     assert event["id"] == str(event_id)
     assert "question" not in event and "response" not in event
+    # S56: whose class the child is in, without opening the record.
+    assert "P4" in event["classNames"]
+    assert event["className"] == event["classNames"][0]
+    assert event["classId"]
     first = runtime.client.post(f"{url}/{event_id}/acknowledge")
     assert first.status_code == 200, first.text
     assert first.json()["acknowledgedBy"] == str(actor_id)
@@ -202,6 +206,12 @@ def test_concurrent_holder_removals_preserve_one_active_holder(runtime):
                 return error.detail["code"]
 
         results = await asyncio.gather(remove(admin_id), remove(runtime.ids["teacher"]))
-        assert sorted(results) == ["last_learning_support_holder", "removed"]
+        # One goes, one stays. Since L86 (S41) the administrator is refused as
+        # the last admin holder; if the teacher's removal lands first it is
+        # also the last holder outright, so either code is the right refusal.
+        assert "removed" in results
+        refused = [result for result in results if result != "removed"]
+        assert len(refused) == 1
+        assert refused[0] in {"last_learning_support_holder", "last_admin_learning_support_holder"}
 
     run(exercise())

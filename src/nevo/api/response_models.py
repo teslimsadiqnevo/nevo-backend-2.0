@@ -658,6 +658,20 @@ class LessonSegmentResponse(CamelResponse):
     def numerals(self) -> list[NumeralResponse]:
         return numeral_payloads(self.body)
 
+    #: Which mechanism teaches this block, as the engine chose it when the
+    #: lesson was prepared (the same rule nevo.harness.trace.mechanism
+    #: records): co_construction for a worked calculation the child builds
+    #: step by step, interactive for an activity, explanation otherwise. The
+    #: player enters its co-construction state on co_construction. S35.
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def mechanism(self) -> Literal["co_construction", "interactive", "explanation"]:
+        if self.calculation_variant is not None:
+            return "co_construction"
+        if self.interactive_variant is not None:
+            return "interactive"
+        return "explanation"
+
     reading_groups: list[ReadingGroup] = Field(default_factory=list)
     #: Which concept this segment teaches. SCRUM-177, ask B25.
     concept_id: UUID | None = None
@@ -1265,6 +1279,22 @@ class OfflinePackageSegment(CamelResponse):
     #: that cannot reach its text is not one.
     depth_variants: dict[str, object] | None = None
     comprehension_checkpoints: list[ComprehensionCheckpoint] = Field(default_factory=list)
+
+    #: As on the online segment (S47).
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def numerals(self) -> list[NumeralResponse]:
+        return numeral_payloads(self.body)
+
+    #: As on the online segment (S35).
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def mechanism(self) -> Literal["co_construction", "interactive", "explanation"]:
+        if self.modality_variants.calculation:
+            return "co_construction"
+        if self.modality_variants.interactive is not None:
+            return "interactive"
+        return "explanation"
 
 
 class OfflinePackage(CamelResponse):

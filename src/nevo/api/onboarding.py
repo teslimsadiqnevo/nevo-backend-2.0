@@ -1329,7 +1329,9 @@ async def activate(
     for row in rows:
         if not row.countable:
             continue
-        person = await _create_person(session, school, row, classes, may_start=may_start)
+        person = await _create_person(
+            session, school, row, classes, may_start=may_start, added_by=actor.id
+        )
         if person is None:
             continue
         if (
@@ -1545,6 +1547,7 @@ async def _create_person(
     classes: dict[str, Class],
     *,
     may_start: bool = True,
+    added_by: UUID | None = None,
 ) -> User | None:
     """One roster row becomes one account.
 
@@ -1602,6 +1605,7 @@ async def _create_person(
                 if is_student
                 else UserStatus.INVITED
             ),
+            added_by_user_id=added_by,
         )
         session.add(user)
     await session.flush()

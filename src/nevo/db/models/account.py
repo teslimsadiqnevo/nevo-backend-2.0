@@ -403,6 +403,13 @@ class User(TimestampMixin, Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    #: The administrator who added this person, where one did. Null for
+    #: accounts made before 1 December 2026 and for self sign-ups. S31.
+    added_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
 
     school: Mapped[School | None] = relationship(back_populates="users")
 

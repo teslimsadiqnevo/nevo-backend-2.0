@@ -372,8 +372,31 @@ class StudentSummaryResponse(CamelResponse):
     profile_image_url: str | None = None
 
 
+class StudentGuardianResponse(CamelResponse):
+    """One guardian on a child's record. S31."""
+
+    parent_link_id: UUID
+    name: str | None
+    #: As the guardian gave it (mother, father, guardian...); null if unknown.
+    relationship: str | None = None
+    #: The guardian the school entered with the child: its contact.
+    primary_contact: bool
+    account_created: bool
+    #: Their most recent signed-in activity; null if they never signed in.
+    last_active_at: datetime | None = None
+
+
 class StudentDetailResponse(CamelResponse):
     id: UUID
+    #: When the child's account was made: their enrolment date.
+    enrolled_at: datetime | None = None
+    #: Who added them, where an administrator did. Null before 1 Dec 2026.
+    added_by_user_id: UUID | None = None
+    added_by_name: str | None = None
+    #: When the school removed the child (ended the purpose, or erased);
+    #: null for a child who is on the roster or only paused.
+    removed_at: datetime | None = None
+    guardians: list[StudentGuardianResponse] = Field(default_factory=list)
     date_of_birth: date | None = None
     first_name: str | None
     last_name: str | None

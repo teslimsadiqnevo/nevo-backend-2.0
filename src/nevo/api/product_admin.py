@@ -1447,6 +1447,7 @@ async def enroll_student(
         age_band=(band_for_date_of_birth(payload.date_of_birth) or payload.age_band),
         date_of_birth=payload.date_of_birth,
         status=UserStatus.ACTIVE if may_start else UserStatus.INVITED,
+        added_by_user_id=actor.id,
     )
     session.add(student)
     await session.flush()
@@ -1619,8 +1620,16 @@ async def student_detail(
         )
     ).all()
     consent = await student_consent_summaries(session, [student.id])
+    added_by = (
+        await session.get(User, student.added_by_user_id) if student.added_by_user_id else None
+    )
     return {
         "id": str(student.id),
+        "enrolledAt": student.created_at,
+        "addedByUserId": student.added_by_user_id,
+        "addedByName": _name(added_by) if added_by is not None else None,
+        "removedAt": _removed_at(student),
+        "guardians": await _guardians(session, student.id),
         "dateOfBirth": student.date_of_birth,
         "firstName": student.first_name,
         "lastName": student.last_name,
@@ -1633,6 +1642,81 @@ async def student_detail(
         "firstUse": student.is_first_use,
         "consent": consent.get(student.id, empty_consent_summary()),
     }
+
+
+def _removed_at(student: User) -> datetime | None:
+    """When the school removed this child, if it did. S31.
+
+    Ending the purpose is removal; so is erasure. A plain deactivation is a
+    pause, not a removal, and answers null here.
+    """
+
+    return student.purpose_ended_at or student.anonymised_at
+
+
+async def _guardians(session: AsyncSession, student_id: UUID) -> list[dict[str, object]]:
+    """Each guardian linked to the child, oldest link first. S31.
+
+    The first link is the school's primary contact: it is the one the school
+    entered with the child. Relationship comes from what the guardian gave on
+    a consent record or their own invitation; null where neither says.
+    """
+
+    from nevo.db.models.account import ConsentRecord
+    from nevo.db.models.auth import AuthSession
+    from nevo.db.models.consent import GuardianInvitation, ParentLink
+
+    links = list(
+        await session.scalars(
+            select(ParentLink)
+            .where(ParentLink.student_id == student_id)
+            .order_by(ParentLink.created_at, ParentLink.id)
+        )
+    )
+    guardians = []
+    for index, link in enumerate(links):
+        parent = await session.get(User, link.parent_id) if link.parent_id else None
+        relationship = await session.scalar(
+            select(ConsentRecord.parent_relationship)
+            .where(
+                ConsentRecord.consent_holder_parent_link_id == link.id,
+                ConsentRecord.parent_relationship.is_not(None),
+            )
+            .limit(1)
+        ) or await session.scalar(
+            select(GuardianInvitation.guardian_relationship)
+            .where(
+                GuardianInvitation.student_id == student_id,
+                func.lower(GuardianInvitation.contact) == link.parent_contact.lower(),
+                GuardianInvitation.guardian_relationship.is_not(None),
+            )
+            .limit(1)
+        )
+        last_active = (
+            await session.scalar(
+                select(func.max(AuthSession.last_seen_at)).where(
+                    AuthSession.user_id == link.parent_id
+                )
+            )
+            if link.parent_id
+            else None
+        )
+        own = " ".join(
+            part.strip()
+            for part in ((parent.first_name, parent.last_name) if parent else ())
+            if part and part.strip()
+        )
+        guardians.append(
+            {
+                "parentLinkId": link.id,
+                "name": own or " ".join(link.parent_name.split()) or None,
+                "relationship": relationship,
+                "primaryContact": index == 0,
+                "accountCreated": link.account_created,
+                "lastActiveAt": last_active,
+            }
+        )
+    return guardians
 
 
 @router.patch("/students/{student_id}/class", response_model=StudentMoveResponse)

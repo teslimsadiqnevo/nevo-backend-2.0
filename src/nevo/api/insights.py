@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from sqlalchemy import func, select
 
 from nevo.api.auth import PrincipalDependency
@@ -1534,3 +1534,153 @@ async def correct_a_mark(
         or None,
         "occurredAt": override.occurred_at,
     }
+
+
+class StaffAttemptRead(CamelResponse):
+    id: UUID
+    question_id: str
+    segment_id: UUID | None = None
+    source: Literal["checkpoint", "assessment", "calculation"]
+    attempt_number: int
+    #: The question as the child was shown it, held answer fields removed.
+    question: dict[str, object]
+    #: The key the answer was marked against, for the teacher deciding
+    #: whether the mark was fair. Never on a child's read.
+    answer_key: JsonValue = None
+    #: What the child answered, exactly as submitted. A typed paper-work pass
+    #: carries {"typedPaperWorkEvidenceId": ...} here instead (S38).
+    answer: JsonValue
+    #: Nevo's own mark, before any teacher changed it. Null when Nevo could
+    #: not mark it.
+    nevo_correct: bool | None
+    #: The mark as it stands now, after the latest override if there is one.
+    correct: bool | None
+    verification_status: Literal["server_verified", "unverified"]
+    submitted_at: datetime
+    #: The newest teacher correction, or null when nobody changed the mark.
+    latest_override: MarkOverrideResponse | None = None
+
+
+class StaffSessionAttemptsRead(CamelResponse):
+    student_id: UUID
+    session_id: UUID
+    lesson_id: UUID
+    #: In the order they were answered.
+    attempts: list[StaffAttemptRead]
+
+
+@router.get(
+    "/v1/students/{student_id}/sessions/{session_id}/attempts",
+    response_model=StaffSessionAttemptsRead,
+    responses={
+        403: {"description": "teacher_required when the actor is not school staff"},
+        404: {"description": "Student not found, or session_not_found for another child's"},
+    },
+)
+async def staff_session_attempts(
+    student_id: UUID,
+    session_id: UUID,
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+) -> StaffSessionAttemptsRead:
+    """Every answer a child gave in one sitting, for the teacher who may correct a mark.
+
+    S23. The read behind POST .../attempts/{attemptId}/mark (L67): the
+    question as asked, the child's answer, Nevo's mark, the mark now, and the
+    latest correction with who made it and why. Same access as the write.
+    """
+    actor = await require_student_access(session, principal, student_id)
+    if actor.role not in {UserRole.TEACHER, UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "teacher_required",
+                "message": "Only a teacher or an administrator can read a child's answers here.",
+            },
+        )
+    sitting = await session.get(LessonSession, session_id)
+    if sitting is None or sitting.student_id != student_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail={"code": "session_not_found"}
+        )
+    from nevo.api.lesson_contracts import without_held_answers
+
+    attempts = list(
+        await session.scalars(
+            select(LessonQuestionAttempt)
+            .where(
+                LessonQuestionAttempt.session_id == session_id,
+                LessonQuestionAttempt.student_id == student_id,
+            )
+            .order_by(LessonQuestionAttempt.submitted_at, LessonQuestionAttempt.attempt_number)
+        )
+    )
+    overrides: dict[UUID, list[LessonMarkOverride]] = {}
+    teachers: dict[UUID, User] = {}
+    if attempts:
+        rows = list(
+            await session.scalars(
+                select(LessonMarkOverride)
+                .where(LessonMarkOverride.attempt_id.in_([item.id for item in attempts]))
+                .order_by(LessonMarkOverride.occurred_at)
+            )
+        )
+        for row in rows:
+            overrides.setdefault(row.attempt_id, []).append(row)
+        teacher_ids = {row.teacher_id for row in rows}
+        if teacher_ids:
+            teachers = {
+                user.id: user
+                for user in await session.scalars(select(User).where(User.id.in_(teacher_ids)))
+            }
+
+    def latest(item: LessonQuestionAttempt) -> MarkOverrideResponse | None:
+        history = overrides.get(item.id)
+        if not history:
+            return None
+        row = history[-1]
+        teacher = teachers.get(row.teacher_id)
+        name = (
+            " ".join(part for part in (teacher.first_name, teacher.last_name) if part)
+            if teacher
+            else None
+        )
+        return MarkOverrideResponse(
+            attempt_id=item.id,
+            previous_correct=row.previous_correct,
+            corrected_to=row.corrected_to,
+            reason=row.reason,
+            corrected_by_id=row.teacher_id,
+            corrected_by_name=name or None,
+            occurred_at=row.occurred_at,
+        )
+
+    return StaffSessionAttemptsRead(
+        student_id=student_id,
+        session_id=session_id,
+        lesson_id=sitting.lesson_id,
+        attempts=[
+            StaffAttemptRead(
+                id=item.id,
+                question_id=item.question_id,
+                segment_id=item.segment_id,
+                source=item.source,
+                attempt_number=item.attempt_number,
+                question=without_held_answers(item.question_snapshot),
+                answer_key=(item.question_snapshot or {}).get("answerKey"),
+                answer=item.answer,
+                nevo_correct=(
+                    overrides[item.id][0].previous_correct
+                    if overrides.get(item.id)
+                    else item.correct
+                ),
+                correct=item.correct,
+                verification_status=(
+                    "server_verified" if item.server_verified_at else "unverified"
+                ),
+                submitted_at=item.submitted_at,
+                latest_override=latest(item),
+            )
+            for item in attempts
+        ],
+    )

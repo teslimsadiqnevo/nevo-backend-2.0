@@ -110,6 +110,15 @@ class SchoolOnboarding(Base):
         default=list,
         server_default=text("'[]'::jsonb"),
     )
+    #: The last file uploaded of each kind, keyed "teacher" or "student":
+    #: {fileName, rowCount, uploadedAt}. L23 (S19): the staff import screen
+    #: shows which file it read and how many rows it had.
+    imports: Mapped[dict[str, dict[str, object]]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
     #: How many teacher invitations and parent consent requests activation
     #: sent. Null until activation has run.
     teacher_invitations_sent: Mapped[int | None] = mapped_column(Integer, nullable=True)

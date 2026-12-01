@@ -157,6 +157,28 @@ class AcademicConfig(CamelResponse):
         examples=[["2026-09-14", "2027-01-11", "2027-04-19"]],
     )
 
+    #: The school year new classes are filed under when none is sent, e.g.
+    #: "2026/2027". Null means Nevo works it out from today's date. L75.
+    current_academic_session: str | None = Field(
+        default=None,
+        pattern=r"^\d{4}/\d{4}$",
+        description=(
+            "The academic year new classes default to, as YYYY/YYYY with "
+            "consecutive years. Null to let Nevo work it out from the date."
+        ),
+        examples=["2026/2027"],
+    )
+
+    @field_validator("current_academic_session")
+    @classmethod
+    def _consecutive_years(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        first, second = (int(part) for part in value.split("/"))
+        if second != first + 1:
+            raise ValueError("An academic year runs from one year into the next, e.g. 2026/2027.")
+        return value
+
     @field_validator("term_start_dates")
     @classmethod
     def _three_terms_at_most(cls, value: list[date]) -> list[date]:
@@ -337,6 +359,10 @@ class StudentSummaryResponse(CamelResponse):
     #: SCRUM-175, and ask B5.
     age_band: AgeBand | None
     consent: StudentConsentSummaryResponse
+    #: Each guardian linked to the child, by name (L48, S19). The name the
+    #: parent gave at account setup once they have one, otherwise the name
+    #: the school entered. A guardian with no name on either is left out.
+    guardian_names: list[str] = Field(default_factory=list)
     #: Drawn instead of initials on the roster and the teacher's lists.
     #: SCRUM-314 moved the shape and colourway onto the child, so a teacher
     #: sees the same avatar the child sees on any tablet.

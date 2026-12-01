@@ -47,6 +47,20 @@ def academic_session(on: date) -> str:
     return f"{start}/{start + 1}"
 
 
+def school_academic_session(academic_config: dict[str, object] | None, on: date) -> str:
+    """The school year a new class is filed under, unless told otherwise.
+
+    The school's own default when it has set one (L75, S19), so a school that
+    starts its year in a month Nevo does not expect is not filed a year out.
+    Otherwise the year the date falls in.
+    """
+
+    chosen = (academic_config or {}).get("current_academic_session")
+    if isinstance(chosen, str) and chosen:
+        return chosen
+    return academic_session(on)
+
+
 @dataclass(frozen=True, slots=True)
 class ClassName:
     """A class name broken into the parts a console groups and sorts by."""

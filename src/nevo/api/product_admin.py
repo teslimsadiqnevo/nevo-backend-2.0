@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.consent_summary import empty_consent_summary, student_consent_summaries
@@ -69,6 +70,7 @@ from nevo.domain.accounts.classes import (
     academic_session,
     normalise_class_name,
     parse_class_name,
+    school_academic_session,
 )
 from nevo.domain.accounts.vocabulary import (
     AuthMethod,
@@ -714,7 +716,13 @@ def _school_of(user: User) -> UUID:
     return user.school_id
 
 
-def _class_row(payload: ClassWrite, *, school_id: UUID | None, source: str = "manual") -> Class:
+def _class_row(
+    payload: ClassWrite,
+    *,
+    school_id: UUID | None,
+    source: str = "manual",
+    default_session: str | None = None,
+) -> Class:
     """One class, with the parts of its name it did not have to be told.
 
     "JSS 2A" carries its year group and its section, and a school typing one
@@ -727,7 +735,11 @@ def _class_row(payload: ClassWrite, *, school_id: UUID | None, source: str = "ma
         name=parsed.name,
         year_group=payload.year_group or parsed.year_group,
         section=payload.section or parsed.section,
-        academic_session=payload.academic_session or academic_session(datetime.now(UTC).date()),
+        academic_session=(
+            payload.academic_session
+            or default_session
+            or academic_session(datetime.now(UTC).date())
+        ),
         capacity=payload.capacity,
         class_code=secrets.token_hex(3).upper(),
         source=source,
@@ -753,6 +765,15 @@ async def _existing_class_name(
     return existing
 
 
+async def _default_session(session: AsyncSession, user: User) -> str:
+    """The school's academic-year default, or the year today falls in. L75."""
+
+    school = await session.get(School, user.school_id)
+    return school_academic_session(
+        school.academic_config if school is not None else None, datetime.now(UTC).date()
+    )
+
+
 def _duplicate_class_detail(row: Class, existing: Class) -> dict[str, object]:
     return {
         "code": "class_already_exists",
@@ -775,7 +796,9 @@ async def create_class(
     user = await require_school_actor(
         session, principal, roles={UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}
     )
-    school_class = _class_row(payload, school_id=user.school_id)
+    school_class = _class_row(
+        payload, school_id=user.school_id, default_session=await _default_session(session, user)
+    )
     existing = await _existing_class_name(session, school_id=user.school_id, row=school_class)
     if existing is not None:
         # Named rather than reported as a status, because a school told only
@@ -821,8 +844,9 @@ async def create_classes(
     created: list[IdCodeResponse] = []
     rejected: list[ClassRejection] = []
     seen: dict[tuple[str, str], int] = {}
+    default_session = await _default_session(session, user)
     for index, item in enumerate(payload.classes):
-        row = _class_row(item, school_id=user.school_id)
+        row = _class_row(item, school_id=user.school_id, default_session=default_session)
         key = (row.academic_session, normalise_class_name(row.name))
         if key in seen:
             rejected.append(
@@ -1284,10 +1308,12 @@ async def list_students(
         )
     students = (await session.scalars(query.order_by(User.first_name))).all()
     consent = await student_consent_summaries(session, (item.id for item in students))
+    guardians = await _guardian_names(session, [item.id for item in students])
     return [
         {
             "id": str(item.id),
             "name": _name(item),
+            "guardianNames": guardians.get(item.id, []),
             "loginIdentifier": item.login_identifier,
             "admissionNumber": item.admission_number,
             "status": item.status.value,
@@ -1296,6 +1322,29 @@ async def list_students(
         }
         for item in students
     ]
+
+
+async def _guardian_names(session: AsyncSession, student_ids: list[UUID]) -> dict[UUID, list[str]]:
+    """Each child's guardians by name, oldest link first. L48."""
+
+    from nevo.db.models.consent import ParentLink
+
+    if not student_ids:
+        return {}
+    parent = aliased(User)
+    rows = await session.execute(
+        select(ParentLink.student_id, ParentLink.parent_name, parent.first_name, parent.last_name)
+        .outerjoin(parent, parent.id == ParentLink.parent_id)
+        .where(ParentLink.student_id.in_(student_ids))
+        .order_by(ParentLink.created_at)
+    )
+    found: dict[UUID, list[str]] = {}
+    for student_id, entered, first, last in rows:
+        own = " ".join(part.strip() for part in (first, last) if part and part.strip())
+        name = own or " ".join((entered or "").split())
+        if name and name not in found.setdefault(student_id, []):
+            found[student_id].append(name)
+    return found
 
 
 @router.post(

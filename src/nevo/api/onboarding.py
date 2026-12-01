@@ -47,6 +47,7 @@ from nevo.domain.accounts.classes import (
     class_merge_key,
     normalise_class_name,
     parse_class_name,
+    school_academic_session,
 )
 from nevo.domain.accounts.vocabulary import AuthMethod, UserRole, UserStatus
 from nevo.domain.billing.vocabulary import InvoiceStatus, PricingPlan, RateType
@@ -193,6 +194,16 @@ class DeliveryFailure(CamelResponse):
     name: str
 
 
+class ImportRecord(CamelResponse):
+    """The last file of one kind a school uploaded. L23."""
+
+    kind: Literal["teacher", "student"]
+    file_name: str
+    #: Every data row in the file, used or rejected.
+    row_count: int
+    uploaded_at: datetime
+
+
 class OnboardingState(CamelResponse):
     """Everything the onboarding screens render, in one read."""
 
@@ -208,6 +219,8 @@ class OnboardingState(CamelResponse):
     )
     #: What activation could not send, kept after activation. S53.
     delivery_failures: list[DeliveryFailure] = Field(default_factory=list)
+    #: The last teacher file and the last student file, with their row counts.
+    imports: list[ImportRecord] = Field(default_factory=list)
     #: Null until activation has run.
     teacher_invitations_sent: int | None = None
     parent_requests_sent: int | None = None
@@ -543,6 +556,10 @@ def _state(
         class_merges=merges,
         delivery_failures=[DeliveryFailure(**item) for item in record.delivery_failures or []],
         delivery_warnings=[_warning(item) for item in record.delivery_failures or []],
+        imports=[
+            ImportRecord.model_validate({"kind": kind, **value})
+            for kind, value in sorted((record.imports or {}).items())
+        ],
         teacher_invitations_sent=record.teacher_invitations_sent,
         parent_requests_sent=record.parent_requests_sent,
         invoice_id=invoice.id if invoice else None,
@@ -898,9 +915,20 @@ async def stage_import(
     for existing in await _rows(session, record.id):
         if existing.kind is row_kind:
             await session.delete(existing)
-    for row in _read_rows(raw, row_kind):
+    read = _read_rows(raw, row_kind)
+    for row in read:
         row.onboarding_id = record.id
         session.add(row)
+    # Reassigned rather than mutated: a change inside a JSONB dict is not
+    # tracked. L23: the file's name and how many rows it held.
+    record.imports = {
+        **(record.imports or {}),
+        row_kind.value: {
+            "fileName": (file.filename or "")[:255],
+            "rowCount": len(read),
+            "uploadedAt": datetime.now(UTC).isoformat(),
+        },
+    }
     await session.flush()
     state = await _state_for(session, record)
     await session.commit()
@@ -1080,7 +1108,7 @@ async def confirm_and_price(
         )
     school = await session.get(School, actor.school_id)
     assert school is not None
-    session_label = academic_session(datetime.now(UTC).date())
+    session_label = school_academic_session(school.academic_config, datetime.now(UTC).date())
     await _commit_classes(session, school, rows, session_label)
     # No invoice here: the school chooses its plan on the next step, and
     # POST /pay raises the invoice at that plan (L69, S9).
@@ -1157,7 +1185,7 @@ async def choose_plan_and_raise_invoice(
     students = [row for row in rows if row.countable and row.kind is OnboardingRowKind.STUDENT]
     school.pricing_plan = payload.plan
     quote = _quote(school, len(students))
-    session_label = academic_session(datetime.now(UTC).date())
+    session_label = school_academic_session(school.academic_config, datetime.now(UTC).date())
     term = _current_term_label(school) if payload.plan is PricingPlan.PER_TERM else None
     invoice_number = f"NEVO-ONB-{secrets.token_hex(4).upper()}"
     invoice = Invoice(
@@ -1288,7 +1316,7 @@ async def activate(
         raise HTTPException(503, detail={"code": "email_provider_not_configured"})
     if getattr(request.app.state, "consent_service", None) is None:
         raise HTTPException(503, detail={"code": "consent_service_unavailable"})
-    session_label = academic_session(datetime.now(UTC).date())
+    session_label = school_academic_session(school.academic_config, datetime.now(UTC).date())
     # Asked once for the whole import rather than per row: one invoice state
     # covers every child in the upload.
     may_start = await covered_by_a_current_invoice(session, school.id)

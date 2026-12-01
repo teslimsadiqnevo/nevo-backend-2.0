@@ -6,6 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 
+from nevo.ai_gateway.errors import AiGatewayError, ProviderUnavailableError, SchedulerClosedError
+from nevo.api.ai_gateway import public_ai_error
 from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.learning_support import require_learning_support
@@ -149,7 +151,17 @@ def get_iep_export_service(request: Request) -> IepExportService:
 IepExportDependency = Annotated[IepExportService, Depends(get_iep_export_service)]
 
 
-@router.post("/iep", response_model=IepExportResponse)
+@router.post(
+    "/iep",
+    response_model=IepExportResponse,
+    responses={
+        403: {"description": "content_safety_blocked: the draft did not pass the safety review."},
+        503: {
+            "description": "safety_check_unavailable or provider_unavailable: the draft "
+            "could not be written right now. Safe to retry."
+        },
+    },
+)
 async def create_iep_export(
     payload: CreateIepExportRequest,
     principal: PrincipalDependency,
@@ -168,7 +180,21 @@ async def create_iep_export(
         )
     except ExportWorkflowError as error:
         raise public_export_error(error) from error
+    except AiGatewayError as error:
+        # S18. Drafting is the one export step that calls the model, and a
+        # failure there (the safety check or the provider unreachable) used
+        # to escape as a bare 500 the app could only show as "something went
+        # wrong". It now says what failed, in the shape every other AI route
+        # uses, and an outage is a 503 the app can offer to retry.
+        raise _draft_failed(error) from error
     return IepExportResponse.from_record(record)
+
+
+def _draft_failed(error: AiGatewayError) -> HTTPException:
+    failure = public_ai_error(error, audience="teacher")
+    if isinstance(error, (ProviderUnavailableError, SchedulerClosedError)):
+        failure.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    return failure
 
 
 @router.get("/iep/{export_id}", response_model=IepExportResponse)

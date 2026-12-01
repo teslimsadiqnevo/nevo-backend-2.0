@@ -21,7 +21,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field, field_validator, model_validator
-from sqlalchemy import event, func, select, update
+from sqlalchemy import event, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
@@ -39,16 +39,16 @@ from nevo.api.lesson_contracts import (
     depth_approved,
     explanation_reveals_answer,
 )
-from nevo.api.product_common import require_school_actor
+from nevo.api.product_common import require_class_access, require_school_actor
 from nevo.api.response_models import CamelResponse
 from nevo.content_parsing.concept_names import readable_concept_name
 from nevo.content_parsing.depth import DepthVariantError, _json_payload
 from nevo.content_parsing.media_contracts import LessonMediaResponse
-from nevo.db.models.account import User
+from nevo.db.models.account import StudentClassEnrollment, User
 from nevo.db.models.ai_gateway import AiGatewayCall
 from nevo.db.models.content import Lesson, LessonKeyPoint, LessonSegment
 from nevo.db.models.deferred_media import DeferredLessonMedia
-from nevo.db.models.frontend_support import Concept
+from nevo.db.models.frontend_support import Concept, LessonAssignment
 from nevo.db.models.lesson_signoff import LessonReviewSignoff
 from nevo.domain.ai_gateway.vocabulary import AiService
 from nevo.domain.intelligence.vocabulary import KeyPointConfidence, KeyPointReviewState
@@ -530,6 +530,86 @@ async def approve_class_practical(
         segment_id=segment.id,
         **record,
     )
+
+
+class ClassPracticalEntry(CamelResponse):
+    lesson_id: UUID
+    lesson_title: str
+    segment_id: UUID
+    segment_title: str | None
+    suitable: bool
+    materials: list[str]
+    requirements: list[str]
+    safety: str | None
+    approved_by: UUID
+    approved_at: datetime
+
+
+class ClassPracticalsResponse(CamelResponse):
+    class_id: UUID
+    #: Every recorded decision on the lessons this class has, suitable or
+    #: not, in lesson then section order.
+    practicals: list[ClassPracticalEntry]
+
+
+@router.get(
+    "/classes/{class_id}/practicals",
+    response_model=ClassPracticalsResponse,
+    responses={
+        403: {"description": "Not a teacher or school administrator"},
+        404: {"description": "Class not found, or not one of this teacher's classes"},
+    },
+)
+async def class_practicals(
+    class_id: UUID,
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+) -> ClassPracticalsResponse:
+    """The class practicals on the lessons a class has (C26, S63 part 1).
+
+    A practical is saved on the lesson section (PUT .../segments/{id}/
+    class-practical), not on a class: one decision covers every class that
+    is given that lesson. This read gathers, for one class, the decisions on
+    the lessons it has open (assigned to the class, or to any child in it,
+    and not cancelled).
+    """
+    actor = await require_school_actor(session, principal, roles=REVIEW_ROLES)
+    await require_class_access(session, actor, class_id)
+    children = select(StudentClassEnrollment.student_id).where(
+        StudentClassEnrollment.class_id == class_id
+    )
+    lesson_ids = select(LessonAssignment.lesson_id).where(
+        or_(LessonAssignment.class_id == class_id, LessonAssignment.student_id.in_(children)),
+        LessonAssignment.status != "cancelled",
+    )
+    rows = (
+        await session.execute(
+            select(Lesson, LessonSegment)
+            .join(LessonSegment, LessonSegment.lesson_id == Lesson.id)
+            .where(Lesson.id.in_(lesson_ids), Lesson.school_id == actor.school_id)
+            .order_by(Lesson.created_at, Lesson.id, LessonSegment.sequence_order)
+        )
+    ).all()
+    practicals = []
+    for lesson, segment in rows:
+        record = (segment.interactive_variant or {}).get("classPractical")
+        if not isinstance(record, dict):
+            continue
+        practicals.append(
+            ClassPracticalEntry(
+                lesson_id=lesson.id,
+                lesson_title=lesson.title,
+                segment_id=segment.id,
+                segment_title=segment.title,
+                suitable=bool(record.get("suitable")),
+                materials=list(record.get("materials") or []),
+                requirements=list(record.get("requirements") or []),
+                safety=record.get("safety"),
+                approved_by=record["approvedBy"],
+                approved_at=record["approvedAt"],
+            )
+        )
+    return ClassPracticalsResponse(class_id=class_id, practicals=practicals)
 
 
 TRANSFER_KINDS = ("application_a", "application_b", "comparison", "judgement")

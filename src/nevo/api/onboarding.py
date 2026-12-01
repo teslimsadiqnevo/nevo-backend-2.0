@@ -49,7 +49,7 @@ from nevo.domain.accounts.classes import (
     parse_class_name,
 )
 from nevo.domain.accounts.vocabulary import AuthMethod, UserRole, UserStatus
-from nevo.domain.billing.vocabulary import InvoiceStatus, RateType
+from nevo.domain.billing.vocabulary import InvoiceStatus, PricingPlan, RateType
 from nevo.domain.onboarding.vocabulary import OnboardingRowKind, OnboardingStage
 from nevo.domain.subjects.vocabulary import SpellingAnswer
 from nevo.domain.teacher_assignments.vocabulary import (
@@ -224,6 +224,11 @@ class OnboardingState(CamelResponse):
     #: What the school can do next, decided here rather than inferred by the
     #: console from which lists are empty.
     can_confirm: bool = False
+    #: True once the roster is confirmed and no plan is chosen yet: the
+    #: screen offers annual or per term, and POST /pay raises the invoice.
+    can_choose_plan: bool = False
+    #: The plan chosen at POST /pay. Null until then.
+    plan: PricingPlan | None = None
     can_pay: bool = False
     can_activate: bool = False
     #: Whether this school is partway through onboarding and its console
@@ -548,6 +553,7 @@ def _state(
         # in the route rather than in a hidden button, because the headcount
         # per class becomes the invoice. SCRUM-204.
         can_confirm=(record.stage is OnboardingStage.UPLOADING and students > 0 and not merges),
+        can_choose_plan=record.stage is OnboardingStage.CONFIRMED,
         can_pay=record.stage is OnboardingStage.AWAITING_PAYMENT and not paid,
         can_activate=record.stage is OnboardingStage.AWAITING_PAYMENT and paid,
     )
@@ -576,7 +582,11 @@ async def _state_for(session: AsyncSession, record: SchoolOnboarding) -> Onboard
         )
         or 0
     )
-    return state.model_copy(update={"subject_spelling_questions": questions})
+    plan = None
+    if record.invoice_id is not None:
+        school = await session.get(School, record.school_id)
+        plan = school.pricing_plan if school is not None else None
+    return state.model_copy(update={"subject_spelling_questions": questions, "plan": plan})
 
 
 def _read_rows(raw: bytes, kind: OnboardingRowKind) -> list[OnboardingRow]:
@@ -1028,11 +1038,12 @@ async def confirm_and_price(
     principal: PrincipalDependency,
     session: DatabaseSession,
 ) -> OnboardingState:
-    """Commit the derived classes, hold the people, and raise the invoice.
+    """Commit the derived classes and hold the people. Raises no invoice.
 
     Classes become rows here because a school needs to see its own structure
     while it decides to pay. People do not: an account that exists before
-    payment is the hole this ticket closes.
+    payment is the hole this ticket closes. The invoice is raised by POST
+    /pay once the school has chosen annual or per term (L69, S9).
     """
 
     actor = await require_school_actor(session, principal, roles=ADMIN_ROLES)
@@ -1071,7 +1082,83 @@ async def confirm_and_price(
     assert school is not None
     session_label = academic_session(datetime.now(UTC).date())
     await _commit_classes(session, school, rows, session_label)
+    # No invoice here: the school chooses its plan on the next step, and
+    # POST /pay raises the invoice at that plan (L69, S9).
+    record.confirmed_at = datetime.now(UTC)
+    record.stage = OnboardingStage.CONFIRMED
+    await session.flush()
+    state = await _state_for(session, record)
+    await session.commit()
+    return state
+
+
+class PayRequest(BaseModel):
+    """The plan the school chooses on the headcount-and-cost step."""
+
+    model_config = CAMEL_CONFIG
+
+    plan: PricingPlan
+
+
+@router.post(
+    "/pay",
+    response_model=OnboardingState,
+    responses={
+        409: {
+            "description": (
+                "not_confirmed: confirm the roster first. "
+                "plan_already_chosen: an invoice at another plan has been raised "
+                "(detail.plan names it); it cannot be changed here."
+            )
+        }
+    },
+)
+async def choose_plan_and_raise_invoice(
+    payload: PayRequest,
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+) -> OnboardingState:
+    """Raise the onboarding invoice at the chosen plan and wait for payment.
+
+    S9, L69. Raises an invoice and nothing else: no card is charged and no
+    payment is started. Calling it again with the same plan returns the same
+    invoice, so a double click never raises two.
+    """
+
+    actor = await require_school_actor(session, principal, roles=ADMIN_ROLES)
+    record = await _onboarding(session, actor.school_id)
+    school = await session.get(School, actor.school_id)
+    assert school is not None
+    if record.stage is OnboardingStage.AWAITING_PAYMENT or (
+        record.stage is OnboardingStage.ACTIVATED and record.invoice_id is not None
+    ):
+        if school.pricing_plan is not payload.plan:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": "plan_already_chosen",
+                    "message": (
+                        "The invoice has already been raised on another plan. "
+                        "Contact Nevo to change it."
+                    ),
+                    "plan": school.pricing_plan.value,
+                },
+            )
+        return await _state_for(session, record)
+    if record.stage is not OnboardingStage.CONFIRMED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "not_confirmed",
+                "message": "Confirm the classes and headcount before choosing a plan.",
+            },
+        )
+    rows = await _rows(session, record.id)
+    students = [row for row in rows if row.countable and row.kind is OnboardingRowKind.STUDENT]
+    school.pricing_plan = payload.plan
     quote = _quote(school, len(students))
+    session_label = academic_session(datetime.now(UTC).date())
+    term = _current_term_label(school) if payload.plan is PricingPlan.PER_TERM else None
     invoice_number = f"NEVO-ONB-{secrets.token_hex(4).upper()}"
     invoice = Invoice(
         invoice_number=invoice_number,
@@ -1086,12 +1173,11 @@ async def confirm_and_price(
         total_before_vat=quote.total_before_vat,
         vat_amount=quote.vat_amount,
         vat_rate=quote.vat_rate,
-        period_label=f"Onboarding, {session_label}",
+        period_label=f"Onboarding, {term or session_label}",
     )
     session.add(invoice)
     await session.flush()
     record.invoice_id = invoice.id
-    record.confirmed_at = datetime.now(UTC)
     record.stage = OnboardingStage.AWAITING_PAYMENT
     await session.flush()
     state = await _state_for(session, record)

@@ -399,3 +399,39 @@ async def covered_by_a_current_invoice(session: AsyncSession, school_id: UUID) -
         status is not InvoiceStatus.PAID and due_at is not None and due_at < today
         for status, due_at in invoices
     )
+
+
+#: What a child's player is told when the lesson it has open was withdrawn.
+LESSON_WITHDRAWN_MESSAGE = "Your teacher has taken this lesson off your list."
+
+
+async def lesson_withdrawal(session: AsyncSession, student_id: UUID, lesson_id: UUID) -> str | None:
+    """The reason a lesson was withdrawn from this child, or None if it was not.
+
+    Withdrawn means every assignment of it to the child is cancelled and at
+    least one was: a lesson never assigned is not withdrawn, it is absent.
+    S52: an open online sitting learns this on its next save, answer or
+    signal batch, as an offline copy already did on its next status check.
+    """
+    from nevo.db.models.frontend_support import LessonAssignment
+
+    rows = (
+        await session.execute(
+            select(LessonAssignment.status, LessonAssignment.cancellation_reason)
+            .where(
+                LessonAssignment.student_id == student_id,
+                LessonAssignment.lesson_id == lesson_id,
+            )
+            .order_by(LessonAssignment.updated_at.desc())
+        )
+    ).all()
+    if not rows or any(row_status != "cancelled" for row_status, _ in rows):
+        return None
+    return rows[0][1] or "withdrawn"
+
+
+def lesson_withdrawn_error(reason: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_410_GONE,
+        detail={"code": "lesson_withdrawn", "reason": reason, "message": LESSON_WITHDRAWN_MESSAGE},
+    )

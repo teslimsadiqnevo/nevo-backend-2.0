@@ -172,6 +172,16 @@ CONSENT_WITHDRAWN_RESPONSE = {
     },
     503: {"description": "consent_service_unavailable: processing fails closed"},
 }
+#: S52. A lesson withdrawn from the child while open: the next open, save or
+#: answer is refused with this instead of a bare 404.
+LESSON_WITHDRAWN_RESPONSE = {
+    410: {
+        "description": (
+            "lesson_withdrawn: the teacher cancelled this lesson for the child. "
+            "detail.reason is the cancellation reason; detail.message is for the child."
+        )
+    },
+}
 LessonUpload = Annotated[UploadFile, File()]
 BatchLessonUpload = Annotated[list[UploadFile], File()]
 UploadScope = Annotated[str, Form(pattern="^(lesson|unit|term)$")]
@@ -982,6 +992,10 @@ async def _lesson_for_actor(
                 )
             )
             if assignment is None:
+                from nevo.api.product_common import lesson_withdrawal, lesson_withdrawn_error
+
+                if reason := await lesson_withdrawal(session, actor.id, lesson.id):
+                    raise lesson_withdrawn_error(reason)
                 raise HTTPException(status_code=404, detail="Lesson not found")
         if lesson.status == "failed":
             raise HTTPException(
@@ -1884,6 +1898,7 @@ async def _resume_point(
     status_code=status.HTTP_201_CREATED,
     responses={
         **CONSENT_WITHDRAWN_RESPONSE,
+        **LESSON_WITHDRAWN_RESPONSE,
         409: {
             "description": (
                 "onboarding_incomplete or prerequisite_required. "
@@ -2123,7 +2138,7 @@ async def start_lesson_session(
     "/lessons/{lesson_id}/attempts",
     response_model=LessonQuestionAttemptResponse,
     status_code=status.HTTP_201_CREATED,
-    responses=CONSENT_WITHDRAWN_RESPONSE,
+    responses={**CONSENT_WITHDRAWN_RESPONSE, **LESSON_WITHDRAWN_RESPONSE},
 )
 async def save_lesson_question_attempt(
     lesson_id: UUID,
@@ -2553,7 +2568,7 @@ async def set_segment_preferences(
 @router.put(
     "/lessons/{lesson_id}/progress",
     response_model=LessonProgressResponse,
-    responses=CONSENT_WITHDRAWN_RESPONSE,
+    responses={**CONSENT_WITHDRAWN_RESPONSE, **LESSON_WITHDRAWN_RESPONSE},
 )
 async def save_lesson_progress(
     lesson_id: UUID,

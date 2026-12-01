@@ -10,6 +10,7 @@ from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.consent import public_consent_error
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.privacy import validate_signal_privacy
+from nevo.api.product_common import lesson_withdrawal
 from nevo.auth.entities import AuthPrincipal
 from nevo.consent.errors import ConsentError
 from nevo.db.models.signal_event import LessonSession
@@ -404,12 +405,22 @@ class SignalBatchResponse(BaseModel):
 
     session_id: UUID
     accepted_events: int
+    #: True when the sitting's lesson has been withdrawn from this child since
+    #: it was opened (S52). The events are still kept; the player should
+    #: close the lesson and say so. lessonWithdrawnReason is the teacher's
+    #: cancellation reason.
+    lesson_withdrawn: bool = False
+    lesson_withdrawn_reason: str | None = None
 
     @classmethod
-    def from_receipt(cls, receipt: SignalIngestionReceipt) -> "SignalBatchResponse":
+    def from_receipt(
+        cls, receipt: SignalIngestionReceipt, withdrawn: str | None = None
+    ) -> "SignalBatchResponse":
         return cls(
             session_id=receipt.session_id,
             accepted_events=receipt.accepted_events,
+            lesson_withdrawn=withdrawn is not None,
+            lesson_withdrawn_reason=withdrawn,
         )
 
 
@@ -591,7 +602,11 @@ async def ingest_signal_batch(
                 student_id=principal.user_id,
                 completed_at=payload.session.ended_at,
             )
-    return SignalBatchResponse.from_receipt(receipt)
+    lesson_id = payload.session.lesson_id or (sitting.lesson_id if sitting else None)
+    withdrawn = (
+        await lesson_withdrawal(session, principal.user_id, lesson_id) if lesson_id else None
+    )
+    return SignalBatchResponse.from_receipt(receipt, withdrawn)
 
 
 def public_signal_error(error: SignalIngestionError) -> HTTPException:

@@ -29,8 +29,10 @@ def client_for() -> tuple[TestClient, MemorySignalIngestionRepository, AuthPrinc
     app.dependency_overrides[authenticated_principal] = lambda: principal
     # The route looks up the lesson sitting to check whose it is; these
     # batches name sittings that were never stored, so there is none to find.
+    # It also asks whether the lesson was withdrawn (S52): no assignments here.
     app.dependency_overrides[database_session] = lambda: SimpleNamespace(
-        get=AsyncMock(return_value=None)
+        get=AsyncMock(return_value=None),
+        execute=AsyncMock(return_value=SimpleNamespace(all=lambda: [])),
     )
     app.include_router(router)
     return TestClient(app), repository, principal
@@ -77,6 +79,8 @@ def test_ingests_batched_signal_events_for_authenticated_student() -> None:
     assert response.json() == {
         "sessionId": str(session_id),
         "acceptedEvents": 2,
+        "lessonWithdrawn": False,
+        "lessonWithdrawnReason": None,
     }
     batch = repository.batches[0]
     assert batch.session.student_id == principal.user_id

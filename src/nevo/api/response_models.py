@@ -8,6 +8,7 @@ from pydantic import (
     Field,
     JsonValue,
     ValidationError,
+    computed_field,
     field_validator,
     model_serializer,
     model_validator,
@@ -30,6 +31,7 @@ from nevo.api.lesson_contracts import (
 from nevo.content_parsing.descriptions import clean_lesson_description
 from nevo.content_parsing.failures import UploadReasonCode
 from nevo.content_parsing.media_contracts import MediaPreparation
+from nevo.content_parsing.numerals import NumeralResponse, numeral_payloads
 from nevo.domain.accounts.age_bands import AgeBand
 from nevo.domain.accounts.vocabulary import (
     AuthMethod,
@@ -649,6 +651,13 @@ class LessonSegmentResponse(CamelResponse):
     title: str | None
     body: str
     reading_chunks: list[ReadingChunk] = Field(default_factory=list)
+
+    #: The numbers in body, for numerical support (S47). Derived.
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def numerals(self) -> list[NumeralResponse]:
+        return numeral_payloads(self.body)
+
     reading_groups: list[ReadingGroup] = Field(default_factory=list)
     #: Which concept this segment teaches. SCRUM-177, ask B25.
     concept_id: UUID | None = None

@@ -11,6 +11,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    computed_field,
     field_validator,
     model_serializer,
     model_validator,
@@ -18,6 +19,7 @@ from pydantic import (
 
 from nevo.ai_gateway.safety import POLICY_VERSION
 from nevo.content_parsing.chunks import reading_chunks as reading_chunks
+from nevo.content_parsing.numerals import NumeralResponse, numeral_payloads
 from nevo.domain.intelligence.vocabulary import LessonContentType, ManipulativeKind
 
 ScalarAnswer = str | int | float | bool
@@ -459,6 +461,12 @@ class ComprehensionCheckpoint(BaseModel):
     #: player path goes through, including the offline package - a child
     #: working offline is the one most likely to be working on paper. T6.
     paper_work: PaperWorkOffer = Field(default_factory=PaperWorkOffer, alias="paperWork")
+
+    #: The numbers in the prompt, for numerical support (S47). Derived.
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def numerals(self) -> list[NumeralResponse]:
+        return numeral_payloads(self.prompt)
 
     @model_validator(mode="after")
     def unique_guided_steps(self):
@@ -931,6 +939,13 @@ class CalculationStep(BaseModel):
     expected_input: Literal["selection", "numeric", "text", "drag"] = Field(alias="expectedInput")
     hint: str
     concept_explanation: str | None = Field(default=None, alias="conceptExplanation")
+
+    #: The numbers in the prompt, for numerical support (S47). Derived.
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def numerals(self) -> list[NumeralResponse]:
+        return numeral_payloads(self.prompt)
+
     mini_steps: list[CalculationMiniStep] = Field(
         default_factory=list, alias="miniSteps", max_length=8
     )

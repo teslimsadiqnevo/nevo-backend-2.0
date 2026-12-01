@@ -101,6 +101,19 @@ class SchoolOnboarding(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    #: Each invitation or consent request activation could not send, as
+    #: {kind, userId, name}. Kept so the school still sees them after the
+    #: activation response is gone (S53). Empty when everything went.
+    delivery_failures: Mapped[list[dict[str, str]]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    #: How many teacher invitations and parent consent requests activation
+    #: sent. Null until activation has run.
+    teacher_invitations_sent: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    parent_requests_sent: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

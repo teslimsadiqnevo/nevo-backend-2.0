@@ -183,6 +183,16 @@ class FoundTeacherResponse(CamelResponse):
     classes: list[str]
 
 
+class DeliveryFailure(CamelResponse):
+    """One invitation or consent request activation could not send. S53."""
+
+    kind: Literal["teacher_invitation", "parent_request"]
+    #: The teacher invited, or the child whose parent was asked.
+    user_id: UUID
+    #: That person's name, as the school uploaded it.
+    name: str
+
+
 class OnboardingState(CamelResponse):
     """Everything the onboarding screens render, in one read."""
 
@@ -192,7 +202,15 @@ class OnboardingState(CamelResponse):
     teachers_found: list[str] = Field(default_factory=list)
     teacher_details_found: list[FoundTeacherResponse] = Field(default_factory=list)
     student_count: int
-    delivery_warnings: list[str] = Field(default_factory=list)
+    delivery_warnings: list[str] = Field(
+        default_factory=list,
+        description="One sentence per entry in deliveryFailures. Prefer deliveryFailures.",
+    )
+    #: What activation could not send, kept after activation. S53.
+    delivery_failures: list[DeliveryFailure] = Field(default_factory=list)
+    #: Null until activation has run.
+    teacher_invitations_sent: int | None = None
+    parent_requests_sent: int | None = None
     rejected: list[RejectedRow]
     #: Spellings that look like one class, each needing a yes or no before the
     #: headcount can be confirmed. Empty once every one is settled.
@@ -518,6 +536,10 @@ def _state(
             if row.rejected
         ],
         class_merges=merges,
+        delivery_failures=[DeliveryFailure(**item) for item in record.delivery_failures or []],
+        delivery_warnings=[_warning(item) for item in record.delivery_failures or []],
+        teacher_invitations_sent=record.teacher_invitations_sent,
+        parent_requests_sent=record.parent_requests_sent,
         invoice_id=invoice.id if invoice else None,
         amount_due=invoice.amount if invoice else None,
         currency=invoice.currency.value if invoice else None,
@@ -529,6 +551,12 @@ def _state(
         can_pay=record.stage is OnboardingStage.AWAITING_PAYMENT and not paid,
         can_activate=record.stage is OnboardingStage.AWAITING_PAYMENT and paid,
     )
+
+
+def _warning(item: dict[str, str]) -> str:
+    if item.get("kind") == "teacher_invitation":
+        return f"Teacher invitation for {item.get('name') or 'a teacher'} needs resending"
+    return f"Parent consent request for {item.get('name') or 'a student'} needs resending"
 
 
 async def _invoice(session: AsyncSession, record: SchoolOnboarding) -> Invoice | None:
@@ -1181,7 +1209,7 @@ async def activate(
     classes = await _commit_classes(session, school, rows, session_label)
     teacher_invites: list[tuple[SchoolInvitation, str]] = []
     invited_teacher_ids: set[UUID] = set()
-    parent_requests: list[tuple[UUID, str, str]] = []
+    parent_requests: list[tuple[UUID, str, str, str]] = []
     for row in rows:
         if not row.countable:
             continue
@@ -1217,6 +1245,7 @@ async def activate(
                 parent_requests.append(
                     (
                         person.id,
+                        _full_name(person),
                         " ".join(
                             part
                             for part in (
@@ -1244,15 +1273,27 @@ async def activate(
     from nevo.consent.service import DEFAULT_REQUESTED_CONSENT
     from nevo.domain.consent.vocabulary import ParentContactMethod
 
+    failures: list[dict[str, str]] = []
+    invitations_sent = 0
     for invitation, token in teacher_invites:
         try:
             await _send_invitation(mailer, invitation, token)
+            invitations_sent += 1
         except Exception:
             logger.exception("Could not deliver teacher invitation %s", invitation.id)
-            state.delivery_warnings.append(f"Teacher invitation {invitation.id} needs resending")
+            failures.append(
+                {
+                    "kind": "teacher_invitation",
+                    "userId": str(invitation.id),
+                    "name": " ".join(
+                        part for part in (invitation.first_name, invitation.last_name) if part
+                    ),
+                }
+            )
+    requests_sent = 0
     consent_service = getattr(request.app.state, "consent_service", None)
     if consent_service is not None:
-        for student_id, parent_name, parent_contact in parent_requests:
+        for student_id, student_name, parent_name, parent_contact in parent_requests:
             try:
                 await consent_service.request_parent_consent(
                     ConsentActor(user_id=actor.id, school_id=school.id),
@@ -1262,12 +1303,26 @@ async def activate(
                     contact_method=ParentContactMethod.EMAIL,
                     consent_types=DEFAULT_REQUESTED_CONSENT,
                 )
+                requests_sent += 1
             except Exception:
                 logger.exception("Could not queue parent consent for student %s", student_id)
-                state.delivery_warnings.append(
-                    f"Parent consent for student {student_id} needs resending"
+                failures.append(
+                    {"kind": "parent_request", "userId": str(student_id), "name": student_name}
                 )
+    # Kept on the record, not only in this response, so the school can read
+    # what did not go out after the activation screen is gone. S53.
+    record = await _onboarding(session, actor.school_id)
+    record.delivery_failures = failures
+    record.teacher_invitations_sent = invitations_sent
+    record.parent_requests_sent = requests_sent
+    await session.flush()
+    state = await _state_for(session, record)
+    await session.commit()
     return state
+
+
+def _full_name(person: User) -> str:
+    return " ".join(part for part in (person.first_name, person.last_name) if part)
 
 
 async def _attach_teacher_subjects(

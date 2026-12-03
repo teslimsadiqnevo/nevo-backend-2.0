@@ -83,7 +83,6 @@ def test_the_response_says_whether_the_parent_was_told(spec: dict) -> None:
     assert {"parentName", "parentRelationship", "signedOn", "noticeVersion"} <= set(fields)
 
 
-
 def test_the_form_makes_no_learning_styles_claim() -> None:
     # L125, 2 Dec: the learning-styles line came off the child's side on
     # 17 Oct and must not survive in the legal text. Lydia's words replace it.

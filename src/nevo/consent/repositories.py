@@ -56,7 +56,6 @@ from nevo.domain.consent.vocabulary import (
 )
 from nevo.notifications.dispatch import notify_each
 
-
 #: How long a consented link stays open for the parent to set up an account,
 #: counted from the day they consent (S36, Lydia 2 Dec).
 ACCOUNT_SETUP_AFTER_CONSENT = timedelta(days=30)

@@ -19,11 +19,9 @@ from nevo.api.auth import PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.response_models import CamelResponse
-from nevo.db.models.account import User
-from nevo.db.models.content import Lesson
-from nevo.db.models.me import MeCheckPrediction
 from nevo.mastery import read
 from nevo.me import calibration, contact
+from nevo.me.learners import own_lesson
 
 router = APIRouter(prefix="/api/v1", tags=["me"])
 
@@ -98,15 +96,9 @@ def _response(item: calibration.Calibration) -> CalibrationResponse:
     )
 
 
-async def _own_lesson(session: DatabaseSession, principal, lesson_id: UUID) -> User:
-    learner = await session.get(User, principal.user_id)
-    lesson = await session.get(Lesson, lesson_id)
-    if (
-        learner is None
-        or lesson is None
-        or lesson.created_by_user_id != learner.id
-        or lesson.school_id is not None
-    ):
+async def _own_lesson(session: DatabaseSession, principal, lesson_id: UUID):
+    learner = await own_lesson(session, principal.user_id, lesson_id)
+    if learner is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail={"code": "lesson_not_found"})
     return learner
 
@@ -130,15 +122,9 @@ async def predict(
     """
 
     learner = await _own_lesson(session, principal, lesson_id)
-    session.add(
-        MeCheckPrediction(
-            learner_id=learner.id,
-            lesson_id=lesson_id,
-            predicted_level=_TO_ENGINE[payload.level],
-            predicted_at=datetime.now(UTC),
-        )
+    await calibration.record_prediction(
+        session, learner.id, lesson_id, _TO_ENGINE[payload.level], datetime.now(UTC)
     )
-    await session.commit()
     latest = await calibration.latest_for_lesson(session, learner.id, lesson_id)
     assert latest is not None
     return _response(latest)

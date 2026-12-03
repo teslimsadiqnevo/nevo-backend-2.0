@@ -26,6 +26,12 @@ export const copy = {
   },
   minutes: (n: number) => `About ${n} min`,
 
+  // Lydia, 2 Dec. On the Plan screen until dismissed, never emailed.
+  doublePayment: {
+    heading: "You've paid for two months",
+    body: "Two payments came through, so the month after this one is already paid for. You do not need to pay again until it ends.",
+  },
+
   guardian: {
     heading: "Waiting for your guardian",
     waiting: (email: string) =>

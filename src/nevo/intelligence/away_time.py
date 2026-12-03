@@ -2,6 +2,14 @@
 
 from datetime import UTC, datetime, timedelta
 
+#: The longest a child can be taken to be thinking about one answer. Past
+#: this the time counts as away, not thinking: a killed app sends no away
+#: event, so nothing else would stop an hour away reading as an hour's
+#: thought. Lydia, 2 Dec: 10 minutes, a placeholder until real answers carry
+#: a time (none has yet, and nothing reads thinking time while
+#: FOCUS_TIMING_VERIFIED is off).
+THINKING_TIME_CEILING = timedelta(minutes=10)
+
 
 def attention_state(sitting) -> dict:
     return dict((sitting.delivery_state or {}).get("attention") or {})
@@ -41,7 +49,11 @@ def active_response_ms(
             continue
         overlap = max(timedelta(0), min(returned_at, at) - max(away_at, start))
         away_ms += int(overlap.total_seconds() * 1000)
-    return max(0, reported_ms - away_ms)
+    active_ms = max(0, reported_ms - away_ms)
+    if active_ms > THINKING_TIME_CEILING.total_seconds() * 1000:
+        # Away, as an open away interval is: no thinking time to report.
+        return None
+    return active_ms
 
 
 def transition(

@@ -79,8 +79,8 @@ export function Plan() {
 function DoublePayment({ periodEnd, tier, onSeen }: { periodEnd?: string; tier: TierKey; onSeen: () => void }) {
   return (
     <div className="card" data-testid="double-payment" style={{ marginTop: 16 }}>
-      <h2 className="h2" style={{ marginBottom: 8 }}><CopyHole width={240} note="double payment heading" /></h2>
-      <p style={{ marginBottom: 6 }}><CopyHole width={320} note="both payments went through and both months are yours" /></p>
+      <h2 className="h2" style={{ marginBottom: 8 }}>{copy.doublePayment.heading}</h2>
+      <p style={{ marginBottom: 6 }}>{copy.doublePayment.body}</p>
       <dl className="data-card" style={{ margin: "10px 0 0", background: "var(--cream)" }}>
         <div className="data-row"><dt>{copy.month.whatYouHave}</dt><dd>{tierName(tier)}</dd></div>
         {periodEnd && <div className="data-row"><dt>{copy.month.endsOn}</dt><dd>{longDate(periodEnd)}</dd></div>}

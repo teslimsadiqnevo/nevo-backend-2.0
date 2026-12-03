@@ -7,11 +7,14 @@ from nevo.billing.errors import BillingPaymentMethodError
 from nevo.domain.billing.entities import (
     BillingContactRecord,
     BillingContactUpdate,
+    InvoiceIdentity,
+    InvoicePdfRecord,
     InvoiceRecord,
     PaymentMethodRecord,
     PaymentMethodUpdate,
     PerStudentQuote,
     SubscriptionRecord,
+    TransferReport,
     UpcomingCharge,
 )
 from nevo.domain.billing.vocabulary import (
@@ -71,6 +74,65 @@ class BillingRepository(Protocol):
         update_data: BillingContactUpdate,
     ) -> BillingContactRecord: ...
 
+    async def billing_contacts(self, school_id: UUID) -> tuple[BillingContactRecord, ...]: ...
+
+    async def add_billing_contact(
+        self,
+        *,
+        school_id: UUID,
+        actor_user_id: UUID,
+        update_data: BillingContactUpdate,
+    ) -> BillingContactRecord: ...
+
+    async def edit_billing_contact(
+        self,
+        *,
+        contact_id: UUID,
+        school_id: UUID,
+        actor_user_id: UUID,
+        update_data: BillingContactUpdate,
+    ) -> BillingContactRecord: ...
+
+    async def set_primary_billing_contact(
+        self,
+        *,
+        contact_id: UUID,
+        school_id: UUID,
+    ) -> BillingContactRecord: ...
+
+    async def invoice_pdf_record(
+        self,
+        *,
+        school_id: UUID,
+        invoice_number: str,
+    ) -> InvoicePdfRecord | None: ...
+
+    async def invoice_identity(
+        self,
+        *,
+        school_id: UUID,
+        invoice_id: UUID,
+    ) -> InvoiceIdentity | None: ...
+
+    async def report_manual_transfer(
+        self,
+        *,
+        school_id: UUID,
+        invoice_id: UUID,
+        bank_reference: str,
+        actor_user_id: UUID,
+    ) -> TransferReport: ...
+
+    async def transfer_reports(self, school_id: UUID) -> tuple[TransferReport, ...]: ...
+
+    async def confirm_transfer_report(
+        self,
+        *,
+        school_id: UUID,
+        invoice_id: UUID,
+        bank_reference: str,
+    ) -> None: ...
+
 
 class BillingService:
     def __init__(self, repository: BillingRepository) -> None:
@@ -124,6 +186,101 @@ class BillingService:
             school_id=school_id,
             actor_user_id=actor_user_id,
             update_data=update_data,
+        )
+
+    async def billing_contacts(self, school_id: UUID) -> tuple[BillingContactRecord, ...]:
+        return await self._repository.billing_contacts(school_id)
+
+    async def add_billing_contact(
+        self,
+        *,
+        school_id: UUID,
+        actor_user_id: UUID,
+        update_data: BillingContactUpdate,
+    ) -> BillingContactRecord:
+        return await self._repository.add_billing_contact(
+            school_id=school_id,
+            actor_user_id=actor_user_id,
+            update_data=update_data,
+        )
+
+    async def edit_billing_contact(
+        self,
+        *,
+        contact_id: UUID,
+        school_id: UUID,
+        actor_user_id: UUID,
+        update_data: BillingContactUpdate,
+    ) -> BillingContactRecord:
+        return await self._repository.edit_billing_contact(
+            contact_id=contact_id,
+            school_id=school_id,
+            actor_user_id=actor_user_id,
+            update_data=update_data,
+        )
+
+    async def set_primary_billing_contact(
+        self,
+        *,
+        contact_id: UUID,
+        school_id: UUID,
+    ) -> BillingContactRecord:
+        return await self._repository.set_primary_billing_contact(
+            contact_id=contact_id,
+            school_id=school_id,
+        )
+
+    async def invoice_pdf_record(
+        self,
+        *,
+        school_id: UUID,
+        invoice_number: str,
+    ) -> InvoicePdfRecord | None:
+        return await self._repository.invoice_pdf_record(
+            school_id=school_id,
+            invoice_number=invoice_number,
+        )
+
+    async def invoice_identity(
+        self,
+        *,
+        school_id: UUID,
+        invoice_id: UUID,
+    ) -> InvoiceIdentity | None:
+        return await self._repository.invoice_identity(
+            school_id=school_id,
+            invoice_id=invoice_id,
+        )
+
+    async def report_manual_transfer(
+        self,
+        *,
+        school_id: UUID,
+        invoice_id: UUID,
+        bank_reference: str,
+        actor_user_id: UUID,
+    ) -> TransferReport:
+        return await self._repository.report_manual_transfer(
+            school_id=school_id,
+            invoice_id=invoice_id,
+            bank_reference=bank_reference,
+            actor_user_id=actor_user_id,
+        )
+
+    async def transfer_reports(self, school_id: UUID) -> tuple[TransferReport, ...]:
+        return await self._repository.transfer_reports(school_id)
+
+    async def confirm_transfer_report(
+        self,
+        *,
+        school_id: UUID,
+        invoice_id: UUID,
+        bank_reference: str,
+    ) -> None:
+        await self._repository.confirm_transfer_report(
+            school_id=school_id,
+            invoice_id=invoice_id,
+            bank_reference=bank_reference,
         )
 
 

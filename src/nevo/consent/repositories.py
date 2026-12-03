@@ -27,7 +27,13 @@ from nevo.consent.errors import (
 )
 from nevo.consent.expiry import already_refused
 from nevo.consent.withdraw_links import issue_withdraw_link
-from nevo.db.models.account import ConsentRecord, School, User
+from nevo.db.models.account import (
+    Class,
+    ConsentRecord,
+    School,
+    StudentClassEnrollment,
+    User,
+)
 from nevo.db.models.billing import BillingContact
 from nevo.db.models.consent import (
     ConsentInvitation,
@@ -649,6 +655,29 @@ class SqlAlchemyConsentRepository:
                     .order_by(User.first_name, User.last_name)
                 )
             ).all()
+            ids = [row[0] for row in rows]
+            classes: dict[UUID, list[str]] = {}
+            consented: set[UUID] = set()
+            if ids:
+                for student_id, class_name in await session.execute(
+                    select(StudentClassEnrollment.student_id, Class.name)
+                    .join(Class, Class.id == StudentClassEnrollment.class_id)
+                    .where(
+                        StudentClassEnrollment.student_id.in_(ids),
+                        Class.archived_at.is_(None),
+                    )
+                    .order_by(Class.name)
+                ):
+                    classes.setdefault(student_id, []).append(class_name)
+                consented = set(
+                    await session.scalars(
+                        select(ConsentRecord.subject_user_id).where(
+                            ConsentRecord.subject_user_id.in_(ids),
+                            ConsentRecord.consent_type == REQUIRED_LEARNING_CONSENT,
+                            ConsentRecord.status == ConsentStatus.CONFIRMED,
+                        )
+                    )
+                )
         return [
             ParentChildView(
                 student_id=student_id,
@@ -657,6 +686,8 @@ class SqlAlchemyConsentRepository:
                 status=status,
                 school_id=school_id,
                 school_name=school_name,
+                class_names=tuple(classes.get(student_id, ())),
+                lessons_open=status is UserStatus.ACTIVE and student_id in consented,
             )
             for student_id, first_name, last_name, status, school_id, school_name in rows
         ]

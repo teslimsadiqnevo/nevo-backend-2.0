@@ -37,6 +37,12 @@ class ParentChildResponse(BaseModel):
     status: UserStatus
     school_id: UUID = Field(alias="schoolId")
     school_name: str = Field(alias="schoolName")
+    #: The child's current classes (S12). The same for every guardian: what
+    #: gates a guardian is consent, not the order they arrived in.
+    class_names: list[str] = Field(default_factory=list, alias="classNames")
+    #: Whether the child can open lessons: account active and the consent
+    #: learning needs confirmed (S12).
+    lessons_open: bool = Field(default=False, alias="lessonsOpen")
 
     @classmethod
     def from_view(cls, view: ParentChildView) -> "ParentChildResponse":
@@ -47,6 +53,8 @@ class ParentChildResponse(BaseModel):
             status=view.status,
             schoolId=view.school_id,
             schoolName=view.school_name,
+            classNames=list(view.class_names),
+            lessonsOpen=view.lessons_open,
         )
 
 

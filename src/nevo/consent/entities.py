@@ -234,3 +234,9 @@ class ParentChildView:
     status: UserStatus
     school_id: UUID
     school_name: str
+    #: The child's current classes, by name (S12). Every guardian sees them:
+    #: what gates a guardian is consent, not the order they arrived in.
+    class_names: tuple[str, ...] = ()
+    #: Whether the child can open lessons: their account is active and the
+    #: consent learning needs is confirmed (S12).
+    lessons_open: bool = False

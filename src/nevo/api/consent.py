@@ -10,7 +10,7 @@ from nevo.api.auth import PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.permissions import RequireAnyScope, RequireScope
-from nevo.consent.entities import (
+from nevo.domain.consent.entities import (
     ConsentActor,
     ConsentAlreadyGiven,
     ConsentGate,
@@ -56,7 +56,7 @@ from nevo.domain.consent.vocabulary import (
     ParentRightType,
 )
 from nevo.domain.permissions.vocabulary import PermissionScope
-from nevo.permissions.entities import PermissionSnapshot
+from nevo.domain.permissions.entities import PermissionSnapshot
 
 router = APIRouter(prefix="/api/v1", tags=["consent"])
 

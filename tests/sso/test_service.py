@@ -3,7 +3,7 @@ from uuid import UUID
 
 import pytest
 
-from nevo.auth.entities import AuthUser
+from nevo.domain.auth.entities import AuthUser
 from nevo.domain.accounts.vocabulary import (
     RosterSyncStatus,
     SsoConnectionStatus,
@@ -11,7 +11,7 @@ from nevo.domain.accounts.vocabulary import (
     SsoProvider,
     UserRole,
 )
-from nevo.sso.entities import (
+from nevo.domain.sso.entities import (
     RosterAccount,
     RosterSyncBatch,
     RosterSyncHistory,

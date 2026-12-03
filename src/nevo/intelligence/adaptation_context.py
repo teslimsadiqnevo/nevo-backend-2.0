@@ -15,7 +15,7 @@ from nevo.domain.intelligence.vocabulary import AdaptationMode, ContentModality,
 from nevo.domain.signal_events.vocabulary import LessonCompletionStatus, SignalEventType
 from nevo.intelligence.adaptation import ADAPTATION_HISTORY_EVENT_TYPES
 from nevo.intelligence.delivery_preferences import segment_choice
-from nevo.intelligence.entities import AdaptationRequest, ContentSegment
+from nevo.domain.intelligence.entities import AdaptationRequest, ContentSegment
 from nevo.intelligence.learning_runtime import ensure_onboarding
 
 
@@ -404,7 +404,7 @@ async def prepare_adaptation(session, principal, payload, signals):
             ),
         )
     else:
-        from nevo.intelligence.entities import RuntimeSignals
+        from nevo.domain.intelligence.entities import RuntimeSignals
 
         signals = RuntimeSignals()
     result = AdaptationRequest(

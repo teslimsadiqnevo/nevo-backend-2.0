@@ -2,7 +2,7 @@ from datetime import date, datetime
 from typing import Protocol
 from uuid import UUID
 
-from nevo.consent.entities import (
+from nevo.domain.consent.entities import (
     ConsentAlreadyGiven,
     ConsentRecordView,
     ParentAccount,

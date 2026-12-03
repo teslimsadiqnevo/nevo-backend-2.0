@@ -24,7 +24,7 @@ from nevo.api.learning_readiness import router as readiness_router
 from nevo.api.probe import router as probe_router
 from nevo.api.product_learning import router as learning_router
 from nevo.api.student_entry import router as entry_router
-from nevo.auth.entities import AuthPrincipal
+from nevo.domain.auth.entities import AuthPrincipal
 from nevo.db.models.account import School, User
 from nevo.db.models.content import ContentParseRun, Lesson, LessonSegment
 from nevo.db.models.frontend_support import Concept, LessonAssignment

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 from nevo.ai_gateway.agent import run_tool_loop
-from nevo.ai_gateway.entities import ProviderRequest, ProviderResponse, ToolCall
+from nevo.domain.ai_gateway.entities import ProviderRequest, ProviderResponse, ToolCall
 from nevo.ai_gateway.privacy import AiPrivacyGuard
 from nevo.ask_nevo.directory import DirectoryEntry, PseudonymDirectory
 from nevo.ask_nevo.tools import TOOL_SCHEMAS, ToolContext, execute_tool

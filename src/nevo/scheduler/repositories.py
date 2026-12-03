@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.db.models.frontend_support import Concept
 from nevo.db.models.mastery import StudentConceptScheduling
-from nevo.scheduler.entities import ConceptSchedule
+from nevo.domain.scheduler.entities import ConceptSchedule
 from nevo.scheduler.fsrs import refresh_due_date, retrievability
 
 

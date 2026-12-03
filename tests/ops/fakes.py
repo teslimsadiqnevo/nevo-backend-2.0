@@ -1,7 +1,7 @@
 from datetime import UTC, date, datetime
 from uuid import uuid4
 
-from nevo.ops.entities import HeartbeatRecord
+from nevo.domain.ops.entities import HeartbeatRecord
 
 
 class MemoryHeartbeatRepository:

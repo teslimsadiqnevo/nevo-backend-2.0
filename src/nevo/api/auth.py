@@ -8,7 +8,7 @@ from pydantic import AliasChoices, BaseModel, EmailStr, Field
 
 from nevo.api.account_scope import enforce_account_scope
 from nevo.api.casing import CAMEL_CONFIG
-from nevo.auth.entities import AuthPrincipal, IssuedSession
+from nevo.domain.auth.entities import AuthPrincipal, IssuedSession
 from nevo.auth.errors import (
     AuthError,
     EmailUnverifiedError,

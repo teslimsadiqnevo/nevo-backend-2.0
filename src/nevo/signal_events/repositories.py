@@ -3,7 +3,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.db.models.signal_event import LessonSession, SignalEvent
-from nevo.signal_events.entities import SignalIngestionBatch
+from nevo.domain.signal_events.entities import SignalIngestionBatch
 from nevo.signal_events.errors import SessionMismatchError
 
 

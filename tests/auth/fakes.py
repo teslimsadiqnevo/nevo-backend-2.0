@@ -2,7 +2,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from nevo.auth.entities import AuthUser, SessionDraft, SessionRecord
+from nevo.domain.auth.entities import AuthUser, SessionDraft, SessionRecord
 from nevo.auth.errors import RateLimitExceededError
 
 

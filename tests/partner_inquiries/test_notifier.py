@@ -8,7 +8,7 @@ def _lead():
         PartnerInquiryRole,
         PartnerInquirySource,
     )
-    from nevo.partner_inquiries.entities import PartnerInquiryView
+    from nevo.domain.partner_inquiries.entities import PartnerInquiryView
 
     return PartnerInquiryView(
         id=uuid4(),

@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from typing import Protocol
 from uuid import UUID
 
-from nevo.scheduler.entities import ConceptSchedule, ReviewResult
+from nevo.domain.scheduler.entities import ConceptSchedule, ReviewResult
 from nevo.scheduler.fsrs import initial_schedule, update_schedule
 
 

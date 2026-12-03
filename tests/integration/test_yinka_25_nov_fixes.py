@@ -81,7 +81,7 @@ def _class_students(sessions, user_id, role, class_id):
     from nevo.api.auth import authenticated_principal
     from nevo.api.dependencies import database_session
     from nevo.api.frontend_unblockers import router
-    from nevo.auth.entities import AuthPrincipal
+    from nevo.domain.auth.entities import AuthPrincipal
     from nevo.permissions.wiring import build_permission_service
 
     app = FastAPI()

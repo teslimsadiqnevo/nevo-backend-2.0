@@ -13,7 +13,7 @@ from nevo.api.consent import require_learning_consent_if_student
 from nevo.api.consent import router as consent_router
 from nevo.api.intelligence import get_scaffold_fading_service
 from nevo.api.signals import router as signals_router
-from nevo.consent.entities import ConsentRecordView
+from nevo.domain.consent.entities import ConsentRecordView
 from nevo.consent.service import ConsentService
 from nevo.db.models.account import ConsentRecord, User
 from nevo.db.models.product import LessonProgress, LessonQuestionAttempt, PostLessonProcessing

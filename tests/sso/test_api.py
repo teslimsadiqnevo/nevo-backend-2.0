@@ -6,15 +6,15 @@ from fastapi.testclient import TestClient
 
 from nevo.api.auth import authenticated_principal
 from nevo.api.sso import router
-from nevo.auth.entities import AuthPrincipal, IssuedSession
+from nevo.domain.auth.entities import AuthPrincipal, IssuedSession
 from nevo.domain.accounts.vocabulary import (
     RosterSyncStatus,
     SsoConnectionStatus,
     SsoFirstUseDestination,
     SsoProvider,
 )
-from nevo.permissions.entities import PermissionSnapshot
-from nevo.sso.entities import (
+from nevo.domain.permissions.entities import PermissionSnapshot
+from nevo.domain.sso.entities import (
     RosterSyncHistory,
     RosterSyncIssueView,
     RosterSyncResult,

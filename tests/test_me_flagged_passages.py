@@ -13,7 +13,7 @@ from uuid import uuid4
 import pytest
 
 from nevo.ai_gateway.safety import SafetyBlocked
-from nevo.content_parsing.entities import ContentParseRequest, ParsedLesson
+from nevo.domain.content_parsing.entities import ContentParseRequest, ParsedLesson
 from nevo.content_parsing.service import ContentParsingService
 from nevo.domain.intelligence.vocabulary import LessonSourceType
 from nevo.me import safety as me_safety

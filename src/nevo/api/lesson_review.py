@@ -25,7 +25,7 @@ from sqlalchemy import event, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from nevo.ai_gateway.entities import AiGenerationRequest, AiRequestContext
+from nevo.domain.ai_gateway.entities import AiGenerationRequest, AiRequestContext
 from nevo.ai_gateway.errors import AiGatewayError
 from nevo.ai_gateway.safety import POLICY_VERSION, LessonSafetyContext
 from nevo.api.ai_gateway import AiGatewayDependency, public_ai_error

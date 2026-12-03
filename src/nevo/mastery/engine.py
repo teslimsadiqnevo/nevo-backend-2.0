@@ -2,7 +2,7 @@ from uuid import UUID
 
 from nevo.domain.accounts.age_bands import AgeBand, coerce_band
 from nevo.domain.mastery.vocabulary import FailureAttribution
-from nevo.mastery.entities import (
+from nevo.domain.mastery.entities import (
     BaselineMasterySeed,
     MasteryState,
     MasteryUpdate,

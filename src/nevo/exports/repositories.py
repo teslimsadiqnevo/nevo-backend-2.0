@@ -20,7 +20,7 @@ from nevo.domain.exports.vocabulary import (
     IepExportStatus,
     StudentRecordEventType,
 )
-from nevo.exports.entities import ExportEvidence, IepExportRecord, IepExportShareRecord
+from nevo.domain.exports.entities import ExportEvidence, IepExportRecord, IepExportShareRecord
 from nevo.exports.errors import ExportNotFoundError, ParentShareTargetError
 
 

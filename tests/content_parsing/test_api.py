@@ -10,8 +10,8 @@ import nevo.api.content as content_api
 from nevo.api.auth import authenticated_principal
 from nevo.api.content import router
 from nevo.api.dependencies import database_session
-from nevo.auth.entities import AuthPrincipal
-from nevo.content_parsing.entities import ParseRunState
+from nevo.domain.auth.entities import AuthPrincipal
+from nevo.domain.content_parsing.entities import ParseRunState
 from nevo.content_parsing.service import ContentParsingService
 from nevo.domain.intelligence.vocabulary import ContentParseStatus
 

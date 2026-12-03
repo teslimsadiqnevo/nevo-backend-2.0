@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from nevo.auth.entities import IssuedSession
+from nevo.domain.auth.entities import IssuedSession
 from nevo.domain.accounts.vocabulary import (
     RosterSyncStatus,
     SsoConnectionStatus,

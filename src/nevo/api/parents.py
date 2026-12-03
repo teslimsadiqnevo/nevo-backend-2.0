@@ -11,7 +11,7 @@ from sqlalchemy import func, select, update
 from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.response_models import CamelResponse
-from nevo.consent.entities import ParentChildView
+from nevo.domain.consent.entities import ParentChildView
 from nevo.content_parsing.concept_names import readable_concept_name
 from nevo.db.models.consent import ParentLink
 from nevo.db.models.frontend_support import Concept
@@ -19,7 +19,7 @@ from nevo.db.models.mastery import StudentConceptLevelMastery, StudentConceptSch
 from nevo.db.models.out_of_school import OutOfSchoolLearning
 from nevo.domain.accounts.vocabulary import UserStatus
 from nevo.domain.parents.vocabulary import GrowthDimension, GrowthTrend
-from nevo.parents.entities import GrowthNarrative, GrowthStatement
+from nevo.domain.parents.entities import GrowthNarrative, GrowthStatement
 from nevo.parents.errors import ChildNotLinkedError
 from nevo.parents.service import ParentInsightService
 from nevo.parents.subject_progress import SubjectState, WindowState

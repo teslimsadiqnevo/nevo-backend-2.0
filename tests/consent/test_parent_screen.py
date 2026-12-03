@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from nevo.api.consent import router as consent_router
 from nevo.api.product_auth import router as product_auth_router
-from nevo.consent.entities import ConsentActor, ConsentRecordView
+from nevo.domain.consent.entities import ConsentActor, ConsentRecordView
 from nevo.consent.service import ConsentService
 from nevo.domain.accounts.vocabulary import ConsentStatus, ConsentType
 from nevo.domain.consent.vocabulary import ParentContactMethod, ParentRightType
@@ -164,7 +164,7 @@ def test_student_gate_distinguishes_withdrawn_from_pending() -> None:
 
     import anyio
 
-    from nevo.auth.entities import AuthPrincipal
+    from nevo.domain.auth.entities import AuthPrincipal
 
     gate = anyio.run(
         lambda: service.student_gate(
@@ -198,7 +198,7 @@ def test_a_right_exercised_before_completion_creates_the_parent_account() -> Non
 def _gate_for(status: ConsentStatus):  # type: ignore[no-untyped-def]
     import anyio
 
-    from nevo.auth.entities import AuthPrincipal
+    from nevo.domain.auth.entities import AuthPrincipal
 
     repository = MemoryConsentRepository()
     service = ConsentService(

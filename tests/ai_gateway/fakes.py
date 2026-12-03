@@ -1,7 +1,7 @@
 from collections import deque
 from uuid import UUID, uuid4
 
-from nevo.ai_gateway.entities import (
+from nevo.domain.ai_gateway.entities import (
     AiCallAudit,
     AiGenerationRequest,
     AiRequestContext,

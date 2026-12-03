@@ -132,7 +132,7 @@ def _client(sessions, admin_id):
     from nevo.api.auth import authenticated_principal
     from nevo.api.dependencies import database_session
     from nevo.api.onboarding import router
-    from nevo.auth.entities import AuthPrincipal
+    from nevo.domain.auth.entities import AuthPrincipal
     from nevo.notifications.email import ResendEmailDelivery
 
     class Mailer(ResendEmailDelivery):

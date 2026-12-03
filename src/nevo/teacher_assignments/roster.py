@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from nevo.teacher_assignments.entities import RosterAssignmentBatch
+from nevo.domain.teacher_assignments.entities import RosterAssignmentBatch
 
 
 class UnavailableRosterAssignmentProvider:

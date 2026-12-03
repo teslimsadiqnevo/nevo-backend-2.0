@@ -1,5 +1,5 @@
 from nevo.domain.intelligence.vocabulary import BreakSeverity, BreakThreshold, BreakType
-from nevo.intelligence.entities import (
+from nevo.domain.intelligence.entities import (
     BreakThresholdResult,
     LearnerProfileSnapshot,
     RuntimeSignals,

@@ -80,7 +80,7 @@ def _app(sessions, user_id, gateway):
     from nevo.api.auth import authenticated_principal
     from nevo.api.dependencies import database_session
     from nevo.api.exports import router
-    from nevo.auth.entities import AuthPrincipal
+    from nevo.domain.auth.entities import AuthPrincipal
     from nevo.exports.wiring import build_iep_export_service
 
     app = FastAPI()

@@ -10,7 +10,7 @@ from uuid import uuid4
 from sqlalchemy import select
 
 from nevo.api.auth import authenticated_principal
-from nevo.auth.entities import AuthPrincipal
+from nevo.domain.auth.entities import AuthPrincipal
 from nevo.db.models.frontend_support import LessonAssignment
 from tests.intelligence.test_learning_runtime_endpoints import answer, run, start
 from tests.intelligence.test_learning_runtime_endpoints import runtime as runtime_fixture

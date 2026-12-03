@@ -2,7 +2,7 @@ from typing import Protocol
 from uuid import UUID
 
 from nevo.intelligence.accommodations import UdlAccommodationInferenceEngine
-from nevo.intelligence.entities import AccommodationAnalysis, BehaviourPatternAggregate
+from nevo.domain.intelligence.entities import AccommodationAnalysis, BehaviourPatternAggregate
 
 
 class AccommodationPatternRepository(Protocol):

@@ -11,7 +11,7 @@ from nevo.api.lesson_contracts import (
     VisualVariant,
     checkpoint_payloads,
 )
-from nevo.content_parsing.entities import ParsedLessonSegment
+from nevo.domain.content_parsing.entities import ParsedLessonSegment
 
 DELIVERY_CONTRACTS = {
     "text_variant": TextVariant,

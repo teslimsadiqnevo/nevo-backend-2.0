@@ -11,7 +11,7 @@ from uuid import uuid4
 
 import pytest
 
-from nevo.ai_gateway.entities import AiGenerationResult
+from nevo.domain.ai_gateway.entities import AiGenerationResult
 from nevo.content_parsing.depth import (
     DepthVariantError,
     DepthVariants,
@@ -19,7 +19,7 @@ from nevo.content_parsing.depth import (
     accept,
     invented_numbers,
 )
-from nevo.content_parsing.entities import ParsedLessonSegment
+from nevo.domain.content_parsing.entities import ParsedLessonSegment
 from nevo.content_parsing.service import ContentParsingService
 from nevo.domain.ai_gateway.vocabulary import AiProviderName, AiService
 from nevo.domain.intelligence.vocabulary import ContentModality, LessonContentType

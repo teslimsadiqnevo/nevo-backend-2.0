@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Protocol
 
-from nevo.ops.entities import HeartbeatRecord
+from nevo.domain.ops.entities import HeartbeatRecord
 
 
 class HeartbeatRepository(Protocol):

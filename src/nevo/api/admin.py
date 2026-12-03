@@ -18,8 +18,8 @@ from nevo.intelligence.compliance_audit import (
     NdpaComplianceAudit,
     NdpaComplianceAuditService,
 )
-from nevo.intelligence.entities import AdaptationEventLogRecord
-from nevo.permissions.entities import PermissionSnapshot
+from nevo.domain.intelligence.entities import AdaptationEventLogRecord
+from nevo.domain.permissions.entities import PermissionSnapshot
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 

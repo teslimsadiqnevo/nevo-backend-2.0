@@ -19,7 +19,7 @@ from nevo.api.account_scope import (
 from nevo.api.auth import router as auth_router
 from nevo.api.dependencies import database_session
 from nevo.api.product_learning import router as learning_router
-from nevo.auth.entities import AuthPrincipal
+from nevo.domain.auth.entities import AuthPrincipal
 from nevo.auth.service import AuthService
 
 #: A learner route that stays school-only: a teacher's view of one child.

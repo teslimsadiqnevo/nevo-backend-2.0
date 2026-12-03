@@ -3,7 +3,7 @@ import json
 import httpx
 
 from nevo.ai_gateway.claude import ClaudeRestProvider
-from nevo.ai_gateway.entities import ProviderRequest
+from nevo.domain.ai_gateway.entities import ProviderRequest
 from nevo.domain.ai_gateway.vocabulary import AiProviderName
 
 

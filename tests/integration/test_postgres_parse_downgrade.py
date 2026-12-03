@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from nevo.content_parsing.entities import (
+from nevo.domain.content_parsing.entities import (
     ContentParseRequest,
     ParsedLesson,
     ParsedLessonSegment,

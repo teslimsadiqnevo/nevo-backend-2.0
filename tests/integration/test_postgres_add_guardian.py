@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import asyncpg
 import pytest
 
-from nevo.consent.entities import ConsentActor
+from nevo.domain.consent.entities import ConsentActor
 from nevo.consent.errors import GuardianAlreadyLinkedError, ParentAccountConflictError
 from nevo.consent.repositories import SqlAlchemyConsentRepository
 from nevo.consent.service import ConsentService

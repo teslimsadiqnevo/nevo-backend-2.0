@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field, field_validator
 
-from nevo.ai_gateway.entities import (
+from nevo.domain.ai_gateway.entities import (
     AiGenerationRequest,
     AiGenerationResult,
 )

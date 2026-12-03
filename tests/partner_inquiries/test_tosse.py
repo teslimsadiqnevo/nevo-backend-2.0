@@ -16,7 +16,7 @@ from nevo.domain.partner_inquiries.vocabulary import (
     PartnerInquiryRole,
     PartnerInquirySource,
 )
-from nevo.partner_inquiries.entities import PartnerInquiryView
+from nevo.domain.partner_inquiries.entities import PartnerInquiryView
 from nevo.partner_inquiries.errors import MissingContactError
 from nevo.partner_inquiries.notifier import LeadAlertSettings, LeadEmailNotifier
 from nevo.partner_inquiries.service import PartnerInquiryService

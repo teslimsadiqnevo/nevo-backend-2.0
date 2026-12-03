@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.access import accessible_students
-from nevo.ai_gateway.entities import (
+from nevo.domain.ai_gateway.entities import (
     AiCallAudit,
     AiRequestContext,
     PromptTemplate,

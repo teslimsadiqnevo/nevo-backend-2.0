@@ -1,6 +1,6 @@
 from typing import Protocol
 
-from nevo.signal_events.entities import SignalIngestionBatch
+from nevo.domain.signal_events.entities import SignalIngestionBatch
 
 
 class SignalIngestionRepository(Protocol):

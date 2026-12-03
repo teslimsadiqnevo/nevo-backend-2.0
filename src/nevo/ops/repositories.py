@@ -5,7 +5,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.db.models.heartbeat import SystemHeartbeat
-from nevo.ops.entities import HeartbeatRecord
+from nevo.domain.ops.entities import HeartbeatRecord
 
 
 class SqlAlchemyHeartbeatRepository:

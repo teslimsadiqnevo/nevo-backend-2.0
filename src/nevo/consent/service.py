@@ -3,8 +3,8 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid4
 
-from nevo.auth.entities import AuthPrincipal
-from nevo.consent.entities import (
+from nevo.domain.auth.entities import AuthPrincipal
+from nevo.domain.consent.entities import (
     ConsentActor,
     ConsentAlreadyGiven,
     ConsentGate,

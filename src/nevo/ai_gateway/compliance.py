@@ -1,6 +1,6 @@
 import re
 
-from nevo.ai_gateway.entities import ComplianceResult
+from nevo.domain.ai_gateway.entities import ComplianceResult
 from nevo.domain.learner_profiles.vocabulary import PROHIBITED_SCHEMA_TERMS
 
 PROHIBITED_RESPONSE_TERMS = PROHIBITED_SCHEMA_TERMS | frozenset(

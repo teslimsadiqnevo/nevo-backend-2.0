@@ -15,7 +15,7 @@ from nevo.api.product_common import actor_user, require_student_access
 from nevo.db.models.export import IepExport, IepExportShare
 from nevo.domain.accounts.vocabulary import UserRole
 from nevo.domain.exports.vocabulary import IepExportShareStatus, IepExportStatus
-from nevo.exports.entities import IepExportRecord, IepExportShareRecord
+from nevo.domain.exports.entities import IepExportRecord, IepExportShareRecord
 from nevo.exports.errors import (
     ExportAlreadyFinalError,
     ExportNotFoundError,

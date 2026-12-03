@@ -5,7 +5,7 @@ from urllib.parse import quote, urlencode
 import httpx
 
 from nevo.domain.accounts.vocabulary import SsoProvider, UserRole
-from nevo.sso.entities import (
+from nevo.domain.sso.entities import (
     RosterAccount,
     RosterSyncBatch,
     SsoCloudFile,

@@ -2,7 +2,7 @@ from uuid import uuid4
 
 from nevo.domain.mastery.vocabulary import FailureAttribution
 from nevo.mastery.engine import HybridAktMasteryEngine
-from nevo.mastery.entities import BaselineMasterySeed, MasteryUpdate
+from nevo.domain.mastery.entities import BaselineMasterySeed, MasteryUpdate
 
 
 def test_bkt_uses_guess_slip_and_transition():

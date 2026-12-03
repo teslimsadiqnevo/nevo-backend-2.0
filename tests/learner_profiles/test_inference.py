@@ -5,9 +5,9 @@ from nevo.domain.learner_profiles.vocabulary import (
     ConfidenceLevel,
 )
 from nevo.domain.signal_events.vocabulary import SignalEventType
-from nevo.learner_profiles.entities import ObservedActivity
+from nevo.domain.learner_profiles.entities import ObservedActivity
 from nevo.learner_profiles.inference import LearnerProfileInferenceEngine
-from nevo.signal_events.entities import SignalEventDraft
+from nevo.domain.signal_events.entities import SignalEventDraft
 
 
 def signal(

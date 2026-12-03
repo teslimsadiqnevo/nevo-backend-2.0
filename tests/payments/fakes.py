@@ -13,7 +13,7 @@ from nevo.domain.billing.vocabulary import (
     PricingCurrency,
     WebhookEventStatus,
 )
-from nevo.payments.entities import ProviderAuthorization, ProviderTransaction
+from nevo.domain.payments.entities import ProviderAuthorization, ProviderTransaction
 from nevo.payments.repositories import PayableInvoice, SavedMethod, TransactionRecord
 
 SCHOOL_ID = UUID("22222222-2222-2222-2222-222222222222")

@@ -4,7 +4,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from nevo.auth.entities import AuthUser
+from nevo.domain.auth.entities import AuthUser
 from nevo.auth.errors import (
     InvalidCredentialsError,
     InvalidSessionError,

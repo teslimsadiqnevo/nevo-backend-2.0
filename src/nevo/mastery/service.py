@@ -2,7 +2,7 @@ from typing import Protocol
 from uuid import UUID
 
 from nevo.mastery.engine import HybridAktMasteryEngine
-from nevo.mastery.entities import (
+from nevo.domain.mastery.entities import (
     BaselineMasterySeed,
     ConceptMasteryAggregate,
     MasteryState,

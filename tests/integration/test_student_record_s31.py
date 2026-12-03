@@ -21,7 +21,7 @@ def test_the_student_record_carries_enrolment_removal_and_guardians(me):
     from nevo.api.auth import authenticated_principal
     from nevo.api.dependencies import database_session
     from nevo.api.product_admin import router
-    from nevo.auth.entities import AuthPrincipal
+    from nevo.domain.auth.entities import AuthPrincipal
     from nevo.db.models.account import ConsentRecord, School, User
     from nevo.db.models.auth import AuthSession
     from nevo.db.models.consent import ParentLink

@@ -53,6 +53,6 @@ def test_the_snapshot_defaults_to_confirmed() -> None:
     # A snapshot built without the field - a fake in a test, an older caller -
     # must not start refusing every write. The rule is applied to what the
     # repository actually read, and nothing else.
-    from nevo.permissions.entities import PermissionSnapshot
+    from nevo.domain.permissions.entities import PermissionSnapshot
 
     assert PermissionSnapshot.__dataclass_fields__["email_confirmed"].default is True

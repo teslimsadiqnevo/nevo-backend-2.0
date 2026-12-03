@@ -26,7 +26,7 @@ import inspect
 import pytest
 
 from nevo.ai_gateway import claude
-from nevo.ai_gateway.entities import (
+from nevo.domain.ai_gateway.entities import (
     ALLOWED_IMAGE_MEDIA_TYPES,
     MAX_IMAGE_BYTES,
     ProviderImage,
@@ -100,7 +100,7 @@ def test_the_audit_row_has_nowhere_to_put_an_image() -> None:
 
     columns = {column.name for column in AiGatewayCall.__table__.c}
     assert not {"image", "images", "image_data", "attachment"} & columns
-    from nevo.ai_gateway.entities import AiCallAudit
+    from nevo.domain.ai_gateway.entities import AiCallAudit
 
     assert "image" not in str(AiCallAudit.__dataclass_fields__.keys()).lower()
 

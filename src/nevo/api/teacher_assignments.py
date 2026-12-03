@@ -14,8 +14,8 @@ from nevo.domain.teacher_assignments.vocabulary import (
     TeacherAssignmentSource,
     TeacherRosterSyncStatus,
 )
-from nevo.permissions.entities import PermissionSnapshot
-from nevo.teacher_assignments.entities import (
+from nevo.domain.permissions.entities import PermissionSnapshot
+from nevo.domain.teacher_assignments.entities import (
     AssignedClass,
     AssignedTeacher,
     RosterSyncOutcome,

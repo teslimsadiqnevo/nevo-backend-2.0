@@ -20,7 +20,7 @@ def test_role_title_and_profile_saved_at(me):
     from nevo.api.auth import authenticated_principal
     from nevo.api.dependencies import database_session
     from nevo.api.frontend_unblockers import router
-    from nevo.auth.entities import AuthPrincipal
+    from nevo.domain.auth.entities import AuthPrincipal
     from nevo.db.models.account import User
 
     async def seed():

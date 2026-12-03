@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from nevo.api.auth import optional_authenticated_principal
 from nevo.api.client_errors import router
-from nevo.auth.entities import AuthPrincipal
+from nevo.domain.auth.entities import AuthPrincipal
 
 
 def test_crash_logs_do_not_contain_browser_text_or_account_identifiers(caplog):

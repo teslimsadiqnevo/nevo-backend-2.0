@@ -11,7 +11,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from nevo.ai_gateway.entities import AiGenerationRequest
+from nevo.domain.ai_gateway.entities import AiGenerationRequest
 from nevo.ai_gateway.service import AiGatewayService
 from nevo.db.models.learner_profile import (
     LearnerProfile,

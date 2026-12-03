@@ -1,5 +1,5 @@
 from nevo.ai_gateway.compliance import ZeroTagCompliancePolicy
-from nevo.ai_gateway.entities import (
+from nevo.domain.ai_gateway.entities import (
     AiGenerationRequest,
     ProviderResponse,
 )

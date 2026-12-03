@@ -9,7 +9,7 @@ from nevo.db.models.frontend_support import Concept
 from nevo.db.models.mastery import StudentConceptMastery
 from nevo.db.models.signal_event import LessonSession, SignalEvent
 from nevo.domain.signal_events.vocabulary import LessonCompletionStatus, SignalEventType
-from nevo.parents.entities import GrowthSignals
+from nevo.domain.parents.entities import GrowthSignals
 
 CONFIDENT_MASTERY = 0.7
 """Where a concept counts as understood rather than merely practised."""

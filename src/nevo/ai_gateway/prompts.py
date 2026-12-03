@@ -1,6 +1,6 @@
 from string import Formatter
 
-from nevo.ai_gateway.entities import PromptTemplate, RenderedPrompt
+from nevo.domain.ai_gateway.entities import PromptTemplate, RenderedPrompt
 from nevo.ai_gateway.errors import PromptVariablesError
 
 

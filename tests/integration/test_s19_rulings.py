@@ -100,7 +100,7 @@ def test_a_new_class_defaults_to_the_school_year_it_set(me):
     from nevo.api.auth import authenticated_principal
     from nevo.api.dependencies import database_session
     from nevo.api.product_admin import router
-    from nevo.auth.entities import AuthPrincipal
+    from nevo.domain.auth.entities import AuthPrincipal
     from nevo.db.models.account import Class
 
     admin_id = _school_admin(sessions, academic_config={"current_academic_session": "2030/2031"})
@@ -137,7 +137,7 @@ def test_the_students_list_names_each_guardian(me):
     from nevo.api.auth import authenticated_principal
     from nevo.api.dependencies import database_session
     from nevo.api.product_admin import router
-    from nevo.auth.entities import AuthPrincipal
+    from nevo.domain.auth.entities import AuthPrincipal
     from nevo.db.models.account import User
     from nevo.db.models.consent import ParentLink
 
@@ -221,7 +221,7 @@ def test_the_class_form_has_option_lists(me):
     from nevo.api.auth import authenticated_principal
     from nevo.api.dependencies import database_session
     from nevo.api.product_admin import router
-    from nevo.auth.entities import AuthPrincipal
+    from nevo.domain.auth.entities import AuthPrincipal
     from nevo.db.models.account import Class, User
 
     admin_id = _school_admin(sessions, academic_config={"current_academic_session": "2026/2027"})

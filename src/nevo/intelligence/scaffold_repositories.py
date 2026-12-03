@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from nevo.db.models.account import User
 from nevo.db.models.mastery import ScaffoldProblemLog, StudentConceptScaffoldState
 from nevo.db.models.signal_event import LessonSession
-from nevo.intelligence.entities import (
+from nevo.domain.intelligence.entities import (
     ScaffoldConceptState,
     ScaffoldDecision,
     ScaffoldProblemLogEntry,

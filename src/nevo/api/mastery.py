@@ -16,7 +16,7 @@ from nevo.api.product_common import (
 from nevo.db.models.mastery import StudentConceptLevelMastery
 from nevo.db.models.product import LessonQuestionAttempt
 from nevo.domain.mastery.vocabulary import FailureAttribution
-from nevo.mastery.entities import (
+from nevo.domain.mastery.entities import (
     ConceptMasteryAggregate,
     MasteryState,
     MasteryUpdate,

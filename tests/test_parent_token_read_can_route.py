@@ -23,7 +23,7 @@ from nevo.api.consent import (
     ParentConsentCompletionResponse,
     ParentConsentInvitationResponse,
 )
-from nevo.consent.entities import ParentInvitationView
+from nevo.domain.consent.entities import ParentInvitationView
 from nevo.domain.consent.vocabulary import AgeCheckState
 from nevo.main import app
 

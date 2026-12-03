@@ -11,7 +11,7 @@ from nevo.api.auth import PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.consent import StudentLearningConsent
 from nevo.api.dependencies import DatabaseSession
-from nevo.ask_nevo.entities import (
+from nevo.domain.ask_nevo.entities import (
     AskNevoContextIds,
     AskNevoRequest,
     AskNevoResponse,

@@ -19,7 +19,7 @@ from nevo.intelligence.breaks import (
     MAX_OFFERS_PER_LESSON,
     monitor_break_thresholds,
 )
-from nevo.intelligence.entities import LearnerProfileSnapshot, RuntimeSignals
+from nevo.domain.intelligence.entities import LearnerProfileSnapshot, RuntimeSignals
 
 
 def _profile(attention_span: int | None = 20) -> LearnerProfileSnapshot:

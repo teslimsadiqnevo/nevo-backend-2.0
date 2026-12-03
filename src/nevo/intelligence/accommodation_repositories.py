@@ -13,7 +13,7 @@ from nevo.domain.signal_events.vocabulary import (
     LessonCompletionStatus,
     SignalEventType,
 )
-from nevo.intelligence.entities import (
+from nevo.domain.intelligence.entities import (
     AccommodationAnalysis,
     AccommodationSignal,
     BehaviourPatternAggregate,

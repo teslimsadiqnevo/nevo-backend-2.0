@@ -7,7 +7,7 @@ import pytest
 
 from nevo.db.session import create_engine, create_session_factory
 from nevo.domain.permissions.vocabulary import PermissionScope
-from nevo.permissions.entities import InvitationDraft
+from nevo.domain.permissions.entities import InvitationDraft
 from nevo.permissions.errors import LastOversightAdminError
 from nevo.permissions.repositories import SqlAlchemyPermissionRepository
 

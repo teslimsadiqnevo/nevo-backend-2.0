@@ -6,15 +6,15 @@ from fastapi.testclient import TestClient
 
 from nevo.api.auth import authenticated_principal
 from nevo.api.consent import router
-from nevo.auth.entities import AuthPrincipal
-from nevo.consent.entities import ConsentRecordView
+from nevo.domain.auth.entities import AuthPrincipal
+from nevo.domain.consent.entities import ConsentRecordView
 from nevo.consent.service import ConsentService
 from nevo.domain.accounts.vocabulary import (
     ConsentStatus,
     ConsentType,
 )
 from nevo.domain.permissions.vocabulary import PermissionScope
-from nevo.permissions.entities import PermissionSnapshot
+from nevo.domain.permissions.entities import PermissionSnapshot
 from nevo.permissions.service import PermissionService
 from tests.permissions.fakes import (
     DeterministicInvitationTokens,
@@ -224,7 +224,7 @@ def test_student_gate_reports_pending_and_confirmed() -> None:
 def test_a_dead_link_already_consented_answers_410_with_confirmed_at() -> None:
     """S5 R9: sign-in, not "ask the school for a new link"."""
 
-    from nevo.consent.entities import ConsentAlreadyGiven
+    from nevo.domain.consent.entities import ConsentAlreadyGiven
     from nevo.domain.consent.vocabulary import ParentContactMethod
 
     client, _, repository = client_for(role="senco_admin", scopes=frozenset())

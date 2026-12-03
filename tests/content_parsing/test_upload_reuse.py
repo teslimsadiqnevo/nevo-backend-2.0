@@ -7,8 +7,8 @@ from sqlalchemy import select
 
 from nevo.api.lesson_contracts import UnclassifiableQuestionError, checkpoint_payloads
 from nevo.api.product_learning import UploadRequest, staged_upload
-from nevo.auth.entities import AuthPrincipal
-from nevo.content_parsing.entities import ContentParseRequest, ParsedLesson, ParsedLessonSegment
+from nevo.domain.auth.entities import AuthPrincipal
+from nevo.domain.content_parsing.entities import ContentParseRequest, ParsedLesson, ParsedLessonSegment
 from nevo.content_parsing.repositories import SqlAlchemyContentParsingRepository
 from nevo.content_parsing.upload_reuse import find_reusable_upload, source_key
 from nevo.db.models.media_usage import media_usage_events

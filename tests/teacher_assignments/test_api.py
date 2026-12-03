@@ -6,16 +6,16 @@ from fastapi.testclient import TestClient
 from nevo.api.auth import authenticated_principal
 from nevo.api.permissions import get_permission_service
 from nevo.api.teacher_assignments import router
-from nevo.auth.entities import AuthPrincipal
+from nevo.domain.auth.entities import AuthPrincipal
 from nevo.domain.permissions.vocabulary import PermissionScope
 from nevo.domain.teacher_assignments.vocabulary import (
     TeacherAssignmentRole,
     TeacherAssignmentSource,
 )
-from nevo.permissions.entities import PermissionSnapshot
+from nevo.domain.permissions.entities import PermissionSnapshot
 from nevo.permissions.security import HmacInvitationTokenService
 from nevo.permissions.service import PermissionService
-from nevo.teacher_assignments.entities import (
+from nevo.domain.teacher_assignments.entities import (
     RosterAssignmentBatch,
     TeacherClassAssignment,
 )

@@ -6,7 +6,7 @@ import pytest
 
 from nevo.api.lesson_contracts import EquationCallout
 from nevo.api.response_models import LessonSegmentResponse
-from nevo.content_parsing.entities import ContentParseRequest
+from nevo.domain.content_parsing.entities import ContentParseRequest
 from nevo.content_parsing.service import (
     MAX_CHUNK_CHARS,
     ContentParsingService,

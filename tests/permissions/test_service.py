@@ -4,9 +4,9 @@ from uuid import uuid4
 
 import pytest
 
-from nevo.auth.entities import AuthPrincipal
+from nevo.domain.auth.entities import AuthPrincipal
 from nevo.domain.permissions.vocabulary import PermissionScope
-from nevo.permissions.entities import AdminTeamMember, PermissionSnapshot
+from nevo.domain.permissions.entities import AdminTeamMember, PermissionSnapshot
 from nevo.permissions.errors import (
     InvalidAdminRoleError,
     InvalidInvitationError,

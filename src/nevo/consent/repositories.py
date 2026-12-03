@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
-from nevo.consent.entities import (
+from nevo.domain.consent.entities import (
     ConsentAlreadyGiven,
     ConsentRecordView,
     ParentAccount,

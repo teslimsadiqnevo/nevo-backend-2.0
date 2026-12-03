@@ -4,10 +4,10 @@ from uuid import UUID
 import pytest
 
 from nevo.ai_gateway.compliance import ZeroTagCompliancePolicy
-from nevo.ai_gateway.entities import AiGenerationRequest
+from nevo.domain.ai_gateway.entities import AiGenerationRequest
 from nevo.ai_gateway.fallback import RuleBasedFallbackGenerator
 from nevo.ask_nevo.allowance import Allowance, next_reset, school_day
-from nevo.ask_nevo.entities import (
+from nevo.domain.ask_nevo.entities import (
     AskNevoContext,
     AskNevoContextIds,
     AskNevoRequest,

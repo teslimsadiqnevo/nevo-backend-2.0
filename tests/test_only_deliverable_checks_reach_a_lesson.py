@@ -18,7 +18,7 @@ from dataclasses import replace
 import pytest
 
 from nevo.api.lesson_contracts import APP_DELIVERABLE_ANSWER_TYPES, app_can_deliver
-from nevo.content_parsing.entities import ParsedLessonSegment
+from nevo.domain.content_parsing.entities import ParsedLessonSegment
 from nevo.content_parsing.service import _drop_undeliverable_checks
 from nevo.domain.intelligence.vocabulary import ContentModality, LessonContentType
 
@@ -155,8 +155,8 @@ async def test_the_note_a_teacher_actually_receives() -> None:
     import json
     from uuid import uuid4
 
-    from nevo.ai_gateway.entities import AiGenerationResult
-    from nevo.content_parsing.entities import ContentParseRequest
+    from nevo.domain.ai_gateway.entities import AiGenerationResult
+    from nevo.domain.content_parsing.entities import ContentParseRequest
     from nevo.content_parsing.service import ContentParsingService
     from nevo.domain.ai_gateway.vocabulary import AiProviderName
     from nevo.domain.intelligence.vocabulary import LessonSourceType

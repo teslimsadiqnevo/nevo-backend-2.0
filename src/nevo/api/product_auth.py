@@ -44,7 +44,7 @@ from nevo.api.response_models import (
 from nevo.auth.config import AuthSettings
 from nevo.auth.parent_codes import ParentLoginCodes
 from nevo.auth.security import Argon2idCredentialHasher
-from nevo.consent.entities import ConsentActor, ParentAccount
+from nevo.domain.consent.entities import ConsentActor, ParentAccount
 from nevo.consent.errors import ConsentError
 from nevo.consent.service import ConsentService
 from nevo.db.models.account import (

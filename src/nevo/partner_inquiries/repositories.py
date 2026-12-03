@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.db.models.partner_inquiry import PartnerInquiry
 from nevo.domain.partner_inquiries.vocabulary import PartnerInquirySource
-from nevo.partner_inquiries.entities import (
+from nevo.domain.partner_inquiries.entities import (
     PartnerInquiryDraft,
     PartnerInquiryView,
 )

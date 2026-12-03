@@ -3,7 +3,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Protocol
 from uuid import UUID
 
-from nevo.billing.entities import (
+from nevo.domain.billing.entities import (
     BillingContactRecord,
     BillingContactUpdate,
     InvoiceRecord,

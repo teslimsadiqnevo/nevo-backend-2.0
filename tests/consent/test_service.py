@@ -3,8 +3,8 @@ from uuid import uuid4
 
 import pytest
 
-from nevo.auth.entities import AuthPrincipal
-from nevo.consent.entities import ConsentActor
+from nevo.domain.auth.entities import AuthPrincipal
+from nevo.domain.consent.entities import ConsentActor
 from nevo.consent.errors import (
     ConsentRequiredError,
     InvalidConsentMethodError,

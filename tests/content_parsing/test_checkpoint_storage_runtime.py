@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from nevo.api.lesson_contracts import checkpoint_payloads
-from nevo.content_parsing.entities import ContentParseRequest, ParsedLesson
+from nevo.domain.content_parsing.entities import ContentParseRequest, ParsedLesson
 from nevo.content_parsing.repositories import SqlAlchemyContentParsingRepository
 from nevo.content_parsing.service import _segment_from_payload
 from nevo.db.models.account import School, User

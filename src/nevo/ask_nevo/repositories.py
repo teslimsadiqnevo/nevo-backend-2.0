@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.ask_nevo.allowance import Allowance, next_reset, school_day
 from nevo.ask_nevo.directory import PseudonymDirectory
-from nevo.ask_nevo.entities import (
+from nevo.domain.ask_nevo.entities import (
     AskNevoContext,
     AskNevoRequest,
     ThreadMessage,

@@ -9,7 +9,7 @@ gone.
 
 from __future__ import annotations
 
-from nevo.content_parsing.entities import ParsedLessonSegment
+from nevo.domain.content_parsing.entities import ParsedLessonSegment
 from nevo.content_parsing.service import _normalize_segment
 from nevo.domain.intelligence.vocabulary import (
     ContentModality,

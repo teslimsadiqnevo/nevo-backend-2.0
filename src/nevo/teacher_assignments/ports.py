@@ -6,7 +6,7 @@ from nevo.domain.teacher_assignments.vocabulary import (
     TeacherAssignmentRole,
     TeacherAssignmentSource,
 )
-from nevo.teacher_assignments.entities import (
+from nevo.domain.teacher_assignments.entities import (
     AssignedClass,
     AssignedTeacher,
     RosterAssignmentBatch,

@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from uuid import UUID, uuid4
 
-from nevo.auth.entities import AuthUser, IssuedSession, SessionDraft
+from nevo.domain.auth.entities import AuthUser, IssuedSession, SessionDraft
 from nevo.auth.policies import idle_timeout_for_role, requires_single_session
 from nevo.auth.ports import AuthAuditLog, SessionRepository, TokenService
 from nevo.domain.accounts.vocabulary import (
@@ -13,7 +13,7 @@ from nevo.domain.accounts.vocabulary import (
     SsoProvider,
 )
 from nevo.ops.background import spawn
-from nevo.sso.entities import (
+from nevo.domain.sso.entities import (
     RosterSyncBatch,
     RosterSyncHistory,
     RosterSyncResult,

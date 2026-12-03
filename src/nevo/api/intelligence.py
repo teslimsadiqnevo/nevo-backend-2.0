@@ -33,7 +33,7 @@ from nevo.domain.learner_profiles.vocabulary import ConfidenceLevel
 from nevo.intelligence.accommodation_service import AccommodationInferenceService
 from nevo.intelligence.adaptation import AdaptationEngineService
 from nevo.intelligence.comprehension import ComprehensionGate, gate_for_position
-from nevo.intelligence.entities import (
+from nevo.domain.intelligence.entities import (
     AccommodationAnalysis,
     AccommodationSignal,
     AdaptationPlan,

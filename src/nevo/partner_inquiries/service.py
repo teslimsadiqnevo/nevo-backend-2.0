@@ -7,7 +7,7 @@ from nevo.domain.partner_inquiries.vocabulary import (
     PartnerInquiryRole,
     PartnerInquirySource,
 )
-from nevo.partner_inquiries.entities import (
+from nevo.domain.partner_inquiries.entities import (
     PartnerInquiryDraft,
     PartnerInquiryView,
 )

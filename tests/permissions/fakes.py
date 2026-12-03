@@ -3,7 +3,7 @@ from datetime import datetime
 from uuid import UUID
 
 from nevo.domain.permissions.vocabulary import PermissionScope
-from nevo.permissions.entities import (
+from nevo.domain.permissions.entities import (
     AcceptedInvitation,
     AdminTeamMember,
     InvitationDraft,

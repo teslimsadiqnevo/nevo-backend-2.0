@@ -3,7 +3,7 @@
 from nevo.api.frontend_unblockers import BASELINE_DIMENSIONS
 from nevo.api.response_models import LessonQuestionAttemptResponse
 from nevo.ask_nevo.service import interpret_help_state
-from nevo.content_parsing.entities import ParsedLessonSegment
+from nevo.domain.content_parsing.entities import ParsedLessonSegment
 from nevo.content_parsing.service import _lesson_description
 from nevo.db.base import Base
 from nevo.domain.intelligence.vocabulary import ContentModality, LessonContentType

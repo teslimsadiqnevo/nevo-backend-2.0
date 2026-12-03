@@ -35,7 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.consent.guardian import digest
 from nevo.consent.written import NOTICE_VERSION
-from nevo.content_parsing.entities import (
+from nevo.domain.content_parsing.entities import (
     ContentParseRequest,
     ParsedLesson,
     ParsedLessonSegment,

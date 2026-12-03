@@ -33,7 +33,7 @@ from enum import StrEnum
 
 from fastapi import HTTPException, Request, status
 
-from nevo.auth.entities import AuthPrincipal
+from nevo.domain.auth.entities import AuthPrincipal
 
 API_PREFIX = "/api/v1"
 INDIVIDUAL_PREFIX = f"{API_PREFIX}/me"

@@ -8,9 +8,9 @@ from fastapi.testclient import TestClient
 from nevo.api.auth import authenticated_principal
 from nevo.api.dependencies import database_session
 from nevo.api.mastery import router
-from nevo.auth.entities import AuthPrincipal
+from nevo.domain.auth.entities import AuthPrincipal
 from nevo.domain.mastery.vocabulary import FailureAttribution
-from nevo.mastery.entities import (
+from nevo.domain.mastery.entities import (
     ConceptMasteryAggregate,
     MasteryState,
     MasteryUpdateResult,

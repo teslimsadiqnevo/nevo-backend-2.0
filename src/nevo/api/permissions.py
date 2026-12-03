@@ -15,7 +15,7 @@ from nevo.domain.permissions.vocabulary import (
     PermissionScope,
     navigation_for,
 )
-from nevo.permissions.entities import (
+from nevo.domain.permissions.entities import (
     AdminTeamMember,
     IssuedInvitation,
     PermissionSnapshot,

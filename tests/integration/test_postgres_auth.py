@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 import asyncpg
 import pytest
 
-from nevo.auth.entities import SessionDraft
+from nevo.domain.auth.entities import SessionDraft
 from nevo.auth.repositories import SqlAlchemySessionRepository
 from nevo.db.session import create_engine, create_session_factory
 

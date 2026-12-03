@@ -14,7 +14,7 @@ from nevo.api.product_common import require_school_actor, require_student_access
 from nevo.db.models.account import User
 from nevo.db.models.auth import AuthAuditEvent
 from nevo.db.models.mastery import StudentConceptScheduling
-from nevo.scheduler.entities import ConceptSchedule, ReviewResult
+from nevo.domain.scheduler.entities import ConceptSchedule, ReviewResult
 from nevo.scheduler.service import FsrsSchedulerService
 
 router = APIRouter(prefix="/api/scheduler", tags=["scheduler"])

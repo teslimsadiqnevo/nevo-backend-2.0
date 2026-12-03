@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 
-from nevo.scheduler.entities import ConceptSchedule
+from nevo.domain.scheduler.entities import ConceptSchedule
 
 FSRS_ALPHA = 1.0
 FSRS_BETA = 1.0

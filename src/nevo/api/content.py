@@ -11,7 +11,7 @@ from nevo.api.auth import PrincipalDependency
 from nevo.api.consent import require_learning_consent_if_student
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.product_common import require_school_actor
-from nevo.content_parsing.entities import (
+from nevo.domain.content_parsing.entities import (
     ContentParseRequest,
     ParseRunState,
     SourcePage,

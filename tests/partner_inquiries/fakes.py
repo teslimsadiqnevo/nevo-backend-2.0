@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from nevo.partner_inquiries.entities import (
+from nevo.domain.partner_inquiries.entities import (
     PartnerInquiryDraft,
     PartnerInquiryView,
 )

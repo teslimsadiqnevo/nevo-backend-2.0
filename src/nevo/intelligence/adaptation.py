@@ -21,7 +21,7 @@ from nevo.domain.learner_profiles.vocabulary import (
 )
 from nevo.domain.signal_events.vocabulary import SignalEventType
 from nevo.intelligence.breaks import monitor_break_thresholds
-from nevo.intelligence.entities import (
+from nevo.domain.intelligence.entities import (
     AdaptationPlan,
     AdaptationRequest,
     ContentSegment,

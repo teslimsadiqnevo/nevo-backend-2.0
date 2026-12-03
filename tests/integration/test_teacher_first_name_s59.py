@@ -53,7 +53,7 @@ def test_a_teacher_read_names_the_first_name(me):
     from nevo.api.auth import authenticated_principal
     from nevo.api.dependencies import database_session
     from nevo.api.product_admin import router
-    from nevo.auth.entities import AuthPrincipal
+    from nevo.domain.auth.entities import AuthPrincipal
 
     _, _, sessions = me
     admin_id, teacher_id = _school(sessions)

@@ -12,7 +12,7 @@ from uuid import uuid4
 import pytest
 
 from nevo.api.auth import authenticated_principal
-from nevo.auth.entities import AuthPrincipal
+from nevo.domain.auth.entities import AuthPrincipal
 from nevo.db.models.account import Class, StudentClassEnrollment
 from nevo.db.models.content import LessonSegment
 from nevo.db.models.teacher_assignment import TeacherClassAssignment

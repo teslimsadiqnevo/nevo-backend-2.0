@@ -19,7 +19,7 @@ def _get(sessions, path, user_id, role):
     from nevo.api.auth import authenticated_principal
     from nevo.api.dependencies import database_session
     from nevo.api.mastery_read import router
-    from nevo.auth.entities import AuthPrincipal
+    from nevo.domain.auth.entities import AuthPrincipal
 
     app = FastAPI()
     app.include_router(router)

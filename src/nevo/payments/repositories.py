@@ -26,7 +26,7 @@ from nevo.domain.billing.vocabulary import (
 )
 from nevo.domain.permissions.vocabulary import PermissionScope
 from nevo.notifications.dispatch import notify_each
-from nevo.payments.entities import ProviderAuthorization
+from nevo.domain.payments.entities import ProviderAuthorization
 
 MANUAL_PROVIDER = "manual_transfer"
 """Distinguishes money confirmed by a human from money the processor saw."""

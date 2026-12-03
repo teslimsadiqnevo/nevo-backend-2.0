@@ -19,8 +19,8 @@ from fastapi import HTTPException
 
 from nevo.api import consent as consent_api
 from nevo.api.consent import require_learning_consent_if_student
-from nevo.auth.entities import AuthPrincipal
-from nevo.consent.entities import ConsentGate
+from nevo.domain.auth.entities import AuthPrincipal
+from nevo.domain.consent.entities import ConsentGate
 from nevo.consent.errors import ConsentWithdrawnError
 from nevo.consent.service import REQUIRED_LEARNING_CONSENT
 from nevo.domain.accounts.vocabulary import ConsentStatus

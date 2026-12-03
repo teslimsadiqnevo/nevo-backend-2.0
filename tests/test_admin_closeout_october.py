@@ -10,7 +10,7 @@ from fastapi import Response
 from nevo.api import frontend_unblockers
 from nevo.api.billing import UpcomingChargeResponse
 from nevo.api.permissions import public_permission_error
-from nevo.billing.entities import UpcomingCharge
+from nevo.domain.billing.entities import UpcomingCharge
 from nevo.db.models.account import User
 from nevo.db.models.permission import Admin, LearningSupportGrant
 from nevo.domain.accounts.vocabulary import UserRole, UserStatus

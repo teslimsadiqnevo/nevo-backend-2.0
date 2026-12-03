@@ -3,14 +3,14 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
-from nevo.auth.entities import AuthPrincipal
+from nevo.domain.auth.entities import AuthPrincipal
 from nevo.domain.permissions.vocabulary import (
     AdminAccessLevel,
     PermissionScope,
     effective_scopes,
     navigation_for,
 )
-from nevo.permissions.entities import (
+from nevo.domain.permissions.entities import (
     AcceptedInvitation,
     AdminTeamMember,
     InvitationDraft,

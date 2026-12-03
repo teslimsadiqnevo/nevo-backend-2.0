@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from nevo.ai_gateway.compliance import ZeroTagCompliancePolicy
-from nevo.ai_gateway.entities import (
+from nevo.domain.ai_gateway.entities import (
     AiRequestContext,
     PromptTemplate,
     ProviderResponse,
@@ -18,7 +18,7 @@ from nevo.ai_gateway.service import AiGatewayService
 from nevo.api.ai_gateway import router
 from nevo.api.auth import authenticated_principal
 from nevo.api.dependencies import database_session
-from nevo.auth.entities import AuthPrincipal
+from nevo.domain.auth.entities import AuthPrincipal
 from nevo.domain.ai_gateway.vocabulary import AiProviderName, AiService
 
 from .fakes import (

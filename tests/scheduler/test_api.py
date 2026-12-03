@@ -9,8 +9,8 @@ from nevo.api.auth import authenticated_principal
 from nevo.api.consent import require_learning_consent_if_student
 from nevo.api.dependencies import database_session
 from nevo.api.scheduler import router
-from nevo.auth.entities import AuthPrincipal
-from nevo.scheduler.entities import ConceptSchedule, ReviewResult
+from nevo.domain.auth.entities import AuthPrincipal
+from nevo.domain.scheduler.entities import ConceptSchedule, ReviewResult
 from nevo.scheduler.service import FsrsSchedulerService
 
 

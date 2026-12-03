@@ -15,7 +15,7 @@ from __future__ import annotations
 import pytest
 
 from nevo.ai_gateway.safety import SafetyBlocked
-from nevo.content_parsing.entities import ParsedLessonSegment
+from nevo.domain.content_parsing.entities import ParsedLessonSegment
 from nevo.content_parsing.service import ContentParsingService
 from nevo.domain.intelligence.vocabulary import ContentModality, LessonContentType
 from nevo.visuals.service import VisualGenerationError

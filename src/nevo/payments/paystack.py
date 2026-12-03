@@ -12,7 +12,7 @@ from nevo.domain.billing.vocabulary import (
     PricingCurrency,
 )
 from nevo.payments.config import PaystackSettings
-from nevo.payments.entities import ProviderAuthorization, ProviderTransaction
+from nevo.domain.payments.entities import ProviderAuthorization, ProviderTransaction
 from nevo.payments.errors import (
     PaymentProviderRejectedError,
     PaymentProviderUnavailableError,

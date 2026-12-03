@@ -5,7 +5,7 @@ from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.sql.base import Executable
 
-from nevo.auth.entities import AuthUser, SessionDraft, SessionRecord
+from nevo.domain.auth.entities import AuthUser, SessionDraft, SessionRecord
 from nevo.auth.errors import RateLimitExceededError
 from nevo.db.models.account import School, User
 from nevo.db.models.auth import AuthAuditEvent, AuthLoginAttempt, AuthSession

@@ -13,7 +13,7 @@ from nevo.domain.billing.vocabulary import (
 )
 from nevo.me.references import is_individual_reference
 from nevo.payments.config import PaystackSettings
-from nevo.payments.entities import CheckoutSession, PaymentOutcome, ProviderTransaction
+from nevo.domain.payments.entities import CheckoutSession, PaymentOutcome, ProviderTransaction
 from nevo.payments.errors import (
     InvalidWebhookSignatureError,
     InvoiceNotPayableError,

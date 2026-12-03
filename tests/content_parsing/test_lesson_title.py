@@ -15,9 +15,9 @@ from uuid import uuid4
 
 import pytest
 
-from nevo.ai_gateway.entities import AiGenerationResult
+from nevo.domain.ai_gateway.entities import AiGenerationResult
 from nevo.api.frontend_unblockers import _title_from_filename
-from nevo.content_parsing.entities import ContentParseRequest, ParsedLesson
+from nevo.domain.content_parsing.entities import ContentParseRequest, ParsedLesson
 from nevo.content_parsing.service import (
     MAX_TITLE_CHARS,
     ContentParsingService,

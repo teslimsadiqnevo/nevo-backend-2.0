@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.permissions import RequireScope
 from nevo.billing.config import BankTransferSettings
-from nevo.billing.entities import (
+from nevo.domain.billing.entities import (
     BankTransferDetails,
     BillingContactRecord,
     BillingContactUpdate,
@@ -50,7 +50,7 @@ from nevo.domain.billing.vocabulary import (
 )
 from nevo.domain.permissions.vocabulary import PermissionScope
 from nevo.intelligence.compliance_audit import render_simple_pdf
-from nevo.payments.entities import CheckoutSession, PaymentOutcome
+from nevo.domain.payments.entities import CheckoutSession, PaymentOutcome
 from nevo.payments.errors import (
     InvalidWebhookSignatureError,
     InvoiceNotPayableError,
@@ -62,7 +62,7 @@ from nevo.payments.errors import (
     PaymentProviderUnavailableError,
 )
 from nevo.payments.service import PaymentService
-from nevo.permissions.entities import PermissionSnapshot
+from nevo.domain.permissions.entities import PermissionSnapshot
 
 router = APIRouter(prefix="/api/billing", tags=["billing"])
 

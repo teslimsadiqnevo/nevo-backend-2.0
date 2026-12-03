@@ -1,7 +1,7 @@
 from nevo.domain.intelligence.vocabulary import BreakType
 from nevo.intelligence.adaptation import balanced_profile
 from nevo.intelligence.breaks import monitor_break_thresholds
-from nevo.intelligence.entities import RuntimeSignals
+from nevo.domain.intelligence.entities import RuntimeSignals
 
 
 def test_monitor_break_thresholds_selects_micro_for_mild_signal() -> None:

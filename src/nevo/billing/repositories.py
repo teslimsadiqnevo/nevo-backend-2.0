@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import Select, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from nevo.billing.entities import (
+from nevo.domain.billing.entities import (
     BillingContactRecord,
     BillingContactUpdate,
     InvoiceRecord,

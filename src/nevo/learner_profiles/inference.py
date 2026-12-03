@@ -5,8 +5,8 @@ from uuid import UUID
 
 from nevo.domain.learner_profiles.vocabulary import ConfidenceLevel
 from nevo.domain.signal_events.vocabulary import SignalEventType
-from nevo.learner_profiles.entities import DimensionInference, ObservedActivity
-from nevo.signal_events.entities import SignalEventDraft
+from nevo.domain.learner_profiles.entities import DimensionInference, ObservedActivity
+from nevo.domain.signal_events.entities import SignalEventDraft
 
 
 @dataclass(frozen=True, slots=True)

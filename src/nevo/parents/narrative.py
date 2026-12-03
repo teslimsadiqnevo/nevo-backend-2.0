@@ -11,7 +11,7 @@ The comparison is against the previous window of the same length, so
 """
 
 from nevo.domain.parents.vocabulary import GrowthDimension, GrowthTrend
-from nevo.parents.entities import GrowthSignals, GrowthStatement
+from nevo.domain.parents.entities import GrowthSignals, GrowthStatement
 
 MINIMUM_SESSIONS = 5
 """Below this there is no term to describe, only a handful of lessons."""

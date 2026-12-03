@@ -57,7 +57,7 @@ def _headers(sessions, user, path):
     from nevo.api.auth import authenticated_principal
     from nevo.api.dependencies import database_session
     from nevo.api.frontend_unblockers import router
-    from nevo.auth.entities import AuthPrincipal
+    from nevo.domain.auth.entities import AuthPrincipal
 
     app = FastAPI()
     app.include_router(router)

@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import select
 
 from nevo.api.auth import authenticated_principal
-from nevo.auth.entities import AuthPrincipal
+from nevo.domain.auth.entities import AuthPrincipal
 from nevo.db.models.account import Class, StudentClassEnrollment, User
 from nevo.db.models.frontend_support import LessonAssignment
 from nevo.db.models.signal_event import LessonSession

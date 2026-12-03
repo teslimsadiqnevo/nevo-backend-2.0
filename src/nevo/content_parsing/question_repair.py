@@ -3,7 +3,7 @@
 import json
 from copy import deepcopy
 
-from nevo.ai_gateway.entities import AiGenerationRequest
+from nevo.domain.ai_gateway.entities import AiGenerationRequest
 from nevo.api.lesson_contracts import UnclassifiableQuestionError, checkpoint_payloads
 from nevo.domain.ai_gateway.vocabulary import AiService
 

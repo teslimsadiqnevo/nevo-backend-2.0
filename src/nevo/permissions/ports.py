@@ -3,7 +3,7 @@ from typing import Protocol
 from uuid import UUID
 
 from nevo.domain.permissions.vocabulary import AdminAccessLevel, PermissionScope
-from nevo.permissions.entities import (
+from nevo.domain.permissions.entities import (
     AcceptedInvitation,
     AdminTeamMember,
     InvitationDraft,

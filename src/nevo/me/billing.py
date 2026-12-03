@@ -39,7 +39,7 @@ from nevo.domain.billing.vocabulary import PaymentTransactionStatus, PricingCurr
 from nevo.me import tiers
 from nevo.me.references import REFERENCE_PREFIX
 from nevo.me.tiers import Tier
-from nevo.payments.entities import PaymentOutcome, ProviderTransaction
+from nevo.domain.payments.entities import PaymentOutcome, ProviderTransaction
 from nevo.payments.errors import PaymentNotFoundError
 from nevo.payments.paystack import PaystackClient, to_minor_units
 from nevo.synthetic import is_live_paystack_key

@@ -14,7 +14,7 @@ from nevo.intelligence.adaptation_log import (
     adaptation_plain_language,
     trigger_plain_language,
 )
-from nevo.intelligence.entities import AdaptationEventLogRecord
+from nevo.domain.intelligence.entities import AdaptationEventLogRecord
 
 
 class SqlAlchemyAdaptationEventLogRepository:

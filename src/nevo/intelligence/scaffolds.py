@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from nevo.domain.intelligence.vocabulary import ScaffoldIntensity, ScaffoldOutcome
-from nevo.intelligence.entities import (
+from nevo.domain.intelligence.entities import (
     ScaffoldConceptState,
     ScaffoldDecision,
     ScaffoldProblemAttempt,

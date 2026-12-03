@@ -15,7 +15,7 @@ from nevo.intelligence.adaptation import (
     balanced_profile,
     rule_based_adaptation_plan,
 )
-from nevo.intelligence.entities import (
+from nevo.domain.intelligence.entities import (
     AdaptationRequest,
     ContentSegment,
     LearnerProfileSnapshot,

@@ -4,7 +4,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
-from nevo.ai_gateway.entities import ProviderRequest, ProviderResponse
+from nevo.domain.ai_gateway.entities import ProviderRequest, ProviderResponse
 
 logger = logging.getLogger(__name__)
 

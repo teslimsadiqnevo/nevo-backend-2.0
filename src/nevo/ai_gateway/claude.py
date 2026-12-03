@@ -4,7 +4,7 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from nevo.ai_gateway.entities import ProviderRequest, ProviderResponse, ToolCall
+from nevo.domain.ai_gateway.entities import ProviderRequest, ProviderResponse, ToolCall
 from nevo.ai_gateway.errors import (
     ProviderNotConfiguredError,
     ProviderResponseError,

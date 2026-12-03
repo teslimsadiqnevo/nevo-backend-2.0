@@ -1,7 +1,7 @@
 from typing import Protocol
 
 from nevo.domain.partner_inquiries.vocabulary import PartnerInquirySource
-from nevo.partner_inquiries.entities import (
+from nevo.domain.partner_inquiries.entities import (
     PartnerInquiryDraft,
     PartnerInquiryView,
 )

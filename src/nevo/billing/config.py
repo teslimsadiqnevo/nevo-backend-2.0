@@ -3,7 +3,7 @@ from typing import ClassVar
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from nevo.billing.entities import BankTransferDetails
+from nevo.domain.billing.entities import BankTransferDetails
 from nevo.domain.billing.vocabulary import PricingCurrency
 
 

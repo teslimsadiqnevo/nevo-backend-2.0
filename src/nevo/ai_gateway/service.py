@@ -7,7 +7,7 @@ from nevo.ai_gateway.compliance import (
     ZERO_TAG_REWRITE_INSTRUCTION,
     ZeroTagCompliancePolicy,
 )
-from nevo.ai_gateway.entities import (
+from nevo.domain.ai_gateway.entities import (
     AiCallAudit,
     AiGenerationRequest,
     AiGenerationResult,

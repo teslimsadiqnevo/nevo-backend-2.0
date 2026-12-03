@@ -6,9 +6,9 @@ from fastapi.testclient import TestClient
 from nevo.api.auth import authenticated_principal
 from nevo.api.consent import require_learning_consent_if_student
 from nevo.api.intelligence import router
-from nevo.auth.entities import AuthPrincipal
+from nevo.domain.auth.entities import AuthPrincipal
 from nevo.domain.intelligence.vocabulary import ScaffoldIntensity, ScaffoldOutcome
-from nevo.intelligence.entities import (
+from nevo.domain.intelligence.entities import (
     ScaffoldConceptState,
     ScaffoldDecision,
     ScaffoldProblemLogEntry,

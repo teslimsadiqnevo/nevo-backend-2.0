@@ -2,7 +2,7 @@ from collections.abc import Awaitable, Callable
 from typing import Protocol
 from uuid import UUID
 
-from nevo.ai_gateway.entities import (
+from nevo.domain.ai_gateway.entities import (
     AiCallAudit,
     AiGenerationRequest,
     AiRequestContext,

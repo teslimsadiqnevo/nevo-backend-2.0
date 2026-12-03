@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from nevo.auth.entities import AuthUser, SessionDraft, SessionRecord
+from nevo.domain.auth.entities import AuthUser, SessionDraft, SessionRecord
 
 
 class UserRepository(Protocol):

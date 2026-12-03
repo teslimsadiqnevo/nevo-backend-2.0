@@ -44,7 +44,7 @@ from nevo.api.response_models import (
     TeacherDetailResponse,
     TeacherSummaryResponse,
 )
-from nevo.consent.entities import ConsentActor
+from nevo.domain.consent.entities import ConsentActor
 from nevo.consent.errors import ConsentError
 from nevo.consent.service import DEFAULT_REQUESTED_CONSENT
 from nevo.db.models.account import Class, School, StudentClassEnrollment, User

@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from typing import Never
 from uuid import UUID, uuid4
 
-from nevo.auth.entities import (
+from nevo.domain.auth.entities import (
     AuthPrincipal,
     AuthUser,
     IssuedSession,

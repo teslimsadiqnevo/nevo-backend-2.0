@@ -5,7 +5,7 @@ from decimal import Decimal
 import asyncpg
 import pytest
 
-from nevo.ai_gateway.entities import AiCallAudit
+from nevo.domain.ai_gateway.entities import AiCallAudit
 from nevo.ai_gateway.errors import InvalidAiContextError
 from nevo.ai_gateway.repositories import (
     SqlAlchemyAiCallRepository,

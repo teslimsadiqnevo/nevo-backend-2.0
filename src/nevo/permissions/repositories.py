@@ -16,7 +16,7 @@ from nevo.db.models.permission import (
 )
 from nevo.domain.accounts.vocabulary import AuthMethod, UserRole, UserStatus
 from nevo.domain.permissions.vocabulary import AdminAccessLevel, PermissionScope
-from nevo.permissions.entities import (
+from nevo.domain.permissions.entities import (
     AcceptedInvitation,
     AdminTeamMember,
     InvitationDraft,

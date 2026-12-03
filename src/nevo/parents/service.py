@@ -2,9 +2,9 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
-from nevo.consent.entities import ParentChildView
+from nevo.domain.consent.entities import ParentChildView
 from nevo.consent.service import ConsentService
-from nevo.parents.entities import GrowthNarrative
+from nevo.domain.parents.entities import GrowthNarrative
 from nevo.parents.errors import ChildNotLinkedError
 from nevo.parents.narrative import compose, headline_and_summary
 from nevo.parents.repositories import SqlAlchemyParentInsightRepository

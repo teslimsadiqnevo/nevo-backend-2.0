@@ -7,7 +7,7 @@ from nevo.domain.signal_events.vocabulary import (
     LessonCompletionStatus,
     SignalEventType,
 )
-from nevo.signal_events.entities import (
+from nevo.domain.signal_events.entities import (
     LessonSessionSnapshot,
     SignalEventDraft,
     SignalIngestionBatch,

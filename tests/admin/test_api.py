@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from nevo.api.admin import AdminOversightDependency, router
 from nevo.api.auth import authenticated_principal
-from nevo.auth.entities import AuthPrincipal
+from nevo.domain.auth.entities import AuthPrincipal
 from nevo.intelligence.adaptation_log import AdaptationEventLogService
 from nevo.intelligence.compliance_audit import (
     ComplianceFinding,
@@ -14,8 +14,8 @@ from nevo.intelligence.compliance_audit import (
     NdpaComplianceAuditService,
     render_ndpa_compliance_pdf,
 )
-from nevo.intelligence.entities import AdaptationEventLogRecord
-from nevo.permissions.entities import PermissionSnapshot
+from nevo.domain.intelligence.entities import AdaptationEventLogRecord
+from nevo.domain.permissions.entities import PermissionSnapshot
 
 USER_ID = uuid4()
 SCHOOL_ID = uuid4()

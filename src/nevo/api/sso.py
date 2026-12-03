@@ -16,8 +16,8 @@ from nevo.domain.accounts.vocabulary import (
     UserRole,
 )
 from nevo.domain.permissions.vocabulary import PermissionScope
-from nevo.permissions.entities import PermissionSnapshot
-from nevo.sso.entities import (
+from nevo.domain.permissions.entities import PermissionSnapshot
+from nevo.domain.sso.entities import (
     RosterSyncHistory,
     RosterSyncResult,
     RosterSyncRunView,

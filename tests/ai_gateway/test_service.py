@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 
 from nevo.ai_gateway.compliance import ZeroTagCompliancePolicy
-from nevo.ai_gateway.entities import (
+from nevo.domain.ai_gateway.entities import (
     AiGenerationRequest,
     AiRequestContext,
     PromptTemplate,

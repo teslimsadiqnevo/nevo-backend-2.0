@@ -1,4 +1,4 @@
-from nevo.signal_events.entities import (
+from nevo.domain.signal_events.entities import (
     SignalIngestionBatch,
     SignalIngestionReceipt,
 )

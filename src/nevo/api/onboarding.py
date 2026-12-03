@@ -33,7 +33,7 @@ from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.product_common import covered_by_a_current_invoice, require_school_actor
 from nevo.api.response_models import CamelResponse
-from nevo.billing.entities import PerStudentQuote
+from nevo.domain.billing.entities import PerStudentQuote
 from nevo.billing.issuance import TERM_DATES_KEY
 from nevo.billing.service import quote_per_student
 from nevo.db.models.account import Class, School, StudentClassEnrollment, User
@@ -1453,7 +1453,7 @@ async def activate(
     state = await _state_for(session, record)
     await session.commit()
     from nevo.api.product_auth import _send_invitation
-    from nevo.consent.entities import ConsentActor
+    from nevo.domain.consent.entities import ConsentActor
     from nevo.consent.service import DEFAULT_REQUESTED_CONSENT
     from nevo.domain.consent.vocabulary import ParentContactMethod
 

@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from nevo.domain.intelligence.vocabulary import AccommodationType
-from nevo.intelligence.entities import (
+from nevo.domain.intelligence.entities import (
     AccommodationAnalysis,
     AccommodationSignal,
     BehaviourPatternAggregate,

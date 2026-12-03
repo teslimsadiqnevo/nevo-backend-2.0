@@ -1,7 +1,7 @@
 from typing import Protocol
 from uuid import UUID
 
-from nevo.intelligence.entities import (
+from nevo.domain.intelligence.entities import (
     ScaffoldConceptState,
     ScaffoldDecision,
     ScaffoldProblemAttempt,

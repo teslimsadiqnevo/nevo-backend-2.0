@@ -2,7 +2,7 @@ from dataclasses import replace
 from datetime import date, datetime
 from uuid import UUID, uuid4
 
-from nevo.consent.entities import (
+from nevo.domain.consent.entities import (
     ConsentRecordView,
     ParentAccount,
     ParentChildView,

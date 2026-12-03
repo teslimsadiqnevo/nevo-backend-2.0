@@ -90,7 +90,7 @@ from nevo.api.response_models import (
 from nevo.content_parsing.activity import activity_for_delivery
 from nevo.content_parsing.chunks import reading_chunks, reading_groups
 from nevo.content_parsing.concept_names import readable_concept_name
-from nevo.content_parsing.entities import SourcePage
+from nevo.domain.content_parsing.entities import SourcePage
 from nevo.content_parsing.failures import (
     UploadReasonCode,
     failure_code,

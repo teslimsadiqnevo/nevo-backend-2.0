@@ -7,8 +7,8 @@ from fastapi.testclient import TestClient
 
 from nevo.api.auth import authenticated_principal
 from nevo.api.billing import router
-from nevo.auth.entities import AuthPrincipal
-from nevo.billing.entities import (
+from nevo.domain.auth.entities import AuthPrincipal
+from nevo.domain.billing.entities import (
     BillingContactRecord,
     InvoiceRecord,
     PaymentMethodRecord,
@@ -22,7 +22,7 @@ from nevo.domain.billing.vocabulary import (
     PricingPlan,
     RateType,
 )
-from nevo.permissions.entities import PermissionSnapshot
+from nevo.domain.permissions.entities import PermissionSnapshot
 
 USER_ID = uuid4()
 SCHOOL_ID = uuid4()

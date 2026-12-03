@@ -48,6 +48,20 @@ SYSTEM = (
 )
 
 
+#: Lydia, 2 Dec: levels belong to steps, not questions. One question can ask
+#: for recall in one part and judgement in another, and the examiner's report
+#: names the part candidates failed. So the step is what is levelled: the
+#: model gets the question and the part at issue, and levels that part.
+STEP_SYSTEM = (
+    "You level assessment questions for a Nigerian secondary school lesson. "
+    "A question can ask for several things, each its own step, and each step "
+    "has its own level. Level only the step you are pointed to. For that step, "
+    + LEVEL_RULE
+    + ' Reply with JSON only: {"masteryLevel": "knowledge"|"application"|"analysis"}, '
+    "or {} if the level is unclear."
+)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ROOT / ".env", extra="ignore")
 
@@ -88,16 +102,28 @@ def parse_level(text: str) -> str:
     return level if level in LEVELS else UNCLEAR
 
 
-async def level_of(provider: ClaudeRestProvider, case: dict, gate: asyncio.Semaphore) -> str:
+async def level_of(
+    provider: ClaudeRestProvider, case: dict, gate: asyncio.Semaphore, *, by_step: bool
+) -> str:
     user = f"Subject: {case['subject']}, {case['stage']}.\n\nQuestion:\n{question_text(case)}"
+    if by_step:
+        # The step the examiner named: what candidates were asked to do and
+        # did not. Its wording, not the examiner's level, is all that is given.
+        user += f"\n\nThe step to level: {case['examinerObservation']}"
     async with gate:
         response = await provider.generate(
-            ProviderRequest(system_instruction=SYSTEM, user_content=user, max_output_tokens=60)
+            ProviderRequest(
+                system_instruction=STEP_SYSTEM if by_step else SYSTEM,
+                user_content=user,
+                max_output_tokens=60,
+            )
         )
     return parse_level(response.text)
 
 
-def report(cases: list[dict], engine: list[str], model: str, *, set_aside: int) -> str:
+def report(
+    cases: list[dict], engine: list[str], model: str, *, set_aside: int, by_step: bool
+) -> str:
     agree = sum(e == c["examinerLevel"] for c, e in zip(cases, engine, strict=True))
     omitted = engine.count(UNCLEAR)
     pairs = Counter((c["examinerLevel"], e) for c, e in zip(cases, engine, strict=True))
@@ -107,7 +133,12 @@ def report(cases: list[dict], engine: list[str], model: str, *, set_aside: int) 
         f"Run {datetime.now(UTC):%d %b %Y %H:%M} UTC on {model}. "
         f"{len(cases) + set_aside} cases from Lydia's corpus; {set_aside} set aside because "
         "the corpus has only a heading for the question, so "
-        f"{len(cases)} scored.",
+        f"{len(cases)} scored. "
+        + (
+            "Levelled by step: the part of the question the examiner named."
+            if by_step
+            else "Levelled by whole question."
+        ),
         "",
         f"**Engine agrees with the examiner on {agree} of {len(cases)} "
         f"({agree / len(cases):.0%}).** It declined to level {omitted}.",
@@ -142,6 +173,11 @@ def report(cases: list[dict], engine: list[str], model: str, *, set_aside: int) 
 async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--limit", type=int, help="first N cases only, to try it cheaply")
+    parser.add_argument(
+        "--whole-question",
+        action="store_true",
+        help="level the whole question, as before 2 Dec, instead of the named step",
+    )
     args = parser.parse_args()
     settings = Settings()
     if not settings.key:
@@ -158,10 +194,18 @@ async def main() -> None:
     )
     gate = asyncio.Semaphore(8)
     try:
-        engine = await asyncio.gather(*(level_of(provider, c, gate) for c in cases))
+        engine = await asyncio.gather(
+            *(level_of(provider, c, gate, by_step=not args.whole_question) for c in cases)
+        )
     finally:
         await provider.close()
-    text = report(cases, list(engine), settings.model, set_aside=len(every) - len(cases))
+    text = report(
+        cases,
+        list(engine),
+        settings.model,
+        set_aside=len(every) - len(cases),
+        by_step=not args.whole_question,
+    )
     RESULTS.write_text(text)
     print("\n".join(text.splitlines()[:20]))
     print(f"\nFull results: {RESULTS.relative_to(ROOT)}")

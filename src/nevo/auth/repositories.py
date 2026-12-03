@@ -96,6 +96,12 @@ class SqlAlchemyUserRepository:
         )
         return await self._find(statement)
 
+    async def update_password_hash(self, user_id: UUID, password_hash: str) -> None:
+        async with self._sessions.begin() as session:
+            await session.execute(
+                update(User).where(User.id == user_id).values(password_hash=password_hash)
+            )
+
     async def _find(self, statement: Executable) -> AuthUser | None:
         async with self._sessions() as session:
             result = await session.execute(statement)
@@ -259,6 +265,44 @@ class SqlAlchemySessionRepository:
                 .values(revoked_at=revoked_at, revocation_reason=reason)
             )
 
+    async def list_for_user(self, user_id: UUID) -> list[SessionRecord]:
+        async with self._sessions() as session:
+            rows = await session.scalars(
+                select(AuthSession)
+                .where(AuthSession.user_id == user_id)
+                .order_by(AuthSession.created_at.desc())
+            )
+            return [to_session_record(row) for row in rows]
+
+    async def find_owned(self, session_id: UUID, user_id: UUID) -> SessionRecord | None:
+        async with self._sessions() as session:
+            result = await session.scalar(
+                select(AuthSession).where(
+                    AuthSession.id == session_id,
+                    AuthSession.user_id == user_id,
+                )
+            )
+        return to_session_record(result) if result else None
+
+    async def revoke_all_for_user_except(
+        self,
+        user_id: UUID,
+        *,
+        except_session_id: UUID,
+        reason: str,
+        revoked_at: datetime,
+    ) -> None:
+        async with self._sessions.begin() as session:
+            await session.execute(
+                update(AuthSession)
+                .where(
+                    AuthSession.user_id == user_id,
+                    AuthSession.id != except_session_id,
+                    AuthSession.revoked_at.is_(None),
+                )
+                .values(revoked_at=revoked_at, revocation_reason=reason)
+            )
+
 
 class SqlAlchemyLoginRateLimiter:
     def __init__(
@@ -352,6 +396,8 @@ def to_session_record(session: AuthSession) -> SessionRecord:
         revoked_at=session.revoked_at,
         revocation_reason=session.revocation_reason,
         replaced_by_session_id=session.replaced_by_session_id,
+        device=session.device,
+        browser=session.browser,
     )
 
 

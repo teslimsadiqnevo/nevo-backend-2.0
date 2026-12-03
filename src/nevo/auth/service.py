@@ -9,11 +9,13 @@ from nevo.domain.auth.entities import (
     AuthUser,
     IssuedSession,
     SessionDraft,
+    SessionRecord,
 )
 from nevo.auth.errors import (
     AccountClosedError,
     AccountPausedError,
     AuthError,
+    CurrentPasswordIncorrectError,
     EmailUnverifiedError,
     InvalidCredentialsError,
     InvalidSessionError,
@@ -375,6 +377,56 @@ class AuthService:
             replaced_session=False,
             preferences=dict(user.preferences) if user else {},
         )
+
+    async def list_sessions(self, user_id: UUID) -> list[SessionRecord]:
+        return await self._sessions.list_for_user(user_id)
+
+    async def revoke_other_sessions(self, *, user_id: UUID, current_session_id: UUID) -> None:
+        await self._sessions.revoke_all_for_user_except(
+            user_id,
+            except_session_id=current_session_id,
+            reason="user_revoked",
+            revoked_at=self._now(),
+        )
+
+    async def revoke_session(self, *, user_id: UUID, session_id: UUID) -> bool:
+        """Revoke one of the caller's own sessions. False when it is not theirs."""
+        record = await self._sessions.find_owned(session_id, user_id)
+        if record is None:
+            return False
+        if record.revoked_at is None:
+            await self._sessions.revoke(
+                session_id,
+                reason="user_revoked",
+                revoked_at=self._now(),
+            )
+        return True
+
+    async def change_password(
+        self,
+        *,
+        user_id: UUID,
+        current_session_id: UUID,
+        current_password: str,
+        new_password: str,
+        end_other_sessions: bool,
+    ) -> None:
+        user = await self._users.find_by_id(user_id)
+        if user is None or not await self._credential_hasher.verify_password_async(
+            user.password_hash, current_password
+        ):
+            raise CurrentPasswordIncorrectError
+        await self._users.update_password_hash(
+            user_id,
+            await self._credential_hasher.hash_password_async(new_password),
+        )
+        if end_other_sessions:
+            await self._sessions.revoke_all_for_user_except(
+                user_id,
+                except_session_id=current_session_id,
+                reason="password_change",
+                revoked_at=self._now(),
+            )
 
     async def _complete_login(
         self,

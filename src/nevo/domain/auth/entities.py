@@ -48,6 +48,8 @@ class SessionRecord:
     revoked_at: datetime | None = None
     revocation_reason: str | None = None
     replaced_by_session_id: UUID | None = None
+    device: str | None = None
+    browser: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -23,6 +23,8 @@ class UserRepository(Protocol):
 
     async def find_by_id(self, user_id: UUID) -> AuthUser | None: ...
 
+    async def update_password_hash(self, user_id: UUID, password_hash: str) -> None: ...
+
 
 class SessionRepository(Protocol):
     async def create(
@@ -46,6 +48,19 @@ class SessionRepository(Protocol):
         self,
         session_id: UUID,
         *,
+        reason: str,
+        revoked_at: datetime,
+    ) -> None: ...
+
+    async def list_for_user(self, user_id: UUID) -> list[SessionRecord]: ...
+
+    async def find_owned(self, session_id: UUID, user_id: UUID) -> SessionRecord | None: ...
+
+    async def revoke_all_for_user_except(
+        self,
+        user_id: UUID,
+        *,
+        except_session_id: UUID,
         reason: str,
         revoked_at: datetime,
     ) -> None: ...
@@ -86,6 +101,10 @@ class CredentialHasher(Protocol):
     def hash_pin(self, pin: str) -> str: ...
 
     def verify_pin(self, pin_hash: str | None, pin: str) -> bool: ...
+
+    async def verify_password_async(self, password_hash: str | None, password: str) -> bool: ...
+
+    async def hash_password_async(self, password: str) -> str: ...
 
 
 class TokenService(Protocol):

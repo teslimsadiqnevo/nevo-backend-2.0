@@ -28,7 +28,9 @@ from nevo.api.auth import (
     SessionResponse,
     StudentPin,
     client_ip,
+    public_auth_error,
 )
+from nevo.auth.errors import AuthError
 from nevo.api.consent import ConsentServiceDependency
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.product_common import actor_user, covered_by_a_current_invoice, require_school_actor
@@ -777,16 +779,10 @@ async def complete_password_reset(
 @router.get("/auth/sessions", response_model=list[AuthSessionRecordResponse])
 async def list_auth_sessions(
     principal: PrincipalDependency,
-    session: DatabaseSession,
+    auth_service: AuthServiceDependency,
 ) -> list[dict[str, object]]:
     now = datetime.now(UTC)
-    rows = (
-        await session.scalars(
-            select(AuthSession)
-            .where(AuthSession.user_id == principal.user_id)
-            .order_by(AuthSession.created_at.desc())
-        )
-    ).all()
+    rows = await auth_service.list_sessions(principal.user_id)
     return [
         {
             "id": str(item.id),
@@ -805,66 +801,41 @@ async def list_auth_sessions(
 @router.post("/auth/sessions/revoke-others", status_code=204)
 async def revoke_other_auth_sessions(
     principal: PrincipalDependency,
-    session: DatabaseSession,
+    auth_service: AuthServiceDependency,
 ) -> None:
-    await session.execute(
-        update(AuthSession)
-        .where(
-            AuthSession.user_id == principal.user_id,
-            AuthSession.id != principal.session_id,
-            AuthSession.revoked_at.is_(None),
-        )
-        .values(
-            revoked_at=datetime.now(UTC),
-            revocation_reason="user_revoked",
-        )
+    await auth_service.revoke_other_sessions(
+        user_id=principal.user_id,
+        current_session_id=principal.session_id,
     )
-    await session.commit()
 
 
 @router.delete("/auth/sessions/{session_id}", status_code=204)
 async def revoke_auth_session(
     session_id: UUID,
     principal: PrincipalDependency,
-    session: DatabaseSession,
+    auth_service: AuthServiceDependency,
 ) -> None:
-    record = await session.get(AuthSession, session_id)
-    if record is None or record.user_id != principal.user_id:
+    found = await auth_service.revoke_session(user_id=principal.user_id, session_id=session_id)
+    if not found:
         raise HTTPException(status_code=404, detail="Session not found")
-    if record.revoked_at is None:
-        record.revoked_at = datetime.now(UTC)
-        record.revocation_reason = "user_revoked"
-        await session.commit()
 
 
 @router.post("/auth/password/change")
 async def change_password(
     payload: PasswordChangeRequest,
     principal: PrincipalDependency,
-    session: DatabaseSession,
+    auth_service: AuthServiceDependency,
 ) -> dict[str, str]:
-    user = await actor_user(session, principal)
-    hasher = credential_hasher()
-    if not await hasher.verify_password_async(user.password_hash, payload.current_password):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={
-                "code": "current_password_incorrect",
-                "message": "The current password did not match.",
-            },
+    try:
+        await auth_service.change_password(
+            user_id=principal.user_id,
+            current_session_id=principal.session_id,
+            current_password=payload.current_password,
+            new_password=payload.new_password,
+            end_other_sessions=payload.end_other_sessions,
         )
-    user.password_hash = await hasher.hash_password_async(payload.new_password)
-    if payload.end_other_sessions:
-        await session.execute(
-            update(AuthSession)
-            .where(
-                AuthSession.user_id == user.id,
-                AuthSession.id != principal.session_id,
-                AuthSession.revoked_at.is_(None),
-            )
-            .values(revoked_at=datetime.now(UTC), revocation_reason="password_change")
-        )
-    await session.commit()
+    except AuthError as error:
+        raise public_auth_error(error) from error
     return {"status": "password_updated"}
 
 

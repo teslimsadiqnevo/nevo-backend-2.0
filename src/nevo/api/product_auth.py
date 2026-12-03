@@ -87,6 +87,7 @@ from nevo.notifications.branding import render_email
 from nevo.notifications.email import EmailDeliveryUnavailableError, ResendEmailDelivery
 from nevo.notifications.links import join_url
 from nevo.ops.background import spawn
+from nevo.schools.service import SchoolLookupService
 
 logger = logging.getLogger(__name__)
 
@@ -150,6 +151,22 @@ def get_parent_login_codes(request: Request) -> ParentLoginCodes:
 ParentLoginCodesDependency = Annotated[
     ParentLoginCodes,
     Depends(get_parent_login_codes),
+]
+
+
+def get_school_lookup_service(request: Request) -> SchoolLookupService:
+    service = getattr(request.app.state, "school_lookup_service", None)
+    if not isinstance(service, SchoolLookupService):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "service_unavailable", "message": "School lookup is temporarily unavailable."},
+        )
+    return service
+
+
+SchoolLookupServiceDependency = Annotated[
+    SchoolLookupService,
+    Depends(get_school_lookup_service),
 ]
 
 
@@ -466,28 +483,19 @@ async def provision_shared_device_profiles(
 @router.post("/auth/school-code/verify", response_model=SchoolCodeResponse)
 async def verify_school_code(
     payload: SchoolCodeRequest,
-    session: DatabaseSession,
+    school_lookup: SchoolLookupServiceDependency,
 ) -> dict[str, object]:
-    school = await session.scalar(
-        select(School).where(func.lower(School.school_code) == payload.school_code.casefold())
-    )
-    if school is None:
+    lookup = await school_lookup.by_school_code(payload.school_code)
+    if lookup is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="School code not found")
-    classes = (
-        await session.scalars(
-            select(Class)
-            .where(Class.school_id == school.id, Class.archived_at.is_(None))
-            .order_by(Class.name)
-        )
-    ).all()
     return {
-        "schoolId": str(school.id),
-        "schoolName": school.name,
-        "slug": school.school_url_slug,
-        "authMethod": school.auth_method.value,
+        "schoolId": str(lookup.school_id),
+        "schoolName": lookup.school_name,
+        "slug": lookup.slug,
+        "authMethod": lookup.auth_method.value,
         "classes": [
             {"id": str(item.id), "name": item.name, "yearGroup": item.year_group}
-            for item in classes
+            for item in lookup.classes
         ],
     }
 
@@ -495,27 +503,19 @@ async def verify_school_code(
 @router.get("/schools/by-slug/{school_slug}", response_model=SchoolCodeResponse)
 async def school_by_sign_in_slug(
     school_slug: str,
-    session: DatabaseSession,
+    school_lookup: SchoolLookupServiceDependency,
 ) -> dict[str, object]:
-    school = await session.scalar(
-        select(School).where(func.lower(School.school_url_slug) == school_slug.casefold())
-    )
-    if school is None:
+    lookup = await school_lookup.by_slug(school_slug)
+    if lookup is None:
         raise HTTPException(status_code=404, detail="School not found")
-    classes = list(
-        await session.scalars(
-            select(Class)
-            .where(Class.school_id == school.id, Class.archived_at.is_(None))
-            .order_by(Class.name)
-        )
-    )
     return {
-        "schoolId": school.id,
-        "schoolName": school.name,
-        "slug": school.school_url_slug,
-        "authMethod": school.auth_method,
+        "schoolId": lookup.school_id,
+        "schoolName": lookup.school_name,
+        "slug": lookup.slug,
+        "authMethod": lookup.auth_method,
         "classes": [
-            {"id": item.id, "name": item.name, "yearGroup": item.year_group} for item in classes
+            {"id": item.id, "name": item.name, "yearGroup": item.year_group}
+            for item in lookup.classes
         ],
     }
 

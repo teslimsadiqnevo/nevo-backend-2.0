@@ -6,11 +6,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from nevo.content_parsing.concept_names import readable_concept_name
 from nevo.db.models.account import Class, StudentClassEnrollment, User
 from nevo.db.models.frontend_support import Concept
-from nevo.db.models.mastery import StudentConceptMastery
+from nevo.db.models.mastery import StudentConceptLevelMastery, StudentConceptMastery
+from nevo.db.models.product import LessonQuestionAttempt
 from nevo.domain.accounts.vocabulary import UserStatus
 from nevo.mastery.engine import concept_seed_from_theta, reading_seed_from_wpm
 from nevo.domain.mastery.entities import (
     BaselineMasterySeed,
+    ConceptLevelMastery,
     ConceptMasteryAggregate,
     MasteryState,
 )
@@ -190,6 +192,46 @@ class SqlAlchemyMasteryRepository:
                 )
             ).all()
         return tuple(_aggregate_from_row(row) for row in rows)
+
+    async def student_level_mastery(
+        self,
+        student_id: UUID,
+    ) -> tuple[ConceptLevelMastery, ...]:
+        async with self._sessions() as session:
+            rows = (
+                await session.scalars(
+                    select(StudentConceptLevelMastery)
+                    .where(StudentConceptLevelMastery.student_id == student_id)
+                    .order_by(
+                        StudentConceptLevelMastery.concept_id,
+                        StudentConceptLevelMastery.mastery_level,
+                    )
+                )
+            ).all()
+        return tuple(
+            ConceptLevelMastery(
+                concept_id=row.concept_id,
+                level=row.mastery_level,
+                probability=row.mastery_probability,
+                practice_count=row.practice_count,
+                independent_pass_count=row.independent_pass_count,
+                supported_pass_count=row.supported_pass_count,
+                last_updated=row.last_updated,
+            )
+            for row in rows
+        )
+
+    async def marked_attempt_concept_id(
+        self,
+        *,
+        answer_attempt_id: UUID,
+        student_id: UUID,
+    ) -> str | None:
+        async with self._sessions() as session:
+            attempt = await session.get(LessonQuestionAttempt, answer_attempt_id)
+        if attempt is None or attempt.student_id != student_id:
+            return None
+        return str(attempt.question_snapshot.get("conceptId"))
 
     async def _concept_names(self, concept_ids: tuple[UUID, ...]) -> dict[UUID, str]:
         if not concept_ids:

@@ -4,7 +4,6 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
@@ -13,8 +12,6 @@ from nevo.api.product_common import (
     require_school_actor,
     require_student_access,
 )
-from nevo.db.models.mastery import StudentConceptLevelMastery
-from nevo.db.models.product import LessonQuestionAttempt
 from nevo.domain.mastery.vocabulary import FailureAttribution
 from nevo.domain.mastery.entities import (
     ConceptMasteryAggregate,
@@ -25,6 +22,22 @@ from nevo.domain.mastery.entities import (
 from nevo.mastery.service import MasteryService
 
 router = APIRouter(prefix="/api/mastery", tags=["mastery"])
+
+
+def get_mastery_service(request: Request) -> MasteryService:
+    service = getattr(request.app.state, "mastery_service", None)
+    if not isinstance(service, MasteryService):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "service_unavailable",
+                "message": "Mastery is temporarily unavailable.",
+            },
+        )
+    return service
+
+
+MasteryDependency = Annotated[MasteryService, Depends(get_mastery_service)]
 
 
 class ConceptLevelMasteryResponse(BaseModel):
@@ -43,20 +56,13 @@ class ConceptLevelMasteryResponse(BaseModel):
 async def student_level_mastery(
     student_id: UUID,
     principal: PrincipalDependency,
+    service: MasteryDependency,
     session: DatabaseSession,
 ) -> list[ConceptLevelMasteryResponse]:
     if principal.role not in {"teacher", "senco_admin", "other_admin"}:
         raise HTTPException(403, detail={"code": "staff_role_required"})
     await require_student_access(session, principal, student_id)
-    rows = list(
-        await session.scalars(
-            select(StudentConceptLevelMastery)
-            .where(StudentConceptLevelMastery.student_id == student_id)
-            .order_by(
-                StudentConceptLevelMastery.concept_id, StudentConceptLevelMastery.mastery_level
-            )
-        )
-    )
+    rows = await service.student_level_mastery(student_id)
     return [
         ConceptLevelMasteryResponse(
             concept_id=row.concept_id,
@@ -183,22 +189,6 @@ class ConceptMasteryAggregateResponse(BaseModel):
         )
 
 
-def get_mastery_service(request: Request) -> MasteryService:
-    service = getattr(request.app.state, "mastery_service", None)
-    if not isinstance(service, MasteryService):
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={
-                "code": "service_unavailable",
-                "message": "Mastery is temporarily unavailable.",
-            },
-        )
-    return service
-
-
-MasteryDependency = Annotated[MasteryService, Depends(get_mastery_service)]
-
-
 @router.post("/update", response_model=MasteryUpdateResponse)
 async def update_mastery(
     payload: MasteryUpdateRequest,
@@ -216,12 +206,11 @@ async def update_mastery(
                     "message": "Save the answer attempt first and send its id.",
                 },
             )
-        attempt = await session.get(LessonQuestionAttempt, payload.answer_attempt_id)
-        if (
-            attempt is None
-            or attempt.student_id != principal.user_id
-            or str(attempt.question_snapshot.get("conceptId")) != str(payload.concept_id)
-        ):
+        marked_concept_id = await service.marked_attempt_concept_id(
+            answer_attempt_id=payload.answer_attempt_id,
+            student_id=principal.user_id,
+        )
+        if marked_concept_id != str(payload.concept_id):
             raise HTTPException(404, detail="Answer attempt not found")
         records = await service.student_mastery(payload.student_id)
         state = next((row for row in records if row.concept_id == payload.concept_id), None)

@@ -32,8 +32,9 @@ class FakeAskNevoService(AskNevoService):
             ai_gateway_call_id=CALL_ID,
         )
 
-    async def record_helpfulness(self, *, interaction_id, helpful):
+    async def record_helpfulness(self, *, actor_user_id, interaction_id, helpful):
         self.helpful = (interaction_id, helpful)
+        return True
 
 
 class FakeSession:

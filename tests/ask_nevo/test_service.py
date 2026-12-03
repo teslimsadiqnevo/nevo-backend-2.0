@@ -85,9 +85,10 @@ class FakeRepository:
         self.category = category
         return INTERACTION_ID
 
-    async def record_helpfulness(self, *, interaction_id, helpful):
+    async def record_helpfulness(self, *, actor_user_id, interaction_id, helpful):
         assert interaction_id == INTERACTION_ID
         self.helpful = helpful
+        return True
 
 
 @pytest.mark.asyncio

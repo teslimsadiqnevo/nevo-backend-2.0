@@ -159,8 +159,8 @@ def test_the_examples_use_the_school_own_words() -> None:
 
     # An invented example gets copied literally, and then a school has a class
     # it never taught.
-    assert "_example_class_names" in source
-    assert "_example_subjects" in source
+    assert "example_class_names" in source
+    assert "example_subjects" in source
 
 
 def test_all_three_templates_are_downloadable() -> None:

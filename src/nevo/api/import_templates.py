@@ -18,18 +18,16 @@ from __future__ import annotations
 import csv
 import io
 from typing import Literal
-from uuid import UUID
 
 from fastapi import APIRouter, Response
-from sqlalchemy import select
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.onboarding import STUDENT_COLUMNS, TEACHER_COLUMNS
 from nevo.api.product_common import require_school_actor
-from nevo.db.models.account import Class, User
-from nevo.db.models.subject import CanonicalSubject, SchoolSubject
+from nevo.db.models.account import User
 from nevo.domain.accounts.vocabulary import UserRole
+from nevo.import_templates.service import example_class_names, example_subjects
 
 router = APIRouter(prefix="/api/v1", tags=["onboarding"])
 
@@ -93,43 +91,6 @@ def _download(name: str, body: str) -> Response:
     )
 
 
-async def _example_class_names(session: DatabaseSession, school_id: UUID | None) -> list[str]:
-    """Class names the school already uses, for the example row.
-
-    An example made of the school's own words is understood without
-    instructions. An invented one gets copied literally, and then a school has
-    a class called JSS 1A that it never taught.
-    """
-
-    rows = await session.scalars(
-        select(Class.name)
-        .where(Class.school_id == school_id, Class.archived_at.is_(None))
-        .order_by(Class.name)
-        .limit(2)
-    )
-    return list(rows)
-
-
-async def _example_subjects(session: DatabaseSession, school_id: UUID | None) -> list[str]:
-    """Subjects already on this school's list, for the same reason."""
-
-    rows = await session.execute(
-        select(SchoolSubject.name, CanonicalSubject.display_name)
-        .outerjoin(CanonicalSubject, CanonicalSubject.id == SchoolSubject.canonical_subject_id)
-        .where(SchoolSubject.school_id == school_id)
-        .limit(2)
-    )
-    names = [canonical or own for own, canonical in rows]
-    if names:
-        return names
-    # A school that has not added any yet gets two from Nevo's list rather than
-    # an empty cell, which teaches nothing about the format.
-    canonical = await session.scalars(
-        select(CanonicalSubject.display_name).order_by(CanonicalSubject.display_name).limit(2)
-    )
-    return list(canonical)
-
-
 @router.get("/onboarding/templates/{template}", response_class=Response)
 async def download_template(
     template: TemplateName,
@@ -139,8 +100,8 @@ async def download_template(
     """The file for one template, with this school's own words in the example."""
 
     actor = await require_school_actor(session, principal, roles=ADMIN_ROLES)
-    classes = await _example_class_names(session, actor.school_id)
-    subjects = await _example_subjects(session, actor.school_id)
+    classes = await example_class_names(session, actor.school_id)
+    subjects = await example_subjects(session, actor.school_id)
     first_class = classes[0] if classes else "JSS 1A"
 
     if template == "students":

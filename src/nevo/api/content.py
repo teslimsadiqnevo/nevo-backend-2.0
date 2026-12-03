@@ -4,17 +4,15 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import or_, select
 
-from nevo.ai_gateway.safety import POLICY_VERSION
 from nevo.api.auth import PrincipalDependency
 from nevo.api.consent import require_learning_consent_if_student
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.product_common import require_school_actor
 from nevo.content_parsing.failures import failure_code
+from nevo.content_parsing.media_access import media_access_permitted
+from nevo.content_parsing.regeneration import source_for_regeneration
 from nevo.content_parsing.service import ContentParsingService
-from nevo.db.models.content import Lesson, LessonSegment
-from nevo.db.models.deferred_media import DeferredLessonMedia
 from nevo.domain.content_parsing.entities import (
     ContentParseRequest,
     ParseRunState,
@@ -253,17 +251,10 @@ async def regenerate_lesson(
         principal,
         roles={"teacher", "senco_admin", "other_admin"},
     )
-    lesson = await session.get(Lesson, lesson_id)
-    if lesson is None or lesson.school_id != actor.school_id:
+    found = await source_for_regeneration(session, lesson_id, actor.school_id)
+    if found is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lesson not found")
-    segments = list(
-        await session.scalars(
-            select(LessonSegment)
-            .where(LessonSegment.lesson_id == lesson_id)
-            .order_by(LessonSegment.sequence_order)
-        )
-    )
-    source_text = "\n\n".join(segment.body.strip() for segment in segments if segment.body.strip())
+    lesson, source_text = found.lesson, found.source_text
     if not source_text:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -345,67 +336,9 @@ async def refresh_media_url(
         lookup_path = (
             path.removesuffix("-preview.webp") + ".webp" if path.endswith("-preview.webp") else path
         )
-        from nevo.api.product_learning import _lesson_for_actor
-        from nevo.intelligence.learner_scope import review_gate_applies
-
-        matches = list(
-            await session.scalars(
-                select(LessonSegment).where(
-                    or_(
-                        LessonSegment.visual_variant["storagePath"].astext == lookup_path,
-                        LessonSegment.audio_variant["storagePath"].astext == lookup_path,
-                        LessonSegment.calculation_variant["steps"].contains(
-                            [{"narrationAudio": {"storagePath": lookup_path}}]
-                        ),
-                    )
-                )
-            )
+        permitted = await media_access_permitted(
+            session, principal, path=path, lookup_path=lookup_path
         )
-        permitted = False
-        for segment in matches:
-            try:
-                actor, _ = await _lesson_for_actor(segment.lesson_id, principal, session)
-            except HTTPException as error:
-                if error.status_code in {403, 404, 409}:
-                    continue
-                raise
-            if actor.role == "student":
-                if (
-                    review_gate_applies(actor)
-                    and segment.needs_review
-                    and segment.approved_at is None
-                ):
-                    continue
-                if (
-                    path.startswith("images/")
-                    and (segment.visual_variant or {}).get("safetyPolicyVersion") != POLICY_VERSION
-                ):
-                    continue
-            permitted = True
-            break
-        if not permitted and principal.role in {"teacher", "senco_admin", "other_admin"}:
-            actor = await require_school_actor(session, principal)
-            pending = await session.scalar(
-                select(DeferredLessonMedia.id)
-                .join(
-                    Lesson,
-                    Lesson.id == DeferredLessonMedia.lesson_id,
-                )
-                .where(
-                    Lesson.school_id == actor.school_id,
-                    DeferredLessonMedia.status.in_(["awaiting_review", "approved"]),
-                    DeferredLessonMedia.result["safetyPolicyVersion"].astext == POLICY_VERSION,
-                    or_(
-                        DeferredLessonMedia.result["image"]["storagePath"].astext == lookup_path,
-                        DeferredLessonMedia.result["audio"]["storagePath"].astext == lookup_path,
-                        DeferredLessonMedia.result["stepNarrations"].contains(
-                            [{"audio": {"storagePath": lookup_path}}]
-                        ),
-                    ),
-                )
-                .limit(1)
-            )
-            permitted = pending is not None
         if not permitted:
             raise HTTPException(404, detail={"code": "media_not_available"})
         url, expires_in_seconds = await service.url_for(payload.storage_path)

@@ -438,15 +438,20 @@ class SqlAlchemyAskNevoRepository:
     async def record_helpfulness(
         self,
         *,
+        actor_user_id: UUID,
         interaction_id: UUID,
         helpful: bool,
-    ) -> None:
+    ) -> bool:
         async with self._sessions.begin() as session:
+            interaction = await session.get(AskNevoInteraction, interaction_id)
+            if interaction is None or interaction.actor_user_id != actor_user_id:
+                return False
             await session.execute(
                 update(AskNevoInteraction)
                 .where(AskNevoInteraction.id == interaction_id)
                 .values(response_helpful=helpful)
             )
+        return True
 
     async def build_toolset(
         self,

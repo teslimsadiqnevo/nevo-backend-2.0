@@ -10,9 +10,10 @@ Section 3, by axis, and where each is reached:
 Account     unverified, verified, under-18 outstanding / dormant / granted,
             locked out after five wrong attempts.
 Tier        free 3, standard 12, full 25, asked for more than full.
-Allowance   unused, partly used, exhausted, just before a reset (calendar
-            month on free, purchase anniversary on paid).
-Payment     none, taking payment, confirming, abandoned, failed, paid, paid
+Allowance   unused (free and paid), partly used, exhausted, just before a
+            reset (calendar month on free, purchase anniversary on paid).
+Payment     none, taking payment, confirming, a checkout left unfinished,
+            abandoned, failed, paid, paid late on an old checkout page, paid
             twice through the abandoned page.
 Renewal     approaching the first reminder, approaching the second (the lapse).
 Material    nothing uploaded, parsing, prepared, not prepared, the three
@@ -20,7 +21,8 @@ Material    nothing uploaded, parsing, prepared, not prepared, the three
             flagged release, a refusal of Nevo's own generated text.
 Mastery     each level at reached / working / not / absent, reading at /
             support / none, no data at all.
-Mechanism   no co-construction, one block, almost all co-construction.
+Mechanism   no co-construction, one block, almost all co-construction, a
+            learner at a co-construction block about to enter and leave it.
 Calibration the engine recalibrating off the lesson just finished.
 Corpus      a subject named, and none (decision trace: subject missing).
 
@@ -195,6 +197,16 @@ _all: list[tuple[str, Scenario]] = [
         ),
     ),
     (
+        "paid-allowance-unused",
+        Scenario(
+            LearnerState(
+                "paid-allowance-unused",
+                purchases=(Purchase(tier="monthly_12", starts=-0.5, ends=29.5),),
+            ),
+            "Standard, paid twelve hours ago, none of twelve used.",
+        ),
+    ),
+    (
         "full-exhausted-asks-for-more",
         Scenario(
             LearnerState("full-exhausted-asks-for-more", purchases=(FULL,), uploads_used=25),
@@ -210,6 +222,17 @@ _all: list[tuple[str, Scenario]] = [
                 purchases=(Purchase(tier="monthly_12", status="pending", age_minutes=1),),
             ),
             "A checkout begun a minute ago, still on Paystack's page.",
+        ),
+    ),
+    (
+        "checkout-left-unfinished",
+        Scenario(
+            LearnerState(
+                "checkout-left-unfinished",
+                purchases=(Purchase(tier="monthly_12", status="pending", age_minutes=180),),
+            ),
+            "A checkout begun three hours ago and never finished: Paystack has not said"
+            " it was paid or left.",
         ),
     ),
     (
@@ -260,6 +283,20 @@ _all: list[tuple[str, Scenario]] = [
                 purchases=(Purchase(tier="monthly_12", starts=-0.01, ends=30),),
             ),
             "Paid a minute ago: Standard for thirty days.",
+        ),
+    ),
+    (
+        "late-payment-from-old-checkout",
+        Scenario(
+            LearnerState(
+                "late-payment-from-old-checkout",
+                purchases=(
+                    Purchase(tier="monthly_12", status="abandoned", age_minutes=2 * 24 * 60),
+                ),
+            ),
+            "A checkout left two days ago, then paid on that old page: the payment is"
+            " honoured when it lands (Lydia, 2 Dec).",
+            tags=("interaction",),
         ),
     ),
     (
@@ -454,6 +491,32 @@ _all: list[tuple[str, Scenario]] = [
                 ),
             ),
             "A lesson that is almost entirely co-construction.",
+        ),
+    ),
+    (
+        "inside-a-co-construction-block",
+        Scenario(
+            LearnerState(
+                "inside-a-co-construction-block",
+                uploads_used=1,
+                lessons=(
+                    OwnLesson(
+                        key="interest",
+                        title="Simple interest",
+                        subject="Mathematics",
+                        blocks=(
+                            Block("What interest is", check=True),
+                            Block("Working out simple interest", "co_construction"),
+                            Block("Where it is used", check=True),
+                        ),
+                        progress="in_progress",
+                        at_block=2,
+                    ),
+                ),
+            ),
+            "Part way through a lesson, at its co-construction block: work through it"
+            " and the lesson goes back to explanation.",
+            tags=("interaction",),
         ),
     ),
     # Prerequisites and corpus (the decision trace's lesson_start).

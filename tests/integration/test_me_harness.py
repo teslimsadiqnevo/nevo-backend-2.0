@@ -108,6 +108,14 @@ EXPECT: dict[str, dict[str, dict]] = {
     "standard-exhausted": {"/me/usage": {"tier": "monthly_12", "remaining": 0}},
     "standard-day-before-reset": {"/me/usage": {"tier": "monthly_12", "remaining": 0}},
     "full-running": {"/me/usage": {"tier": "monthly_25", "allowance": 25, "used": 5}},
+    "paid-allowance-unused": {
+        "/me/usage": {"tier": "monthly_12", "allowance": 12, "used": 0, "remaining": 12},
+        "/me/subscription": {"tier": "monthly_12"},
+    },
+    "checkout-left-unfinished": {"/me/subscription": {"tier": "free"}},
+    "late-payment-from-old-checkout": {
+        "/me/subscription": {"tier": "free", "pendingPayment": None},
+    },
     "full-exhausted-asks-for-more": {"/me/usage": {"tier": "monthly_25", "remaining": 0}},
     "taking-payment": {"/me/subscription": {"tier": "free"}},
     "payment-confirming": {"/me/subscription": {"tier": "free"}},
@@ -135,6 +143,8 @@ EXPECT: dict[str, dict[str, dict]] = {
 #: The state each payment scenario's checkout reads back as.
 CHECKOUT = {
     "taking-payment": "pending",
+    "checkout-left-unfinished": "pending",
+    "late-payment-from-old-checkout": "abandoned",
     "payment-confirming": "pending",
     "return-from-paystack-confirming": "pending",
     "return-from-paystack-abandoned": "abandoned",
@@ -822,3 +832,106 @@ def test_a_renewal_that_fails_on_the_last_day_gets_the_lapse_notice_only(me, mon
     lapsed = month()
     assert lapsed.reminder_sent_at is None, name
     assert lapsed.lapse_notice_sent_at is not None, f"{name}: no lapse notice"
+
+
+#: What each guardian scenario's link reads as when the guardian opens it.
+GUARDIAN_LINK = {"outstanding": "awaiting", "dormant": "awaiting", "granted": "consented"}
+
+
+@pytest.mark.parametrize(
+    "name",
+    [n for n, s in SCENARIOS.items() if not s.state.adult and s.state.guardian_named],
+)
+def test_every_guardian_scenario_has_a_link_that_opens(me, name):
+    """Lydia, 2 Dec: a token on every guardian scenario, past fourteen days too."""
+    client, _, sessions = me
+    seeded, _ = _seed(sessions, name)
+
+    assert seeded.guardian_token, f"{name}: no guardian link token"
+    opened = client.get(f"/api/v1/guardian/{seeded.guardian_token}")
+
+    assert opened.status_code == 200, f"{name}: {opened.status_code} {opened.json()}"
+    want = GUARDIAN_LINK[SCENARIOS[name].state.consent]
+    assert opened.json()["state"] == want, f"{name}: {opened.json()}"
+
+
+def test_a_checkout_left_unfinished_still_shows_the_payment_waiting(me, monkeypatch):
+    name = "checkout-left-unfinished"
+    client, _, sessions = me
+    fake = _paystack(client, sessions, monkeypatch)
+    seeded, _ = _seed(sessions, name)
+    auth = _signed_in(client, seeded)
+    reference, amount, currency, _ = _confirming(sessions, seeded)
+    fake.verdicts[reference] = ("pending", amount, currency)
+
+    subscription = client.get("/api/v1/me/subscription", headers=auth).json()
+
+    assert subscription["tier"] == "free", f"{name}: {subscription}"
+    assert subscription["pendingPayment"]["reference"] == reference, f"{name}: {subscription}"
+
+
+def test_a_late_payment_on_an_old_checkout_page_is_honoured(me, monkeypatch):
+    """Lydia, 2 Dec: honoured; the state updates when it lands."""
+    name = "late-payment-from-old-checkout"
+    client, _, sessions = me
+    fake = _paystack(client, sessions, monkeypatch)
+    seeded, _ = _seed(sessions, name)
+    auth = _signed_in(client, seeded)
+    (left, amount, currency, status), *_ = _purchases(sessions, seeded.user_id)
+    assert status == "abandoned", name
+    fake.verdicts[left] = ("abandoned", amount, currency)
+    before = client.get(f"/api/v1/me/checkout/{left}", headers=auth).json()
+    assert before["status"] == "abandoned" and before["paymentUrl"], f"{name}: {before}"
+
+    fake.verdicts[left] = ("success", amount, currency)
+    after = client.get(f"/api/v1/me/checkout/{left}", headers=auth).json()
+
+    assert after["status"] == "success" and after["periodEnd"], f"{name}: {after}"
+    subscription = client.get("/api/v1/me/subscription", headers=auth).json()
+    assert subscription["tier"] == "monthly_12", f"{name}: {subscription}"
+    assert subscription.get("pendingPayment") is None, f"{name}: {subscription}"
+
+
+def test_at_a_co_construction_block_the_learner_enters_and_leaves_it(me):
+    name = "inside-a-co-construction-block"
+    client, _, sessions = me
+    seeded, _ = _seed(sessions, name)
+    auth = _signed_in(client, seeded)
+    lesson_id = next(iter(seeded.lessons.values()))
+    sitting = client.post(f"/api/v1/lessons/{lesson_id}/session", headers=auth, json={})
+    assert sitting.status_code == 201, f"{name}: {sitting.json()}"
+    segments = sorted(
+        client.get(f"/api/v1/lessons/{lesson_id}", headers=auth).json()["segments"],
+        key=lambda item: item["sequenceOrder"],
+    )
+    position = sitting.json()["segmentPosition"]
+    assert segments[position].get("calculationVariant"), f"{name}: not at the block {position}"
+
+    for segment in segments[position:]:
+        answers = [
+            (step["stepId"], step["answer"], "calculation")
+            for step in (segment.get("calculationVariant") or {}).get("steps", [])
+        ] + [
+            (checkpoint["id"], checkpoint["answerKey"], "checkpoint")
+            for checkpoint in segment["comprehensionCheckpoints"]
+        ]
+        for question_id, value, source in answers:
+            response = client.post(
+                f"/api/v1/lessons/{lesson_id}/attempts",
+                headers=auth,
+                json={
+                    "sessionId": sitting.json()["sessionId"],
+                    "questionId": question_id,
+                    "segmentId": segment["id"],
+                    "answer": value,
+                    "source": source,
+                    "responseTimeMs": 8000,
+                },
+            )
+            assert response.status_code == 201, f"{name}: {question_id} {response.json()}"
+
+    mechanisms = [
+        trace.decided["mechanism"] for trace in _traces(sessions, seeded.user_id, "check")
+    ]
+    assert mechanisms[0] == "co_construction", f"{name}: did not start in the block {mechanisms}"
+    assert mechanisms[-1] == "explanation", f"{name}: never left the block {mechanisms}"

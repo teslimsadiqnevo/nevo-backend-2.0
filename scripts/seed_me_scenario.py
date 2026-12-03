@@ -31,7 +31,7 @@ from nevo.auth.security import HmacTokenService
 from nevo.auth.wiring import build_credential_hasher
 from nevo.core.config import get_settings
 from nevo.db.session import create_engine, create_session_factory
-from nevo.harness.seed import guardian_token, seed
+from nevo.harness.seed import seed
 from nevo.harness.states import SCENARIOS
 
 
@@ -54,9 +54,10 @@ async def main(names: list[str]) -> None:
                 password=password,
             )
             print(f"{name}\n  {scenario.claim}\n  {seeded.email}  {password}")
-            if seeded.guardian and scenario.state.consent == "outstanding":
-                # Open <frontend>/guardian/<token> to answer as the guardian.
-                print(f"  guardian link token: {guardian_token(name)}")
+            if seeded.guardian_token:
+                # Open <frontend>/guardian/<token> as the guardian, whether
+                # they have answered, never did, or the fourteen days ran out.
+                print(f"  guardian link token: {seeded.guardian_token}")
     finally:
         await engine.dispose()
 

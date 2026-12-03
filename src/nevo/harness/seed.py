@@ -168,6 +168,9 @@ class OwnLesson:
     #: Blocks given: the lesson is prepared through the parser, for real.
     blocks: tuple[Block, ...] = ()
     progress: Literal["in_progress", "completed"] | None = None
+    #: For a lesson in progress, the block (from 1) the learner is at. Left
+    #: out, an open lesson sits at its second block.
+    at_block: int | None = None
     #: A safety outcome on the learner's own upload (ruling A).
     refusal: Refusal | None = None
 
@@ -214,6 +217,9 @@ class Seeded:
     password: str
     guardian: str | None
     lessons: dict[str, UUID]
+    #: The guardian's link token, on every scenario that names a guardian,
+    #: whatever the guardian has done with it (Lydia, 2 Dec).
+    guardian_token: str | None = None
 
 
 def email_for(name: str) -> str:
@@ -392,6 +398,7 @@ async def seed(
         password=password,
         guardian=guardian,
         lessons=lesson_ids,
+        guardian_token=guardian_token(name) if guardian and state.consent else None,
     )
 
 
@@ -641,7 +648,7 @@ async def _lesson_state(
                 student_id=learner_id,
                 lesson_id=lesson_id,
                 status=item.progress,
-                segment_position=1 if not done else 0,
+                segment_position=0 if done else (item.at_block or 2) - 1,
                 started_at=now - timedelta(days=1),
                 completed_at=now - timedelta(hours=2) if done else None,
             )

@@ -83,6 +83,7 @@ from nevo.auth.config import AuthSettings
 from nevo.auth.parent_codes import ParentLoginCodes
 from nevo.auth.wiring import build_auth_service, build_credential_hasher
 from nevo.schools.wiring import build_school_lookup_service
+from nevo.shared_devices.wiring import build_shared_device_service
 from nevo.billing.email_worker import BillingEmailWorker
 from nevo.billing.issuance import InvoiceIssuanceService
 from nevo.billing.wiring import build_billing_service
@@ -185,6 +186,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
     app.state.credential_hasher = credential_hasher
     app.state.school_lookup_service = build_school_lookup_service(sessions)
+    app.state.shared_device_service = build_shared_device_service(sessions)
     app.state.email_delivery = ResendEmailDelivery(EmailSettings())
     app.state.notification_email_worker = NotificationEmailWorker(
         sessions=sessions,

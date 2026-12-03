@@ -61,7 +61,6 @@ from nevo.db.models.invitation_class import SchoolInvitationClass
 from nevo.db.models.permission import Admin, AdminScopeAssignment, LearningSupportGrant
 from nevo.db.models.product import (
     SchoolInvitation,
-    SharedDeviceProfile,
     StudentOnboardingGrant,
 )
 from nevo.db.models.subject import SchoolSubject
@@ -88,6 +87,13 @@ from nevo.notifications.email import EmailDeliveryUnavailableError, ResendEmailD
 from nevo.notifications.links import join_url
 from nevo.ops.background import spawn
 from nevo.schools.service import SchoolLookupService
+from nevo.shared_devices.errors import (
+    ForeignDeviceError,
+    MissingLoginIdentifierError,
+    StudentsNotFoundError,
+)
+from nevo.shared_devices.repositories import SHARED_DEVICE_COLOURWAYS, SHARED_DEVICE_SHAPES
+from nevo.shared_devices.service import SharedDeviceService
 
 logger = logging.getLogger(__name__)
 
@@ -167,6 +173,22 @@ def get_school_lookup_service(request: Request) -> SchoolLookupService:
 SchoolLookupServiceDependency = Annotated[
     SchoolLookupService,
     Depends(get_school_lookup_service),
+]
+
+
+def get_shared_device_service(request: Request) -> SharedDeviceService:
+    service = getattr(request.app.state, "shared_device_service", None)
+    if not isinstance(service, SharedDeviceService):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "service_unavailable", "message": "Shared device sign-in is temporarily unavailable."},
+        )
+    return service
+
+
+SharedDeviceServiceDependency = Annotated[
+    SharedDeviceService,
+    Depends(get_shared_device_service),
 ]
 
 
@@ -322,13 +344,6 @@ class ParentRightRequest(BaseModel):
     reason: str | None = Field(default=None, max_length=2000)
 
 
-SHARED_DEVICE_SHAPES = ("circle", "triangle", "diamond", "square", "hexagon", "star")
-SHARED_DEVICE_COLOURWAYS = ("navy", "near_black", "cream_elevated")
-SHARED_DEVICE_AVATARS = tuple(
-    (shape, colourway) for shape in SHARED_DEVICE_SHAPES for colourway in SHARED_DEVICE_COLOURWAYS
-)
-
-
 class SharedDeviceProvisionRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
@@ -374,6 +389,7 @@ async def provision_shared_device_profiles(
     payload: SharedDeviceProvisionRequest,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    shared_devices: SharedDeviceServiceDependency,
 ) -> dict[str, object]:
     """Assign non-colliding sign-in tiles before a tablet is handed over."""
 
@@ -382,98 +398,34 @@ async def provision_shared_device_profiles(
         principal,
         roles={UserRole.TEACHER, UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN},
     )
-    students = (
-        await session.scalars(
-            select(User).where(
-                User.id.in_(payload.student_ids),
-                User.school_id == actor.school_id,
-                User.role == UserRole.STUDENT,
-                User.status == UserStatus.ACTIVE,
-            )
+    try:
+        provisioning = await shared_devices.provision_profiles(
+            device_id=device_id,
+            school_id=actor.school_id,
+            student_ids=payload.student_ids,
+            actor_id=actor.id,
         )
-    ).all()
-    students_by_id = {student.id: student for student in students}
-    if set(students_by_id) != set(payload.student_ids):
+    except StudentsNotFoundError:
         raise HTTPException(status_code=404, detail="One or more students were not found")
-    if any(student.login_identifier is None for student in students):
+    except MissingLoginIdentifierError:
         raise HTTPException(status_code=409, detail="Every device profile needs a login identifier")
-
-    foreign_device = await session.scalar(
-        select(SharedDeviceProfile.id).where(
-            SharedDeviceProfile.device_id == device_id,
-            SharedDeviceProfile.school_id != actor.school_id,
-        )
-    )
-    if foreign_device is not None:
+    except ForeignDeviceError:
         # Do not reveal that another school has provisioned this identifier.
         raise HTTPException(status_code=404, detail="Shared device not found")
 
-    existing = (
-        await session.scalars(
-            select(SharedDeviceProfile).where(
-                SharedDeviceProfile.device_id == device_id,
-                SharedDeviceProfile.school_id == actor.school_id,
-            )
-        )
-    ).all()
-    requested = set(payload.student_ids)
-    await session.execute(
-        delete(SharedDeviceProfile).where(
-            SharedDeviceProfile.device_id == device_id,
-            SharedDeviceProfile.school_id == actor.school_id,
-            SharedDeviceProfile.student_id.not_in(requested),
-        )
-    )
-    retained = {item.student_id: item for item in existing if item.student_id in requested}
-    # SCRUM-314: the avatar belongs to the child. A child who already has one
-    # keeps it here, so their identity does not change when they pick up a
-    # different tablet, and the collision rule applies only where it is
-    # useful - choosing one for a child who has none yet, excluding what the
-    # other children on this tablet already hold.
-    students = {
-        student.id: student
-        for student in await session.scalars(select(User).where(User.id.in_(requested)))
-    }
-    taken = {
-        (student.avatar_shape, student.avatar_colourway)
-        for student in students.values()
-        if student.avatar_shape and student.avatar_colourway
-    }
-    unclaimed = iter(combo for combo in SHARED_DEVICE_AVATARS if combo not in taken)
-    for student_id in payload.student_ids:
-        student = students.get(student_id)
-        if student is None:
-            continue
-        if not (student.avatar_shape and student.avatar_colourway):
-            student.avatar_shape, student.avatar_colourway = next(unclaimed)
-        if student_id in retained:
-            continue
-        record = SharedDeviceProfile(
-            device_id=device_id,
-            school_id=actor.school_id,
-            student_id=student_id,
-            avatar_shape=student.avatar_shape,
-            avatar_colourway=student.avatar_colourway,
-            provisioned_by_user_id=actor.id,
-        )
-        session.add(record)
-        retained[student_id] = record
-    await session.commit()
     return {
-        "deviceId": device_id,
+        "deviceId": provisioning.device_id,
         "profiles": [
             {
-                "studentId": student_id,
-                "firstName": students_by_id[student_id].first_name,
-                "loginIdentifier": students_by_id[student_id].login_identifier,
+                "studentId": profile.student_id,
+                "firstName": profile.first_name,
+                "loginIdentifier": profile.login_identifier,
                 "avatar": {
-                    # The child's, so a tile shows the same avatar on every
-                    # tablet rather than whatever this one was given.
-                    "shape": students[student_id].avatar_shape,
-                    "colourway": students[student_id].avatar_colourway,
+                    "shape": profile.avatar_shape,
+                    "colourway": profile.avatar_colourway,
                 },
             }
-            for student_id in payload.student_ids
+            for profile in provisioning.profiles
         ],
         "shapes": list(SHARED_DEVICE_SHAPES),
         "colourways": list(SHARED_DEVICE_COLOURWAYS),

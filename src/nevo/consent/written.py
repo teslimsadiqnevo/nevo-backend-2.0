@@ -38,9 +38,12 @@ def consent_form_lines(*, school_name: str, student_name: str | None = None) -> 
         f"School: {school_name}",
         f"Child's name: {child}",
         "",
-        "Nevo helps your child learn by adapting lessons their teacher has",
-        "written to the way your child learns best. Your school has asked for",
-        "your permission before your child begins.",
+        # "to the way your child learns best" was the learning-styles claim
+        # taken off the child's side on 17 Oct; Lydia and counsel's words
+        # replace it (L125, 2 Dec).
+        "Nevo changes how a lesson is taught as your child works through it,",
+        "based on what they answer and how they go about it. Your school has",
+        "asked for your permission before your child begins.",
         "",
         "What Nevo keeps: your child's name and class, the lessons they open,",
         "how long they spend on each part, and what they answer. Your child's",

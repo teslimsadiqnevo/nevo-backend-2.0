@@ -81,3 +81,17 @@ def test_the_response_says_whether_the_parent_was_told(spec: dict) -> None:
     # A parent who signed on paper and is never told has no route to withdraw.
     assert "parentNotified" in fields
     assert {"parentName", "parentRelationship", "signedOn", "noticeVersion"} <= set(fields)
+
+
+
+def test_the_form_makes_no_learning_styles_claim() -> None:
+    # L125, 2 Dec: the learning-styles line came off the child's side on
+    # 17 Oct and must not survive in the legal text. Lydia's words replace it.
+    from nevo.consent.written import consent_form_lines
+
+    text = " ".join(consent_form_lines(school_name="Brightwater Academy"))
+    assert "learns best" not in text
+    assert (
+        "Nevo changes how a lesson is taught as your child works through it, based on "
+        "what they answer and how they go about it."
+    ) in text

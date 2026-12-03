@@ -496,9 +496,10 @@ async def approve_class_practical(
     variant = dict(segment.interactive_variant or {})
     if not variant.get("steps"):
         raise HTTPException(409, detail={"code": "class_practical_requires_activity"})
-    if payload.suitable and not (payload.materials or payload.requirements):
-        raise HTTPException(422, detail={"code": "class_practical_details_required"})
-    if payload.suitable:
+    # A bare mark saves: the details are optional (Lydia's L121, 2 Dec). A
+    # teacher working through a set of practicals needs to get through them,
+    # and refusing the save turned an optional record into a toll.
+    if payload.suitable and (payload.materials or payload.requirements):
         try:
             await gateway.safety_guard.check(
                 "\n".join([*payload.materials, *payload.requirements]),

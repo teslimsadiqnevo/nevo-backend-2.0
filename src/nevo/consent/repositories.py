@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, or_, select, update
@@ -55,6 +55,11 @@ from nevo.domain.consent.vocabulary import (
     ParentRightType,
 )
 from nevo.notifications.dispatch import notify_each
+
+
+#: How long a consented link stays open for the parent to set up an account,
+#: counted from the day they consent (S36, Lydia 2 Dec).
+ACCOUNT_SETUP_AFTER_CONSENT = timedelta(days=30)
 
 
 def parent_can_sign_in(parent: User | None) -> bool:
@@ -350,6 +355,13 @@ class SqlAlchemyConsentRepository:
                 parent_link.updated_at = completed_at
                 invitation.accepted_at = completed_at
                 invitation.declined_at = None
+                # The parent sets up their account from this link after
+                # consenting, so it stays open 30 days from the consent, not
+                # only what was left of the 30 from sending: a parent who
+                # consented on day 29 had one day (S36, Lydia 2 Dec).
+                invitation.expires_at = max(
+                    invitation.expires_at, completed_at + ACCOUNT_SETUP_AFTER_CONSENT
+                )
                 await session.execute(
                     update(ConsentNotificationOutbox)
                     .where(ConsentNotificationOutbox.invitation_id == invitation.id)

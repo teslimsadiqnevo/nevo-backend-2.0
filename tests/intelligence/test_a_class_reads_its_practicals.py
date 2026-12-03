@@ -100,3 +100,20 @@ def test_another_teachers_class_and_a_child_are_refused(runtime):
 
     _as(runtime, runtime.ids["student"], "student")
     assert runtime.client.get(f"/api/v1/classes/{class_id}/practicals").status_code == 403
+
+
+def test_a_bare_mark_saves(runtime):
+    # L121, 2 Dec: the details are optional, so a teacher can mark a
+    # practical suitable without listing materials or requirements.
+    _seed(runtime)
+    _as(runtime, runtime.ids["teacher"], "teacher")
+
+    response = runtime.client.put(
+        f"/api/v1/lessons/{runtime.ids['lesson']}/segments/{runtime.ids['segment']}"
+        "/class-practical",
+        json={"suitable": True},
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["suitable"], body["materials"], body["requirements"]) == (True, [], [])

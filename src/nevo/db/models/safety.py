@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, Uuid, func, text
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, Uuid, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -10,6 +10,20 @@ from nevo.db.base import Base
 
 class ContentSafetyEvent(Base):
     __tablename__ = "content_safety_events"
+    #: Refusals by lesson and by upload, for cost and refusal rate per lesson
+    #: and per subject (Lydia, 2 Dec). The ids live in lesson_context.
+    __table_args__ = (
+        Index(
+            "ix_content_safety_events_lesson",
+            text("(lesson_context->>'lesson_id')"),
+            postgresql_where=text("lesson_context->>'lesson_id' IS NOT NULL"),
+        ),
+        Index(
+            "ix_content_safety_events_upload",
+            text("(lesson_context->>'upload_id')"),
+            postgresql_where=text("lesson_context->>'upload_id' IS NOT NULL"),
+        ),
+    )
     id: Mapped[uuid.UUID] = mapped_column(
         Uuid, primary_key=True, server_default=text("gen_random_uuid()")
     )

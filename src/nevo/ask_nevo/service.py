@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 from nevo.ai_gateway.compliance import ZeroTagCompliancePolicy
 from nevo.ai_gateway.entities import AiGenerationRequest
+from nevo.ai_gateway.safety import LessonSafetyContext
 from nevo.ai_gateway.service import AiGatewayService
 from nevo.ask_nevo.allowance import Allowance, units_for
 from nevo.ask_nevo.entities import (
@@ -218,6 +219,7 @@ class AskNevoService:
                 requester_user_id=actor_user_id,
                 student_id=context.student_id_for_gateway,
                 service=AiService.NARRATIVE,
+                lesson_safety_context=_lesson_tag(context),
                 prompt_name=_prompt_for(request.role),
                 system_instruction_suffix=ROLE_INSTRUCTIONS[request.role],
                 variables={
@@ -240,6 +242,7 @@ class AskNevoService:
                     requester_user_id=actor_user_id,
                     student_id=context.student_id_for_gateway,
                     service=AiService.NARRATIVE,
+                    lesson_safety_context=_lesson_tag(context),
                     prompt_name=_prompt_for(request.role),
                     system_instruction_suffix=(
                         ROLE_INSTRUCTIONS[request.role]
@@ -275,6 +278,7 @@ class AskNevoService:
                     requester_user_id=actor_user_id,
                     student_id=context.student_id_for_gateway,
                     service=AiService.NARRATIVE,
+                    lesson_safety_context=_lesson_tag(context),
                     prompt_name=_prompt_for(request.role),
                     system_instruction_suffix=ROLE_INSTRUCTIONS[request.role],
                     variables={
@@ -473,3 +477,24 @@ def interpret_help_state(
             else "I can't help with that here. Please contact your school support team."
         )
     return False, "outside_scope", visible
+
+
+def _lesson_tag(context: AskNevoContext) -> LessonSafetyContext | None:
+    """The lesson a question was asked on, for the call's records.
+
+    Lydia, 2 Dec: tag refusals with their lesson, or there is no cost per
+    lesson and no refusal rate per subject. Only a lesson the repository found
+    in the asker's school is named; the rest of the context describes an
+    upload, which a question is not, so it says so rather than guessing.
+    """
+    if context.lesson_id is None:
+        return None
+    return LessonSafetyContext(
+        subject=context.lesson_subject or "unspecified",
+        level="unspecified",
+        curriculum="unspecified",
+        source_type="ask_nevo",
+        uploader_provenance="authenticated_account",
+        review_status="unspecified",
+        lesson_id=str(context.lesson_id),
+    )

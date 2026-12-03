@@ -102,6 +102,11 @@ class AiGatewayCall(Base):
             "created_at",
         ),
         Index("ix_ai_gateway_calls_lesson", "lesson_id", "created_at"),
+        Index(
+            "ix_ai_gateway_calls_upload",
+            "upload_id",
+            postgresql_where=text("upload_id IS NOT NULL"),
+        ),
         Index("ix_ai_gateway_calls_student_lesson", "student_id", "lesson_id"),
         CheckConstraint(
             "input_tokens >= 0 AND output_tokens >= 0 AND thought_tokens >= 0",
@@ -150,6 +155,11 @@ class AiGatewayCall(Base):
         ForeignKey("lessons.id", ondelete="SET NULL"),
         nullable=True,
     )
+    #: The parse run (upload) the call was preparing. A first upload's calls
+    #: run before its lesson is saved; saving the lesson stamps lesson_id on
+    #: every call with this upload, so the parse's cost counts toward the
+    #: lesson. Lydia, 2 Dec. No foreign key: the id is read off request data.
+    upload_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     service: Mapped[AiService] = mapped_column(ai_service_enum, nullable=False)
     priority: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     provider: Mapped[AiProviderName] = mapped_column(

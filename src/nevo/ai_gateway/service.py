@@ -285,6 +285,7 @@ class AiGatewayService:
                 # already been paid for, so an unparseable one records as
                 # nothing. L2.
                 lesson_id=_lesson_uuid(request.lesson_safety_context),
+                upload_id=_lesson_uuid(request.lesson_safety_context, field="upload_id"),
                 cache_creation_input_tokens=cache_creation_input_tokens,
                 cache_read_input_tokens=cache_read_input_tokens,
             )
@@ -362,14 +363,14 @@ class AiGatewayService:
         ) / ONE_MILLION
 
 
-def _lesson_uuid(lesson_safety_context) -> UUID | None:
+def _lesson_uuid(lesson_safety_context, *, field: str = "lesson_id") -> UUID | None:
     """The lesson id off the safety context, when it is one.
 
     The context carries it as a string because it is built from request data,
     and a value that does not parse must not cost us the audit row for a call
     the provider has already billed.
     """
-    raw = getattr(lesson_safety_context, "lesson_id", None)
+    raw = getattr(lesson_safety_context, field, None)
     if not raw:
         return None
     try:

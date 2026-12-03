@@ -23,6 +23,7 @@ from nevo.db.models.ask_nevo import (
     AskNevoThread,
 )
 from nevo.db.models.attention_flag import AttentionFlag, Escalation
+from nevo.db.models.content import Lesson
 from nevo.db.models.learner_profile import LearnerProfile
 from nevo.db.models.signal_event import LessonSession
 from nevo.db.models.teacher_assignment import TeacherClassAssignment
@@ -133,13 +134,22 @@ class SqlAlchemyAskNevoRepository:
                     "name": school_class.name if school_class else None,
                     "teacher_ids": [str(item.teacher_id) for item in assignments],
                 }
+            lesson = None
             if request.context_ids.lesson_id is not None:
                 payload["lesson"] = {
                     "id": str(request.context_ids.lesson_id),
                     "segment_id": request.context_ids.segment_id,
                     "note": "Lesson body is supplied by frontend/parser when available.",
                 }
-            return AskNevoContext(payload=payload, student_id_for_gateway=student_id)
+                found = await session.get(Lesson, request.context_ids.lesson_id)
+                if found is not None and actor is not None and found.school_id == actor.school_id:
+                    lesson = found
+            return AskNevoContext(
+                payload=payload,
+                student_id_for_gateway=student_id,
+                lesson_id=lesson.id if lesson else None,
+                lesson_subject=lesson.subject if lesson else None,
+            )
 
     async def allowance(
         self,

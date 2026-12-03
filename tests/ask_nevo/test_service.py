@@ -160,3 +160,63 @@ def test_ask_nevo_fallback_does_not_return_rendered_prompt() -> None:
     assert "Teacher question" not in response.text
     assert "Dynamic teacher context JSON" not in response.text
     assert "0000" not in response.text
+
+
+class LessonPageRepository(FakeRepository):
+    async def build_context(self, *, actor_user_id, request):
+        return AskNevoContext(
+            payload={"current_page": request.current_page},
+            student_id_for_gateway=None,
+            lesson_id=LESSON_ID,
+            lesson_subject="Mathematics",
+        )
+
+
+LESSON_ID = UUID("00000000-0000-4000-8000-000000000005")
+
+
+@pytest.mark.asyncio
+async def test_a_question_on_a_lesson_names_the_lesson_on_its_calls() -> None:
+    # Lydia, 2 Dec: tag refusals with their lesson. The repository has found
+    # the lesson in the asker's school; every call it makes carries it.
+    gateway = FakeGateway("Try a shorter worked example first.")
+    service = AskNevoService(
+        repository=LessonPageRepository(),
+        gateway=gateway,  # type: ignore[arg-type]
+        compliance=ZeroTagCompliancePolicy(),
+    )
+
+    await service.ask(
+        actor_user_id=ACTOR_ID,
+        request=AskNevoRequest(
+            role=AskNevoRole.TEACHER,
+            current_page="lesson",
+            context_ids=AskNevoContextIds(lesson_id=LESSON_ID),
+            question="How do I explain halves?",
+        ),
+    )
+
+    tag = gateway.requests[0].lesson_safety_context
+    assert (tag.lesson_id, tag.subject) == (str(LESSON_ID), "Mathematics")
+
+
+@pytest.mark.asyncio
+async def test_a_question_off_a_lesson_names_none() -> None:
+    gateway = FakeGateway("Try a shorter worked example first.")
+    service = AskNevoService(
+        repository=FakeRepository(),
+        gateway=gateway,  # type: ignore[arg-type]
+        compliance=ZeroTagCompliancePolicy(),
+    )
+
+    await service.ask(
+        actor_user_id=ACTOR_ID,
+        request=AskNevoRequest(
+            role=AskNevoRole.TEACHER,
+            current_page="student_profile",
+            context_ids=AskNevoContextIds(),
+            question="What does Amara's pattern tell me?",
+        ),
+    )
+
+    assert gateway.requests[0].lesson_safety_context is None

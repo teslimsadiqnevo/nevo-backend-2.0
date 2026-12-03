@@ -156,6 +156,7 @@ class SqlAlchemyAiCallRepository:
                     student_id=audit.context.student_id,
                     prompt_template_id=audit.template_id,
                     lesson_id=audit.lesson_id,
+                    upload_id=audit.upload_id,
                     service=audit.service,
                     priority=int(audit.priority),
                     provider=audit.provider,

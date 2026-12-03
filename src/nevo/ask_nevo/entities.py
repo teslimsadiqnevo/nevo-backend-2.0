@@ -31,6 +31,11 @@ class AskNevoRequest:
 class AskNevoContext:
     payload: dict[str, object]
     student_id_for_gateway: UUID | None
+    #: The lesson the page was on, once the repository has found it in the
+    #: asker's school, with its subject. An id the page sent and nothing
+    #: backs is left out, since the call's record points at the lesson.
+    lesson_id: UUID | None = None
+    lesson_subject: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -197,6 +197,9 @@ class AiCallAudit:
     error_code: str | None = None
     #: The lesson this call served, where there is one. L2.
     lesson_id: UUID | None = None
+    #: The upload a call was preparing, for a first upload's calls, which run
+    #: before the lesson is saved. Saving it stamps lesson_id on them.
+    upload_id: UUID | None = None
     cache_creation_input_tokens: int = 0
     cache_read_input_tokens: int = 0
 

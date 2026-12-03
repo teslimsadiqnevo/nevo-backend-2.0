@@ -3,7 +3,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import ColumnElement, delete, exists, select, update
+from sqlalchemy import ColumnElement, delete, exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.api.lesson_contracts import checkpoint_payloads
@@ -20,6 +20,7 @@ from nevo.content_parsing.entities import (
 from nevo.content_parsing.failures import new_incident
 from nevo.content_parsing.key_points import confidence as key_point_confidence
 from nevo.db.models.account import User
+from nevo.db.models.ai_gateway import AiGatewayCall
 from nevo.db.models.content import (
     ContentParseRun,
     Lesson,
@@ -29,6 +30,7 @@ from nevo.db.models.content import (
 from nevo.db.models.frontend_support import Concept
 from nevo.db.models.probe import ProbeItem
 from nevo.db.models.product import LessonModule, UploadJob, UploadSourceBlob
+from nevo.db.models.safety import ContentSafetyEvent
 from nevo.db.models.subject import SchoolSubject
 from nevo.domain.accounts.vocabulary import UserStatus
 from nevo.domain.intelligence.vocabulary import (
@@ -410,6 +412,7 @@ class SqlAlchemyContentParsingRepository:
             run.tts_call_count = tts_call_count
             run.review_notes = list(parsed.review_notes)
             await session.flush()
+            await _stamp_lesson_on_upload(session, upload_id=parse_run_id, lesson_id=lesson_id)
             subject_name = str(request.source_metadata.get("subject") or "").strip()
             school_subject = (
                 await session.scalar(
@@ -678,3 +681,32 @@ def _add_key_points(session: AsyncSession, segment: LessonSegment) -> None:
                 ),
             )
         )
+
+
+async def _stamp_lesson_on_upload(
+    session: AsyncSession, *, upload_id: UUID, lesson_id: UUID
+) -> None:
+    """Name the lesson on everything its upload did before it existed.
+
+    A first upload's model calls and safety checks run before the lesson is
+    saved, so they carry only the upload. Lydia, 2 Dec: without the lesson on
+    them there is no cost per lesson and no refusal rate per subject. Only
+    rows still naming no lesson are touched.
+    """
+    await session.execute(
+        update(AiGatewayCall)
+        .where(AiGatewayCall.upload_id == upload_id, AiGatewayCall.lesson_id.is_(None))
+        .values(lesson_id=lesson_id)
+    )
+    await session.execute(
+        update(ContentSafetyEvent)
+        .where(
+            ContentSafetyEvent.lesson_context["upload_id"].astext == str(upload_id),
+            ContentSafetyEvent.lesson_context["lesson_id"].astext.is_(None),
+        )
+        .values(
+            lesson_context=ContentSafetyEvent.lesson_context.op("||")(
+                func.jsonb_build_object("lesson_id", str(lesson_id))
+            )
+        )
+    )

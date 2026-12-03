@@ -9,6 +9,7 @@ from nevo.domain.auth.entities import AuthUser, SessionDraft, SessionRecord
 from nevo.auth.errors import RateLimitExceededError
 from nevo.db.models.account import School, User
 from nevo.db.models.auth import AuthAuditEvent, AuthLoginAttempt, AuthSession
+from nevo.db.models.frontend_support import PasswordResetToken
 from nevo.domain.accounts.vocabulary import AuthMethod, UserRole, UserStatus
 
 
@@ -101,6 +102,36 @@ class SqlAlchemyUserRepository:
             await session.execute(
                 update(User).where(User.id == user_id).values(password_hash=password_hash)
             )
+
+    async def complete_password_reset(
+        self,
+        *,
+        token_digest: str,
+        password_hash: str,
+        now: datetime,
+    ) -> bool:
+        async with self._sessions.begin() as session:
+            record = await session.scalar(
+                select(PasswordResetToken).where(
+                    PasswordResetToken.token_digest == token_digest,
+                    PasswordResetToken.used_at.is_(None),
+                    PasswordResetToken.expires_at > now,
+                )
+            )
+            if record is None:
+                return False
+            user = await session.get(User, record.user_id)
+            if user is None:
+                return False
+            user.password_hash = password_hash
+            user.auth_method = AuthMethod.EMAIL_PASSWORD
+            record.used_at = now
+            await session.execute(
+                update(AuthSession)
+                .where(AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None))
+                .values(revoked_at=now, revocation_reason="password_reset")
+            )
+            return True
 
     async def _find(self, statement: Executable) -> AuthUser | None:
         async with self._sessions() as session:

@@ -19,6 +19,7 @@ from nevo.auth.errors import (
     EmailUnverifiedError,
     InvalidCredentialsError,
     InvalidSessionError,
+    ResetLinkInvalidError,
     SchoolCodeRequiredError,
     SessionExpiredError,
     SessionReplacedError,
@@ -427,6 +428,15 @@ class AuthService:
                 reason="password_change",
                 revoked_at=self._now(),
             )
+
+    async def complete_password_reset(self, *, token_digest: str, new_password: str) -> None:
+        completed = await self._users.complete_password_reset(
+            token_digest=token_digest,
+            password_hash=await self._credential_hasher.hash_password_async(new_password),
+            now=self._now(),
+        )
+        if not completed:
+            raise ResetLinkInvalidError
 
     async def _complete_login(
         self,

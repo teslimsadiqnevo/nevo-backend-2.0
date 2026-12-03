@@ -54,8 +54,8 @@ from nevo.db.models.account import (
     StudentClassEnrollment,
     User,
 )
-from nevo.db.models.auth import AuthLoginAttempt, AuthSession
-from nevo.db.models.frontend_support import Notification, PasswordResetToken
+from nevo.db.models.auth import AuthLoginAttempt
+from nevo.db.models.frontend_support import Notification
 from nevo.db.models.invitation_class import SchoolInvitationClass
 from nevo.db.models.permission import Admin, AdminScopeAssignment, LearningSupportGrant
 from nevo.db.models.product import (
@@ -695,36 +695,18 @@ RESET_LINK_INVALID = {
 )
 async def complete_password_reset(
     payload: PasswordResetCompleteRequest,
-    session: DatabaseSession,
+    auth_service: AuthServiceDependency,
 ) -> dict[str, str]:
-    now = datetime.now(UTC)
-    record = await session.scalar(
-        select(PasswordResetToken).where(
-            PasswordResetToken.token_digest == _digest(payload.token),
-            PasswordResetToken.used_at.is_(None),
-            PasswordResetToken.expires_at > now,
+    try:
+        await auth_service.complete_password_reset(
+            token_digest=_digest(payload.token),
+            new_password=payload.password,
         )
-    )
-    if record is None:
+    except AuthError:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=RESET_LINK_INVALID,
         )
-    user = await session.get(User, record.user_id)
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=RESET_LINK_INVALID,
-        )
-    user.password_hash = await credential_hasher().hash_password_async(payload.password)
-    user.auth_method = AuthMethod.EMAIL_PASSWORD
-    record.used_at = now
-    await session.execute(
-        update(AuthSession)
-        .where(AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None))
-        .values(revoked_at=now, revocation_reason="password_reset")
-    )
-    await session.commit()
     return {"status": "password_updated"}
 
 

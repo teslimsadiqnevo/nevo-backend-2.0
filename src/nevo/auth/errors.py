@@ -74,6 +74,11 @@ class CurrentPasswordIncorrectError(AuthError):
     public_message = "The current password did not match."
 
 
+class ResetLinkInvalidError(AuthError):
+    code = "reset_link_invalid"
+    public_message = "Reset link is invalid or expired"
+
+
 class SchoolCodeRequiredError(AuthError):
     code = "school_code_required"
     public_message = (

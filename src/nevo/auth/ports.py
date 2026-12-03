@@ -25,6 +25,14 @@ class UserRepository(Protocol):
 
     async def update_password_hash(self, user_id: UUID, password_hash: str) -> None: ...
 
+    async def complete_password_reset(
+        self,
+        *,
+        token_digest: str,
+        password_hash: str,
+        now: datetime,
+    ) -> bool: ...
+
 
 class SessionRepository(Protocol):
     async def create(

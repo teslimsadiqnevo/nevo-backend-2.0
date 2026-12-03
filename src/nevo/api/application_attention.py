@@ -6,18 +6,15 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.consent import StudentLearningConsent
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.product_common import actor_user
 from nevo.api.response_models import CamelResponse
-from nevo.db.models.account import StudentClassEnrollment
-from nevo.db.models.content import LessonSegment
+from nevo.application_attention import service
+from nevo.application_attention.errors import ActiveSessionNotFound, LessonSectionNotFound
 from nevo.db.models.signal_event import LessonSession
-from nevo.db.models.teacher_assignment import TeacherClassAssignment
-from nevo.intelligence.away_time import transition
 
 router = APIRouter(prefix="/api/v1", tags=["learning product"])
 
@@ -93,30 +90,25 @@ async def record_attention_transition(
     student = await actor_user(session, principal)
     if student.role.value != "student":
         raise HTTPException(403, detail={"code": "student_required"})
-    sitting = await session.get(LessonSession, session_id, with_for_update=True)
-    if (
-        sitting is None
-        or sitting.student_id != student.id
-        or sitting.ended_at is not None
-        or sitting.lesson_id is None
-    ):
-        raise HTTPException(404, detail={"code": "active_session_not_found"})
-    segment = await session.get(LessonSegment, payload.segment_id)
-    if segment is None or segment.lesson_id != sitting.lesson_id:
-        raise HTTPException(404, detail={"code": "lesson_section_not_found"})
     if payload.client_away_duration_ms is not None and payload.action != "return":
         raise HTTPException(422, detail={"code": "away_duration_requires_return"})
     if payload.client_visible_for_ms is not None and payload.action != "return":
         raise HTTPException(422, detail={"code": "visible_for_requires_return"})
-    transition(
-        sitting,
-        action=payload.action,
-        segment_id=str(segment.id),
-        client_event_id=str(payload.client_event_id) if payload.client_event_id else None,
-        client_away_duration_ms=payload.client_away_duration_ms,
-        client_visible_for_ms=payload.client_visible_for_ms,
-    )
-    await session.commit()
+    try:
+        sitting = await service.record_transition(
+            session,
+            student_id=student.id,
+            session_id=session_id,
+            segment_id=payload.segment_id,
+            action=payload.action,
+            client_event_id=str(payload.client_event_id) if payload.client_event_id else None,
+            client_away_duration_ms=payload.client_away_duration_ms,
+            client_visible_for_ms=payload.client_visible_for_ms,
+        )
+    except ActiveSessionNotFound as error:
+        raise HTTPException(404, detail={"code": "active_session_not_found"}) from error
+    except LessonSectionNotFound as error:
+        raise HTTPException(404, detail={"code": "lesson_section_not_found"}) from error
     return _view(sitting)
 
 
@@ -128,30 +120,7 @@ async def teacher_student_attention(
 ) -> AttentionState | None:
     if principal.role != "teacher":
         raise HTTPException(403, detail={"code": "class_teacher_required"})
-    assignment = await session.scalar(
-        select(TeacherClassAssignment.id)
-        .join(
-            StudentClassEnrollment,
-            StudentClassEnrollment.class_id == TeacherClassAssignment.class_id,
-        )
-        .where(
-            TeacherClassAssignment.teacher_id == principal.user_id,
-            TeacherClassAssignment.removed_at.is_(None),
-            StudentClassEnrollment.student_id == student_id,
-        )
-        .limit(1)
-    )
-    if assignment is None:
+    if not await service.student_in_teachers_class(session, principal.user_id, student_id):
         raise HTTPException(404, detail={"code": "student_not_in_teachers_class"})
-    sitting = await session.scalar(
-        select(LessonSession)
-        .where(
-            LessonSession.student_id == student_id,
-            LessonSession.session_type == "lesson",
-            LessonSession.ended_at.is_(None),
-            LessonSession.started_at >= datetime.now(UTC) - timedelta(hours=10),
-        )
-        .order_by(LessonSession.started_at.desc())
-        .limit(1)
-    )
+    sitting = await service.teacher_view_sitting(session, student_id)
     return _view(sitting) if sitting is not None else None

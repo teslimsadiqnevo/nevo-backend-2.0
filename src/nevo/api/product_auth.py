@@ -86,6 +86,7 @@ from nevo.notifications.branding import render_email
 from nevo.notifications.email import EmailDeliveryUnavailableError, ResendEmailDelivery
 from nevo.notifications.links import join_url
 from nevo.ops.background import spawn
+from nevo.pin_reset.service import PinResetService
 from nevo.schools.service import SchoolLookupService
 from nevo.shared_devices.errors import (
     ForeignDeviceError,
@@ -189,6 +190,22 @@ def get_shared_device_service(request: Request) -> SharedDeviceService:
 SharedDeviceServiceDependency = Annotated[
     SharedDeviceService,
     Depends(get_shared_device_service),
+]
+
+
+def get_pin_reset_service(request: Request) -> PinResetService:
+    service = getattr(request.app.state, "pin_reset_service", None)
+    if not isinstance(service, PinResetService):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "service_unavailable", "message": "PIN reset is temporarily unavailable."},
+        )
+    return service
+
+
+PinResetServiceDependency = Annotated[
+    PinResetService,
+    Depends(get_pin_reset_service),
 ]
 
 
@@ -598,80 +615,12 @@ async def set_pin(
 @router.post("/auth/pin/reset", status_code=status.HTTP_202_ACCEPTED)
 async def request_pin_reset(
     payload: PinResetRequest,
-    session: DatabaseSession,
+    pin_reset_service: PinResetServiceDependency,
 ) -> dict[str, str]:
-    school = await session.scalar(
-        select(School).where(func.lower(School.school_code) == payload.school_code.casefold())
+    await pin_reset_service.request_reset(
+        school_code=payload.school_code,
+        login_identifier=payload.login_identifier,
     )
-    student = None
-    if school:
-        student = await session.scalar(
-            select(User).where(
-                User.school_id == school.id,
-                User.role == UserRole.STUDENT,
-                or_(
-                    func.lower(User.login_identifier) == payload.login_identifier.casefold(),
-                    func.lower(User.admission_number) == payload.login_identifier.casefold(),
-                ),
-            )
-        )
-    if student and school:
-        from nevo.db.models.frontend_support import Notification
-
-        admins = (
-            await session.scalars(
-                select(User).where(
-                    User.school_id == school.id,
-                    User.role.in_({UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}),
-                    User.status == UserStatus.ACTIVE,
-                )
-            )
-        ).all()
-        for admin in admins:
-            session.add(
-                Notification(
-                    recipient_id=admin.id,
-                    recipient_role=admin.role.value,
-                    type="pin_reset_requested",
-                    category="account",
-                    title="Student needs a new PIN",
-                    description=(f"{student.first_name or 'A student'} requested help signing in."),
-                    navigates_to=f"/admin/students/{student.id}",
-                )
-            )
-        assignments = (
-            await session.execute(
-                select(TeacherClassAssignment.teacher_id, TeacherClassAssignment.class_id)
-                .join(
-                    StudentClassEnrollment,
-                    StudentClassEnrollment.class_id == TeacherClassAssignment.class_id,
-                )
-                .join(User, User.id == TeacherClassAssignment.teacher_id)
-                .where(
-                    StudentClassEnrollment.student_id == student.id,
-                    TeacherClassAssignment.removed_at.is_(None),
-                    User.status == UserStatus.ACTIVE,
-                )
-                .order_by(TeacherClassAssignment.class_id)
-            )
-        ).all()
-        notified = set()
-        for teacher_id, class_id in assignments:
-            if teacher_id in notified:
-                continue
-            notified.add(teacher_id)
-            session.add(
-                Notification(
-                    recipient_id=teacher_id,
-                    recipient_role=UserRole.TEACHER.value,
-                    type="pin_reset_requested",
-                    category="account",
-                    title="Student needs a new PIN",
-                    description=f"{student.first_name or 'A student'} requested help signing in.",
-                    navigates_to=f"/teacher/students/{student.id}/clear-pin?class={class_id}",
-                )
-            )
-        await session.commit()
     return {"status": "accepted"}
 
 

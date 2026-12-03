@@ -12,7 +12,7 @@ from fastapi import APIRouter, HTTPException, status
 from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.response_models import CamelResponse
-from nevo.db.models.account import User
+from nevo.me.learners import load_learner
 from nevo.me.usage import usage_for
 
 router = APIRouter(prefix="/api/v1", tags=["me"])
@@ -29,7 +29,7 @@ class UsageResponse(CamelResponse):
 
 @router.get("/me/usage", response_model=UsageResponse)
 async def my_usage(principal: PrincipalDependency, session: DatabaseSession) -> UsageResponse:
-    user = await session.get(User, principal.user_id)
+    user = await load_learner(session, principal.user_id)
     if user is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Not Found")
     usage = await usage_for(session, user)

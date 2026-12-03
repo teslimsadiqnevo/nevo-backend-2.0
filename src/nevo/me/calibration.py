@@ -104,6 +104,20 @@ async def _calibrate(
     )
 
 
+async def record_prediction(
+    session: AsyncSession, learner_id: UUID, lesson_id: UUID, predicted_level: Level, now: datetime
+) -> None:
+    session.add(
+        MeCheckPrediction(
+            learner_id=learner_id,
+            lesson_id=lesson_id,
+            predicted_level=predicted_level,
+            predicted_at=now,
+        )
+    )
+    await session.commit()
+
+
 async def history(session: AsyncSession, learner_id: UUID, limit: int = 50) -> list[Calibration]:
     """Every prediction, newest first, each judged against its own attempts."""
 

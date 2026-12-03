@@ -2,15 +2,15 @@
 
 S19 item 8 / T20. One row per link; the token is stored only as its digest.
 
-0163, 1 December 2026.
+0169, 3 December 2026.
 """
 
 import sqlalchemy as sa
 
 from alembic import op
 
-revision = "20261201_0163"
-down_revision = "20261201_0162"
+revision = "20261203_0169"
+down_revision = "20261201_0168"
 branch_labels = None
 depends_on = None
 

@@ -112,6 +112,8 @@ class MemoryConsentRepository:
         token_digest: str,
         completed_at: datetime,
         granted_types: frozenset[ConsentType] = frozenset(),
+        withdraw_token_digest: str | None = None,
+        withdraw_url: str | None = None,
         child_date_of_birth: date | None = None,
         parent_relationship: str | None = None,
         #: The parent's own spelling of their name, which the real repository

@@ -26,6 +26,7 @@ from nevo.consent.errors import (
     StudentNotFoundError,
 )
 from nevo.consent.expiry import already_refused
+from nevo.consent.withdraw_links import issue_withdraw_link
 from nevo.db.models.account import ConsentRecord, School, User
 from nevo.db.models.billing import BillingContact
 from nevo.db.models.consent import (
@@ -237,6 +238,8 @@ class SqlAlchemyConsentRepository:
         token_digest: str,
         completed_at: datetime,
         granted_types: frozenset[ConsentType],
+        withdraw_token_digest: str | None = None,
+        withdraw_url: str | None = None,
         child_date_of_birth: date | None = None,
         parent_relationship: str | None = None,
         parent_name: str | None = None,
@@ -370,12 +373,34 @@ class SqlAlchemyConsentRepository:
                 # inline so a mail outage cannot fail a consent the parent has
                 # already given.
                 if confirmed_now:
+                    receipt_link = ""
+                    if withdraw_token_digest and withdraw_url and len(confirmed_now) == 1:
+                        # One link withdraws one consent (L40); a request asks
+                        # about one consent since S42, so one is granted here.
+                        (withdrawable,) = confirmed_now
+                        record_id = await session.scalar(
+                            select(ConsentRecord.id).where(
+                                ConsentRecord.subject_user_id == invitation.student_id,
+                                ConsentRecord.consent_type == withdrawable,
+                            )
+                        )
+                        if record_id is not None:
+                            await issue_withdraw_link(
+                                session,
+                                consent_record_id=record_id,
+                                parent_link_id=parent_link.id,
+                                token_digest=withdraw_token_digest,
+                                now=completed_at,
+                            )
+                            receipt_link = withdraw_url
                     session.add(
                         ConsentNotificationOutbox(
                             invitation_id=invitation.id,
                             contact_method=parent_link.contact_method,
                             destination=parent_link.parent_contact,
-                            consent_url="",
+                            # A receipt's link, when it has one, is the
+                            # withdraw link; the request's link is blanked.
+                            consent_url=receipt_link,
                             kind=ConsentNotificationKind.RECEIPT,
                         )
                     )

@@ -94,3 +94,11 @@ ME_TIERS_PATH = "/me/tiers"
 
 def me_tiers_url(base_url: str) -> str:
     return _url(base_url, ME_TIERS_PATH)
+
+
+def parent_withdraw_url(base_url: str, *, token: str) -> str | None:
+    """The withdraw link's page, or None while the app's route is unconfirmed."""
+
+    if PARENT_WITHDRAW_PATH is None:
+        return None
+    return _url(base_url, f"{PARENT_WITHDRAW_PATH}/{quote(token, safe='')}")

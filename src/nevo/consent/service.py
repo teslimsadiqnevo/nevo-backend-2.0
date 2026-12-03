@@ -43,7 +43,7 @@ from nevo.domain.consent.vocabulary import (
     ParentContactMethod,
     ParentRightType,
 )
-from nevo.notifications.links import parent_consent_url
+from nevo.notifications.links import parent_consent_url, parent_withdraw_url
 
 #: Thirty days, per the agreement. If nobody answers in that time the learner
 #: is not activated and their roster data goes thirty days later.
@@ -179,10 +179,20 @@ class ConsentService:
         parent_relationship: str | None = None,
         parent_name: str | None = None,
     ) -> ParentConsentCompletion | None:
-        """Record what the parent ticked, and only what they ticked."""
+        """Record what the parent ticked, and only what they ticked.
 
+        The receipt carries a one-time withdraw link for what was granted
+        (L40, 2 Dec: in the email confirming consent, and from the parent's
+        page at any time). None while the app's page for it is unconfirmed,
+        so no parent is sent a link to a page that does not exist.
+        """
+
+        withdraw_token, withdraw_digest = self._token_service.issue()
+        withdraw_url = parent_withdraw_url(self._public_base_url, token=withdraw_token)
         return await self._repository.complete_parent_request(
             token_digest=self._token_service.digest(token),
+            withdraw_token_digest=withdraw_digest if withdraw_url else None,
+            withdraw_url=withdraw_url,
             completed_at=self._now(),
             granted_types=granted_types,
             child_date_of_birth=child_date_of_birth,

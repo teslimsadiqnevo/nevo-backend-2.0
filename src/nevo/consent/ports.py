@@ -40,6 +40,8 @@ class ConsentRepository(Protocol):
         self,
         *,
         token_digest: str,
+        withdraw_token_digest: str | None = None,
+        withdraw_url: str | None = None,
         completed_at: datetime,
         granted_types: frozenset[ConsentType],
         child_date_of_birth: date | None = None,

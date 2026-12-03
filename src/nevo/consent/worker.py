@@ -75,32 +75,53 @@ def consent_html(consent_url: str, child_name: str | None = None) -> str:
     )
 
 
-def receipt_html() -> str:
-    """Carries no link, for the same reason the text version does not."""
+#: The receipt's withdraw line. Drafted, not yet approved by Lydia: it is
+#: sent only once the app's withdraw page is confirmed (PARENT_WITHDRAW_PATH),
+#: which is when she reviews it. Until then a receipt carries no link.
+WITHDRAW_LINE = (
+    "To withdraw this consent, use this link within 7 days: {url} "
+    "After that, you can withdraw at any time from your Nevo parent account."
+)
 
+
+def receipt_html(withdraw_url: str = "") -> str:
+    """The text version's words, in Nevo's shell."""
+
+    paragraphs = ["You gave consent for your child to use Nevo. This message is your copy."]
+    if withdraw_url:
+        paragraphs.append(WITHDRAW_LINE.format(url=withdraw_url))
+    else:
+        paragraphs.append(
+            "You can withdraw that consent at any time, or ask what data we "
+            "hold, from the link your school sent you."
+        )
     return render_email(
         heading="Your consent has been recorded",
         preheader="This message is your copy.",
-        paragraphs=[
-            "You gave consent for your child to use Nevo. This message is your copy.",
-            "You can withdraw that consent at any time, or ask what data we "
-            "hold, from the link your school sent you.",
-        ],
+        paragraphs=paragraphs,
         footnote="If this was not you, contact your school straight away.",
     )
 
 
-def receipt_message() -> str:
+def receipt_message(withdraw_url: str = "") -> str:
     """The copy the consent page promises the parent.
 
-    Deliberately carries no link. This is a record of a decision already
-    made, and a fresh link in it would be one more thing that can be
-    forwarded or phished.
+    It carried no link, as one more thing to forward or phish. Lydia's L40
+    (2 Dec) puts the withdraw link in it: withdrawing must never depend on
+    finding an old email, nor on a link that consenting has used up. The
+    link withdraws one consent, once, within seven days.
     """
+    middle = (
+        WITHDRAW_LINE.format(url=withdraw_url)
+        if withdraw_url
+        else (
+            "You can withdraw that consent at any time, or ask what data we hold, "
+            "from the link your school sent you."
+        )
+    )
     return (
         "You gave consent for your child to use Nevo. This message is your copy.\n\n"
-        "You can withdraw that consent at any time, or ask what data we hold, "
-        "from the link your school sent you.\n\n"
+        f"{middle}\n\n"
         "If this was not you, contact your school straight away."
     )
 
@@ -138,13 +159,19 @@ class ConsentDeliveryWorker:
             return False
         outbox_id, _method, destination, consent_url, kind, child_name = claimed
         is_receipt = kind is ConsentNotificationKind.RECEIPT
-        message = receipt_message() if is_receipt else consent_message(consent_url, child_name)
+        message = (
+            receipt_message(consent_url) if is_receipt else consent_message(consent_url, child_name)
+        )
         try:
             await self._email.send(
                 to=destination,
                 subject=RECEIPT_SUBJECT if is_receipt else EMAIL_SUBJECT,
                 text=message,
-                html=(receipt_html() if is_receipt else consent_html(consent_url, child_name)),
+                html=(
+                    receipt_html(consent_url)
+                    if is_receipt
+                    else consent_html(consent_url, child_name)
+                ),
             )
         except Exception as error:
             await self._failed(outbox_id, error)

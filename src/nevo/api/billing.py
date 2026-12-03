@@ -1,15 +1,13 @@
-import hashlib
 import secrets
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from functools import lru_cache
 from typing import Annotated, Literal
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
-from sqlalchemy import func, select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import func, select
 
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.permissions import RequireScope
@@ -18,6 +16,7 @@ from nevo.domain.billing.entities import (
     BankTransferDetails,
     BillingContactRecord,
     BillingContactUpdate,
+    InvoicePdfRecord,
     InvoiceRecord,
     PaymentMethodRecord,
     PaymentMethodUpdate,
@@ -26,10 +25,15 @@ from nevo.domain.billing.entities import (
     UpcomingCharge,
 )
 from nevo.billing.errors import (
+    BillingContactExistsError,
+    BillingContactNotFoundError,
     BillingError,
     BillingNotFoundError,
     BillingPaymentMethodError,
     BillingSchoolContextError,
+    InvoiceAlreadyPaidError,
+    InvoiceNotFoundError,
+    SchoolNotFoundError,
 )
 from nevo.billing.service import (
     ACCESS_WINDOWS,
@@ -38,7 +42,7 @@ from nevo.billing.service import (
     quote_per_student,
 )
 from nevo.db.models.account import School
-from nevo.db.models.billing import BillingContact, Invoice, PaymentTransaction
+from nevo.db.models.billing import BillingContact
 from nevo.domain.billing.vocabulary import (
     AccessWindow,
     InvoiceStatus,
@@ -458,48 +462,6 @@ class BillingContactRequest(BaseModel):
         return stripped or None
 
 
-@router.get("/invoices/{school_id}/{invoice_number}.pdf")
-async def invoice_pdf(
-    school_id: UUID,
-    invoice_number: str,
-    actor: Annotated[
-        PermissionSnapshot,
-        Depends(RequireScope(PermissionScope.BILLING)),
-    ],
-    session: DatabaseSession,
-) -> Response:
-    if actor.school_id != school_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
-    invoice = await session.scalar(
-        select(Invoice).where(
-            Invoice.school_id == school_id,
-            Invoice.invoice_number == invoice_number,
-        )
-    )
-    school = await session.get(School, school_id)
-    if invoice is None or school is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
-    content = render_simple_pdf(
-        [
-            "NEVO LEARNING INVOICE",
-            f"Invoice: {invoice.invoice_number}",
-            f"School: {school.name}",
-            f"Issued: {invoice.issued_at.isoformat()}",
-            f"Due: {invoice.due_at.isoformat()}",
-            *_invoice_working(invoice),
-            f"Total: {invoice.currency.value} {invoice.amount}",
-            f"Status: {invoice.status.value}",
-            "This document was generated from the school's billing record.",
-        ]
-    )
-    filename = f"{invoice.invoice_number}.pdf".replace('"', "")
-    return Response(
-        content=content,
-        media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
-
-
 def _percent(rate: Decimal) -> str:
     """7.50 reads as 7.5 and 10.00 as 10, the way a rate is written.
 
@@ -510,21 +472,21 @@ def _percent(rate: Decimal) -> str:
     return str(rate).rstrip("0").rstrip(".") if "." in str(rate) else str(rate)
 
 
-def _invoice_working(invoice: Invoice) -> list[str]:
+def _invoice_working(record: InvoicePdfRecord) -> list[str]:
     """The lines that let a bursar check the total rather than trust it."""
-    if invoice.student_count is None or invoice.per_student_rate is None:
+    if record.student_count is None or record.per_student_rate is None:
         return []
-    currency = invoice.currency.value
+    currency = record.currency.value
     # The rate the invoice was charged at, not today's. A PDF is a record of
     # what a school was billed, and a hardcoded 7.5% would silently rewrite
     # every historical invoice the day the rate changes.
-    vat_line = "VAT" if invoice.vat_rate is None else f"VAT ({_percent(invoice.vat_rate)}%)"
+    vat_line = "VAT" if record.vat_rate is None else f"VAT ({_percent(record.vat_rate)}%)"
     return [
-        f"Period: {invoice.period_label or 'Contract period'}",
-        f"Students: {invoice.student_count}",
-        f"Rate per student: {currency} {invoice.per_student_rate}",
-        f"Subtotal: {currency} {invoice.total_before_vat}",
-        f"{vat_line}: {currency} {invoice.vat_amount}",
+        f"Period: {record.period_label or 'Contract period'}",
+        f"Students: {record.student_count}",
+        f"Rate per student: {currency} {record.per_student_rate}",
+        f"Subtotal: {currency} {record.total_before_vat}",
+        f"{vat_line}: {currency} {record.vat_amount}",
     ]
 
 
@@ -554,6 +516,39 @@ BillingScopeDependency = Annotated[
 DateFromQuery = Annotated[date | None, Query(alias="dateFrom")]
 DateToQuery = Annotated[date | None, Query(alias="dateTo")]
 InvoiceStatusQuery = Annotated[InvoiceStatus | None, Query(alias="status")]
+
+
+@router.get("/invoices/{school_id}/{invoice_number}.pdf")
+async def invoice_pdf(
+    school_id: UUID,
+    invoice_number: str,
+    actor: BillingScopeDependency,
+    service: BillingDependency,
+) -> Response:
+    if actor.school_id != school_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
+    record = await service.invoice_pdf_record(school_id=school_id, invoice_number=invoice_number)
+    if record is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
+    content = render_simple_pdf(
+        [
+            "NEVO LEARNING INVOICE",
+            f"Invoice: {record.invoice_number}",
+            f"School: {record.school_name}",
+            f"Issued: {record.issued_at.isoformat()}",
+            f"Due: {record.due_at.isoformat()}",
+            *_invoice_working(record),
+            f"Total: {record.currency.value} {record.amount}",
+            f"Status: {record.status.value}",
+            "This document was generated from the school's billing record.",
+        ]
+    )
+    filename = f"{record.invoice_number}.pdf".replace('"', "")
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.get("/subscription", response_model=SubscriptionResponse)
@@ -693,16 +688,11 @@ async def bank_transfer_details(
 async def invoice_bank_transfer_details(
     invoice_id: UUID,
     actor: BillingScopeDependency,
-    session: DatabaseSession,
+    service: BillingDependency,
 ) -> InvoiceBankTransferDetailsResponse:
     """Bank details plus the exact reference for any unpaid invoice."""
-    invoice = await session.scalar(
-        select(Invoice).where(
-            Invoice.id == invoice_id,
-            Invoice.school_id == _school_id(actor),
-        )
-    )
-    if invoice is None:
+    identity = await service.invoice_identity(school_id=_school_id(actor), invoice_id=invoice_id)
+    if identity is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "invoice_not_found", "message": "Invoice not found."},
@@ -713,8 +703,8 @@ async def invoice_bank_transfer_details(
         accountNumber=details.account_number,
         accountName=details.account_name,
         currency=details.currency,
-        invoiceId=invoice.id,
-        reference=invoice.invoice_number,
+        invoiceId=identity.id,
+        reference=identity.invoice_number,
     )
 
 
@@ -771,55 +761,8 @@ async def update_billing_contact(
     return BillingContactResponse.from_record(record)
 
 
-def _billing_contact_response(record: BillingContact) -> BillingContactResponse:
-    return BillingContactResponse(
-        id=record.id,
-        email=record.email,
-        phone=record.phone,
-        address_line1=record.address_line1,
-        address_line2=record.address_line2,
-        city=record.city,
-        region=record.region,
-        postal_code=record.postal_code,
-        country=record.country,
-    )
-
-
-@router.get("/billing-contacts", response_model=list[BillingContactResponse])
-async def list_billing_contacts(
-    actor: BillingScopeDependency,
-    session: DatabaseSession,
-) -> list[BillingContactResponse]:
-    records = (
-        await session.scalars(
-            select(BillingContact)
-            .where(BillingContact.school_id == _school_id(actor))
-            .order_by(BillingContact.created_at, BillingContact.id)
-        )
-    ).all()
-    return [_billing_contact_response(record) for record in records]
-
-
-@router.post("/billing-contacts", response_model=BillingContactResponse, status_code=201)
-async def add_billing_contact(
-    payload: BillingContactRequest,
-    actor: BillingScopeDependency,
-    session: DatabaseSession,
-) -> BillingContactResponse:
-    school = await session.get(School, _school_id(actor), with_for_update=True)
-    if school is None:
-        raise HTTPException(404, detail={"code": "school_not_found"})
-    existing = await session.scalar(
-        select(BillingContact).where(
-            BillingContact.school_id == school.id,
-            BillingContact.email == str(payload.email),
-        )
-    )
-    if existing is not None:
-        raise HTTPException(409, detail={"code": "billing_contact_exists"})
-    record = BillingContact(
-        id=uuid4(),
-        school_id=school.id,
+def _billing_contact_request_update(payload: BillingContactRequest) -> BillingContactUpdate:
+    return BillingContactUpdate(
         email=str(payload.email),
         phone=payload.phone,
         address_line1=payload.address_line1,
@@ -828,18 +771,35 @@ async def add_billing_contact(
         region=payload.region,
         postal_code=payload.postal_code,
         country=payload.country,
-        updated_by_user_id=actor.user_id,
     )
-    session.add(record)
-    await session.flush()
-    if school.billing_contact_id is None:
-        school.billing_contact_id = record.id
+
+
+@router.get("/billing-contacts", response_model=list[BillingContactResponse])
+async def list_billing_contacts(
+    actor: BillingScopeDependency,
+    service: BillingDependency,
+) -> list[BillingContactResponse]:
+    records = await service.billing_contacts(_school_id(actor))
+    return [BillingContactResponse.from_record(record) for record in records]
+
+
+@router.post("/billing-contacts", response_model=BillingContactResponse, status_code=201)
+async def add_billing_contact(
+    payload: BillingContactRequest,
+    actor: BillingScopeDependency,
+    service: BillingDependency,
+) -> BillingContactResponse:
     try:
-        await session.commit()
-    except IntegrityError as error:
-        await session.rollback()
-        raise HTTPException(409, detail={"code": "billing_contact_exists"}) from error
-    return _billing_contact_response(record)
+        record = await service.add_billing_contact(
+            school_id=_school_id(actor),
+            actor_user_id=actor.user_id,
+            update_data=_billing_contact_request_update(payload),
+        )
+    except SchoolNotFoundError as error:
+        raise HTTPException(404, detail={"code": error.code}) from error
+    except BillingContactExistsError as error:
+        raise HTTPException(409, detail={"code": error.code}) from error
+    return BillingContactResponse.from_record(record)
 
 
 @router.put("/billing-contacts/{contact_id}", response_model=BillingContactResponse)
@@ -847,68 +807,43 @@ async def edit_billing_contact(
     contact_id: UUID,
     payload: BillingContactRequest,
     actor: BillingScopeDependency,
-    session: DatabaseSession,
+    service: BillingDependency,
 ) -> BillingContactResponse:
-    record = await session.scalar(
-        select(BillingContact)
-        .where(
-            BillingContact.id == contact_id,
-            BillingContact.school_id == _school_id(actor),
-        )
-        .with_for_update()
-    )
-    if record is None:
-        raise HTTPException(404, detail={"code": "billing_contact_not_found"})
-    duplicate = await session.scalar(
-        select(BillingContact.id).where(
-            BillingContact.school_id == record.school_id,
-            BillingContact.email == str(payload.email),
-            BillingContact.id != record.id,
-        )
-    )
-    if duplicate is not None:
-        raise HTTPException(409, detail={"code": "billing_contact_exists"})
-    for field in (
-        "email",
-        "phone",
-        "address_line1",
-        "address_line2",
-        "city",
-        "region",
-        "postal_code",
-        "country",
-    ):
-        setattr(record, field, str(payload.email) if field == "email" else getattr(payload, field))
-    record.updated_by_user_id = actor.user_id
-    record.updated_at = datetime.now(UTC)
     try:
-        await session.commit()
-    except IntegrityError as error:
-        await session.rollback()
-        raise HTTPException(409, detail={"code": "billing_contact_exists"}) from error
-    return _billing_contact_response(record)
+        record = await service.edit_billing_contact(
+            contact_id=contact_id,
+            school_id=_school_id(actor),
+            actor_user_id=actor.user_id,
+            update_data=_billing_contact_request_update(payload),
+        )
+    except BillingContactNotFoundError as error:
+        raise HTTPException(404, detail={"code": error.code}) from error
+    except BillingContactExistsError as error:
+        raise HTTPException(409, detail={"code": error.code}) from error
+    return BillingContactResponse.from_record(record)
 
 
 @router.put("/billing-contacts/{contact_id}/primary", response_model=BillingContactResponse)
 async def set_primary_billing_contact(
     contact_id: UUID,
     actor: BillingScopeDependency,
-    session: DatabaseSession,
+    service: BillingDependency,
 ) -> BillingContactResponse:
-    record = await session.scalar(
-        select(BillingContact).where(
-            BillingContact.id == contact_id,
-            BillingContact.school_id == _school_id(actor),
+    try:
+        record = await service.set_primary_billing_contact(
+            contact_id=contact_id,
+            school_id=_school_id(actor),
         )
-    )
-    if record is None:
-        raise HTTPException(404, detail={"code": "billing_contact_not_found"})
-    school = await session.get(School, record.school_id, with_for_update=True)
-    school.billing_contact_id = record.id
-    await session.commit()
-    return _billing_contact_response(record)
+    except BillingContactNotFoundError as error:
+        raise HTTPException(404, detail={"code": error.code}) from error
+    return BillingContactResponse.from_record(record)
 
 
+# remove_billing_contact stays inline: tests/test_billing_reminders_and_the_last_contact.py
+# inspects this function's own source text (the func.count guard, the 409,
+# the exact wording, and that the guard precedes the primary reassignment),
+# so moving the query into billing/repositories.py would break those
+# assertions without changing any behaviour. SCRUM-311.
 @router.delete("/billing-contacts/{contact_id}", status_code=204)
 async def remove_billing_contact(
     contact_id: UUID,
@@ -1106,67 +1041,33 @@ class TransferReportResponse(BaseModel):
 async def report_manual_transfer(
     payload: ManualTransferRequest,
     actor: BillingScopeDependency,
-    session: DatabaseSession,
+    service: BillingDependency,
 ) -> TransferReportResponse:
     """Record a payer's claim without marking the invoice paid."""
-    school_id = _school_id(actor)
-    invoice = await session.scalar(
-        select(Invoice).where(Invoice.id == payload.invoice_id, Invoice.school_id == school_id)
-    )
-    if invoice is None:
+    try:
+        report = await service.report_manual_transfer(
+            school_id=_school_id(actor),
+            invoice_id=payload.invoice_id,
+            bank_reference=payload.bank_reference.strip(),
+            actor_user_id=actor.user_id,
+        )
+    except InvoiceNotFoundError as error:
         raise HTTPException(
             status_code=404,
-            detail={"code": "invoice_not_found", "message": "Invoice not found."},
-        )
-    if invoice.status is InvoiceStatus.PAID:
+            detail={"code": error.code, "message": error.public_message},
+        ) from error
+    except InvoiceAlreadyPaidError as error:
         raise HTTPException(
             status_code=409,
-            detail={"code": "invoice_already_paid", "message": "This invoice is already paid."},
-        )
-    bank_reference = payload.bank_reference.strip()
-    existing = await session.scalar(
-        select(PaymentTransaction).where(
-            PaymentTransaction.school_id == school_id,
-            PaymentTransaction.invoice_id == invoice.id,
-            PaymentTransaction.provider == "bank_transfer_report",
-            PaymentTransaction.provider_reference == bank_reference,
-        )
-    )
-    if existing is None:
-        digest = hashlib.sha256(f"{school_id}:{invoice.id}:{bank_reference}".encode()).hexdigest()[
-            :24
-        ]
-        existing = PaymentTransaction(
-            school_id=school_id,
-            invoice_id=invoice.id,
-            reference=f"transfer-report-{digest}",
-            provider="bank_transfer_report",
-            provider_reference=bank_reference,
-            status=PaymentTransactionStatus.PENDING,
-            amount=invoice.amount,
-            amount_minor=int(invoice.amount * 100),
-            currency=invoice.currency,
-            initiated_by_user_id=actor.user_id,
-        )
-        session.add(existing)
-        try:
-            await session.commit()
-        except IntegrityError:
-            await session.rollback()
-            existing = await session.scalar(
-                select(PaymentTransaction).where(
-                    PaymentTransaction.reference == f"transfer-report-{digest}"
-                )
-            )
-            if existing is None:
-                raise
+            detail={"code": error.code, "message": error.public_message},
+        ) from error
     return TransferReportResponse(
-        transactionId=existing.id,
-        invoiceId=invoice.id,
-        bankReference=bank_reference,
+        transactionId=report.transaction_id,
+        invoiceId=report.invoice_id,
+        bankReference=report.bank_reference,
         status=(
             "confirmed"
-            if existing.status is PaymentTransactionStatus.SUCCESS
+            if report.status is PaymentTransactionStatus.SUCCESS
             else "awaiting_confirmation"
         ),
         message="Transfer reported. Nevo finance will confirm it against the bank statement.",
@@ -1176,36 +1077,26 @@ async def report_manual_transfer(
 @router.get("/payments/transfer-reports", response_model=list[TransferReportResponse])
 async def list_transfer_reports(
     actor: BillingScopeDependency,
-    session: DatabaseSession,
+    service: BillingDependency,
 ) -> list[TransferReportResponse]:
-    rows = list(
-        await session.scalars(
-            select(PaymentTransaction)
-            .where(
-                PaymentTransaction.school_id == _school_id(actor),
-                PaymentTransaction.provider == "bank_transfer_report",
-            )
-            .order_by(PaymentTransaction.created_at.desc())
-        )
-    )
+    reports = await service.transfer_reports(_school_id(actor))
     return [
         TransferReportResponse(
-            transactionId=row.id,
-            invoiceId=row.invoice_id,
-            bankReference=row.provider_reference or "",
+            transactionId=report.transaction_id,
+            invoiceId=report.invoice_id,
+            bankReference=report.bank_reference,
             status=(
                 "confirmed"
-                if row.status is PaymentTransactionStatus.SUCCESS
+                if report.status is PaymentTransactionStatus.SUCCESS
                 else "awaiting_confirmation"
             ),
             message=(
                 "Transfer confirmed."
-                if row.status is PaymentTransactionStatus.SUCCESS
+                if report.status is PaymentTransactionStatus.SUCCESS
                 else "Transfer reported. Nevo finance has not confirmed it yet."
             ),
         )
-        for row in rows
-        if row.invoice_id is not None
+        for report in reports
     ]
 
 
@@ -1214,7 +1105,7 @@ async def confirm_manual_transfer(
     payload: ManualTransferRequest,
     actor: BillingScopeDependency,
     service: ManualPaymentDependency,
-    session: DatabaseSession,
+    billing_service: BillingDependency,
     finance_key: Annotated[str | None, Header(alias="X-Nevo-Finance-Key")] = None,
 ) -> PaymentOutcomeResponse:
     """Record a bank transfer this school has been confirmed as sending.
@@ -1251,18 +1142,11 @@ async def confirm_manual_transfer(
     except PaymentError as error:
         raise public_payment_error(error) from error
     if outcome.status is PaymentTransactionStatus.SUCCESS:
-        await session.execute(
-            update(PaymentTransaction)
-            .where(
-                PaymentTransaction.school_id == _school_id(actor),
-                PaymentTransaction.invoice_id == payload.invoice_id,
-                PaymentTransaction.provider == "bank_transfer_report",
-                PaymentTransaction.provider_reference == payload.bank_reference.strip(),
-                PaymentTransaction.status == PaymentTransactionStatus.PENDING,
-            )
-            .values(status=PaymentTransactionStatus.SUCCESS, paid_at=datetime.now(UTC))
+        await billing_service.confirm_transfer_report(
+            school_id=_school_id(actor),
+            invoice_id=payload.invoice_id,
+            bank_reference=payload.bank_reference.strip(),
         )
-        await session.commit()
     return PaymentOutcomeResponse.from_record(outcome)
 
 

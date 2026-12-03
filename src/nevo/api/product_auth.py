@@ -16,7 +16,7 @@ from fastapi import (
     status,
 )
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
-from sqlalchemy import and_, delete, func, insert, or_, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -57,7 +57,6 @@ from nevo.db.models.account import (
 from nevo.db.models.auth import AuthLoginAttempt
 from nevo.db.models.frontend_support import Notification
 from nevo.db.models.invitation_class import SchoolInvitationClass
-from nevo.db.models.permission import Admin, AdminScopeAssignment, LearningSupportGrant
 from nevo.db.models.product import (
     SchoolInvitation,
     StudentOnboardingGrant,
@@ -65,19 +64,16 @@ from nevo.db.models.product import (
 from nevo.db.models.subject import SchoolSubject
 from nevo.db.models.teacher_assignment import TeacherClassAssignment
 from nevo.domain.accounts.age_bands import band_for_age
-from nevo.domain.accounts.codes import new_school_code
 from nevo.domain.accounts.vocabulary import (
     AuthMethod,
     ConsentStatus,
     ConsentType,
     InvitableRole,
-    NotificationType,
     UserRole,
     UserStatus,
 )
 from nevo.domain.consent.entities import ConsentActor, ParentAccount
 from nevo.domain.consent.vocabulary import ParentContactMethod, ParentRightType
-from nevo.domain.permissions.vocabulary import AdminAccessLevel, PermissionScope
 from nevo.domain.teacher_assignments.vocabulary import (
     TeacherAssignmentRole,
     TeacherAssignmentSource,
@@ -87,6 +83,8 @@ from nevo.notifications.email import EmailDeliveryUnavailableError, ResendEmailD
 from nevo.notifications.links import join_url
 from nevo.ops.background import spawn
 from nevo.pin_reset.service import PinResetService
+from nevo.school_registration.errors import EmailAlreadyRegisteredError
+from nevo.school_registration.service import SchoolRegistrationService
 from nevo.schools.service import SchoolLookupService
 from nevo.shared_devices.errors import (
     ForeignDeviceError,
@@ -206,6 +204,25 @@ def get_pin_reset_service(request: Request) -> PinResetService:
 PinResetServiceDependency = Annotated[
     PinResetService,
     Depends(get_pin_reset_service),
+]
+
+
+def get_school_registration_service(request: Request) -> SchoolRegistrationService:
+    service = getattr(request.app.state, "school_registration_service", None)
+    if not isinstance(service, SchoolRegistrationService):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "service_unavailable",
+                "message": "School registration is temporarily unavailable.",
+            },
+        )
+    return service
+
+
+SchoolRegistrationServiceDependency = Annotated[
+    SchoolRegistrationService,
+    Depends(get_school_registration_service),
 ]
 
 
@@ -738,126 +755,38 @@ class SchoolRegistrationResponse(BaseModel):
 async def register_school(
     payload: SchoolRegistrationRequest,
     request: Request,
-    session: DatabaseSession,
+    school_registration_service: SchoolRegistrationServiceDependency,
 ) -> SchoolRegistrationResponse:
-    existing_id = await session.scalar(
-        select(User.id).where(func.lower(User.email) == str(payload.email).casefold())
-    )
-    if existing_id:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Email already belongs to an account",
-        )
-    school_name = payload.school_name
-    admin_name = payload.admin_name
-    school_id, user_id, admin_id = uuid4(), uuid4(), uuid4()
-    slug_base = "-".join(school_name.casefold().split())[:80] or "school"
-    school = School(
-        id=school_id,
-        name=school_name,
-        school_code=new_school_code(),
-        school_url_slug=f"{slug_base}-{secrets.token_hex(2)}",
-        auth_method=AuthMethod.EMAIL_PASSWORD,
-    )
-    # A blank name is a 422, not a 500. split() on an empty string returns an
-    # empty list and names[0] would raise, which is a server fault reported for
-    # a client mistake.
-    names = admin_name.split(maxsplit=1) or [""]
-    user = User(
-        id=user_id,
-        school_id=school_id,
-        role=UserRole.OTHER_ADMIN,
-        auth_method=AuthMethod.EMAIL_PASSWORD,
-        first_name=names[0],
-        last_name=names[1] if len(names) > 1 else None,
-        email=str(payload.email).casefold(),
-        password_hash=await credential_hasher().hash_password_async(payload.password),
-        status=UserStatus.ACTIVE,
-    )
-    # These models intentionally use raw UUID foreign keys rather than ORM
-    # relationships. Flush each dependency tier so SQLAlchemy cannot schedule
-    # the admin row before the user it references.
-    session.add(school)
-    await session.flush()
-    session.add(user)
-    await session.flush()
-    session.add(
-        Notification(
-            recipient_id=user_id,
-            recipient_role=UserRole.OTHER_ADMIN.value,
-            type=NotificationType.ADMIN_WELCOME.value,
-            title="Your school workspace is ready",
-            description="You can now add your team, classes, and learners.",
-            navigates_to="/admin/overview",
-            category="account",
-        )
-    )
-    session.add(
-        Admin(
-            id=admin_id,
-            user_id=user_id,
-            school_id=school_id,
-            access_level=AdminAccessLevel.SENIOR,
-        )
-    )
-    await session.flush()
-    # One statement for every scope. Seven separate inserts meant seven round
-    # trips to the database, which is most of what registration used to spend
-    # its time on.
-    await session.execute(
-        insert(AdminScopeAssignment),
-        [
-            {
-                "admin_id": admin_id,
-                "scope": scope,
-                "granted_by_user_id": user_id,
-            }
-            for scope in PermissionScope
-        ],
-    )
-    session.add(
-        LearningSupportGrant(
-            school_id=school_id,
-            holder_user_id=user_id,
-            granted_by_user_id=user_id,
-        )
-    )
     try:
-        await session.commit()
-    except IntegrityError as error:
-        # Two registrations for the same address can both pass the check above
-        # before either commits. The loser is a duplicate, not a server fault.
-        await session.rollback()
+        registration = await school_registration_service.register(
+            school_name=payload.school_name,
+            admin_name=payload.admin_name,
+            email=str(payload.email),
+            password_hash=await credential_hasher().hash_password_async(payload.password),
+        )
+    except EmailAlreadyRegisteredError as error:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Email already belongs to an account",
         ) from error
-    # The first email Nevo ever sends anyone. The account is the highest
-    # permission in its tenant, and until this is answered it can read the
-    # console and write nothing to it.
-    confirmation_token = await _start_email_confirmation(session, user)
     # Sent off the request. Inline, registration spent most of its three and a
     # half seconds waiting on Resend, and a slow provider held a school on the
     # signup form after its account had already been written. The invitation
     # path already worked this way. SCRUM-118.
-    recipient, greeting_name = str(user.email), user.first_name
     spawn(
-        lambda: _send_email_confirmation(request, recipient, greeting_name, confirmation_token),
-        name=f"confirmation-email-{user_id}",
+        lambda: _send_email_confirmation(
+            request,
+            registration.admin_email,
+            registration.admin_first_name,
+            registration.confirmation_token,
+        ),
+        name=f"confirmation-email-{registration.admin_id}",
     )
     return SchoolRegistrationResponse(
-        schoolId=school_id,
-        adminId=user_id,
-        schoolCode=school.school_code,
+        schoolId=registration.school_id,
+        adminId=registration.admin_id,
+        schoolCode=registration.school_code,
     )
-
-
-async def _start_email_confirmation(session: DatabaseSession, user: User) -> str:
-    from nevo.api.email_confirmation import issue_confirmation
-
-    _, token = await issue_confirmation(session, user)
-    await session.commit()
-    return token
 
 
 async def _send_email_confirmation(

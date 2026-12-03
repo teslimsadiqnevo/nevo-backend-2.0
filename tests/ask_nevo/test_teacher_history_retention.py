@@ -56,6 +56,6 @@ async def test_staff_cannot_read_a_childs_transcript_even_with_its_thread_id():
 async def test_daily_sweep_drains_every_expired_batch(monkeypatch):
     service = RetentionService(None)
     batch = AsyncMock(side_effect=[200, 3])
-    monkeypatch.setattr(service, "_sweep_chat_batch", batch)
+    monkeypatch.setattr(service._repository, "sweep_chat_batch", batch)
     assert await service._sweep_chats(datetime.now(UTC)) == 203
     assert batch.await_count == 2

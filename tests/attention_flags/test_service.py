@@ -7,14 +7,16 @@ from uuid import UUID
 import pytest
 
 from nevo.attention_flags.service import (
-    AttentionDetectionContext,
     AttentionFlagDetectionService,
+    detect_attention_flag,
+    parse_recommendation_response,
+)
+from nevo.domain.attention_flags.entities import (
+    AttentionDetectionContext,
     AttentionFlagDraft,
     AttentionFlagRecord,
     InterventionRecommendationRecord,
     SessionEngagementSnapshot,
-    detect_attention_flag,
-    parse_recommendation_response,
 )
 from nevo.domain.attention_flags.vocabulary import AttentionFlagType
 

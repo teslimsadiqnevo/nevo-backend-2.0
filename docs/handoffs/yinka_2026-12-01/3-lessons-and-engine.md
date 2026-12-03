@@ -73,4 +73,4 @@ I couldn't find the text of Lydia's L112, L113 or L103 rulings in the repo or th
 ## Not done, and why
 
 - **S63 part 3:** waits on L121.
-- **S50 parse prompt:** needs a migration to change the database prompt. Layouts are derived meanwhile.
+- **S50 parse prompt:** done 3 Dec (migration 0171). The prompt asks for each step's layout; lessons prepared from then on carry the model's choice, and a step without one is still derived.

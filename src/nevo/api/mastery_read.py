@@ -32,7 +32,7 @@ from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.product_common import require_school_actor, require_student_access
 from nevo.api.response_models import CamelResponse
-from nevo.api.transformation_metrics import REPORTING_FLOOR, WITHHELD_LABEL
+from nevo.transformation_metrics.service import REPORTING_FLOOR, WITHHELD_LABEL
 from nevo.content_parsing.concept_names import readable_concept_name
 from nevo.db.models.account import Class, StudentClassEnrollment, User
 from nevo.db.models.frontend_support import Concept

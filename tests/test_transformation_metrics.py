@@ -12,8 +12,8 @@ import inspect
 
 import pytest
 
-from nevo.api import transformation_metrics
-from nevo.api.transformation_metrics import REPORTING_FLOOR, _trend
+from nevo.transformation_metrics import service as transformation_metrics
+from nevo.transformation_metrics.service import REPORTING_FLOOR, _trend
 from nevo.main import app
 
 
@@ -45,7 +45,7 @@ def test_nothing_in_the_module_queries_a_single_learner() -> None:
 
 def test_a_cohort_too_small_to_report_is_suppressed_not_shown() -> None:
     assert REPORTING_FLOOR >= 5
-    source = inspect.getsource(transformation_metrics._metrics)
+    source = inspect.getsource(transformation_metrics.metrics_for)
 
     assert "suppressed=True" in source
 

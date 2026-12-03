@@ -36,7 +36,6 @@ from nevo.api.ai_gateway import AiGatewayDependency, public_ai_error
 from nevo.api.auth import PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.consent import StudentLearningConsent
-from nevo.api.consent_summary import empty_consent_summary, student_consent_summaries
 from nevo.api.content import (
     ParseAcceptedResponse,
     get_content_parsing_service,
@@ -69,6 +68,7 @@ from nevo.api.pagination import (
     set_narrowed_header,
     set_page_headers,
 )
+from nevo.consent.summary import empty_consent_summary, student_consent_summaries
 from nevo.api.permissions import (
     PermissionServiceDependency,
     RequireScope,

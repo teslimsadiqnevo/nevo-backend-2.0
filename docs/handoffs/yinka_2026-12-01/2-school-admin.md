@@ -9,7 +9,7 @@ All of this is on main (6a291f3..845f4c7, then 1708861..51d3a87) and goes live w
 ## S53: activation keeps its delivery warnings
 - `GET /api/v1/onboarding` state gains `deliveryFailures: [{kind, userId, name}]`, `teacherInvitationsSent` and `parentRequestsSent`.
 - They're stored at activation, so a reload still shows them. `deliveryWarnings` (sentences) is now derived from them.
-- Not done: Resend on a teacher doesn't yet clear that teacher's stored failure.
+- Done 3 Dec: a Resend that goes out takes its entry off `deliveryFailures` (and its `deliveryWarnings` sentence). A teacher's goes when the invitation email is sent; a child's when a consent request for that child is queued, including through the parent Resend.
 
 ## S54: a removed account
 - Sign-in, and any request on an old token, answers 401 `account_closed` when the account was removed: a student whose purpose ended, or who was anonymised or purged, or staff who were deactivated.

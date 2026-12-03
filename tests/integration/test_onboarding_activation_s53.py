@@ -124,6 +124,10 @@ def _paid_school_awaiting_activation(sessions):
     return asyncio.run(run())
 
 
+#: Whether the failing teacher's mail bounces; off for the Resend that works.
+BOUNCING = {"on": True}
+
+
 def _client(sessions, admin_id):
     from nevo.api.auth import authenticated_principal
     from nevo.api.dependencies import database_session
@@ -139,7 +143,7 @@ def _client(sessions, admin_id):
             pass
 
         async def send(self, *, to, subject, text, html=None, attachment=None) -> None:
-            if to.startswith("fail-"):
+            if to.startswith("fail-") and BOUNCING["on"]:
                 raise RuntimeError("bounced")
 
     class Consent:
@@ -147,8 +151,11 @@ def _client(sessions, admin_id):
             if parent_contact.startswith("bad-"):
                 raise RuntimeError("refused")
 
+    from nevo.api.product_auth import router as invites
+
     app = FastAPI()
     app.include_router(router)
+    app.include_router(invites)
     app.state.email_delivery = Mailer()
     app.state.consent_service = Consent()
 
@@ -193,3 +200,39 @@ def test_activation_keeps_structured_failures_and_counts(me):
     assert later["deliveryFailures"] == body["deliveryFailures"]
     assert later["teacherInvitationsSent"] == 1
     assert later["parentRequestsSent"] == 1
+
+
+def test_a_resend_that_goes_takes_its_warning_off(me):
+    """S53: Resend on a teacher clears that teacher's stored failure."""
+    _, _, sessions = me
+    admin_id = _paid_school_awaiting_activation(sessions)
+    app = _client(sessions, admin_id)
+    BOUNCING["on"] = True
+    failures = _call(app, "POST", "/api/v1/onboarding/activate").json()["deliveryFailures"]
+    teacher = next(item for item in failures if item["kind"] == "teacher_invitation")
+    child = next(item for item in failures if item["kind"] == "parent_request")
+
+    BOUNCING["on"] = False
+    try:
+        sent = _call(app, "PATCH", f"/api/v1/invites/{teacher['userId']}/resend")
+    finally:
+        BOUNCING["on"] = True
+    assert sent.status_code == 200, sent.text
+    assert sent.json()["deliveryStatus"] == "sent"
+    left = _call(app, "GET", "/api/v1/onboarding").json()
+    assert left["deliveryFailures"] == [child]
+    assert len(left["deliveryWarnings"]) == 1
+
+    # The parent request: queuing one for the child clears its entry the same way.
+    from nevo.db.models.account import User
+    from nevo.delivery_failures import clear_delivery_failure
+
+    async def queue():
+        async with sessions.begin() as session:
+            school_id = (await session.get(User, admin_id)).school_id
+            return await clear_delivery_failure(
+                session, school_id, kind="parent_request", user_id=uuid.UUID(child["userId"])
+            )
+
+    assert asyncio.run(queue()) is True
+    assert _call(app, "GET", "/api/v1/onboarding").json()["deliveryFailures"] == []

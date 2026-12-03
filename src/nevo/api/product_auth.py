@@ -1539,6 +1539,15 @@ async def resend_invite(
             delivery_status = "sent"
         except EmailDeliveryUnavailableError:
             delivery_status = "email_not_configured"
+    if delivery_status == "sent" and record.school_id is not None:
+        # S53: the activation warning for this teacher goes once the
+        # invitation has actually gone.
+        from nevo.delivery_failures import clear_delivery_failure
+
+        await clear_delivery_failure(
+            session, record.school_id, kind="teacher_invitation", user_id=record.id
+        )
+        await session.commit()
     return {
         "id": str(record.id),
         "token": token,

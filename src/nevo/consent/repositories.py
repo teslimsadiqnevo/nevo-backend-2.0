@@ -43,6 +43,7 @@ from nevo.db.models.consent import (
 )
 from nevo.db.models.consent_assurance import AgeCheck
 from nevo.db.models.product import ParentDataRequest
+from nevo.delivery_failures import clear_delivery_failure
 from nevo.domain.accounts.vocabulary import (
     AuthMethod,
     ConsentMethod,
@@ -225,6 +226,11 @@ class SqlAlchemyConsentRepository:
                     school_id=draft.school_id,
                     student_id=draft.student_id,
                     parent_name=draft.parent_name,
+                )
+                # S53: a request for this child is queued now, so an
+                # activation warning that it could not be is out of date.
+                await clear_delivery_failure(
+                    session, draft.school_id, kind="parent_request", user_id=draft.student_id
                 )
                 await session.flush()
                 return QueuedParentConsentRequest(

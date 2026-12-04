@@ -1,16 +1,13 @@
 import hashlib
 import logging
-import secrets
 from datetime import UTC, date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
-from sqlalchemy import delete, func, select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
@@ -43,52 +40,46 @@ from nevo.api.response_models import (
     TeacherDetailResponse,
     TeacherSummaryResponse,
 )
+from nevo.class_roster.errors import ClassNotFoundError, DuplicateClassError
+from nevo.class_roster.service import ClassRosterService
 from nevo.consent.errors import ConsentError
 from nevo.consent.service import DEFAULT_REQUESTED_CONSENT
 from nevo.consent.summary import empty_consent_summary, student_consent_summaries
-from nevo.db.models.account import Class, School, StudentClassEnrollment, User
-from nevo.db.models.auth import AuthAuditEvent, AuthSession
-from nevo.db.models.consent import ParentLink
+from nevo.db.models.account import User
+from nevo.db.models.auth import AuthSession
 from nevo.db.models.permission import Admin
-from nevo.db.models.product import (
-    DpaAcceptance,
-    EnrollmentHistory,
-)
-from nevo.db.models.signal_event import LessonSession
-from nevo.db.models.teacher_assignment import TeacherClassAssignment
 from nevo.domain.accounts.age_bands import (
     AgeBand,
     band_for_date_of_birth,
-    coerce_band,
 )
-from nevo.class_roster.errors import ClassNotFoundError, DuplicateClassError
-from nevo.class_roster.service import ClassRosterService
-from nevo.domain.class_roster.entities import ClassWriteRequest
 from nevo.domain.accounts.vocabulary import (
-    AuthMethod,
     UserRole,
     UserStatus,
 )
+from nevo.domain.class_roster.entities import ClassWriteRequest
 from nevo.domain.consent.entities import ConsentActor
 from nevo.domain.consent.vocabulary import ParentContactMethod
 from nevo.domain.permissions.vocabulary import AdminAccessLevel
+from nevo.domain.school_profile.entities import DpaAcceptanceRecord, SchoolProfile
+from nevo.domain.student_roster.entities import EnrollStudentRequest
+from nevo.domain.teacher_directory.entities import LearningSupportMetadata
 from nevo.feedback.service import FeedbackService
 from nevo.notification_inbox.errors import NotificationNotFoundError
 from nevo.notification_inbox.service import NotificationInboxService
 from nevo.personal_settings.errors import LearningStyleNotStoredError
 from nevo.personal_settings.service import PersonalSettingsService
-from nevo.retention.anonymisation import anonymise_student
-from nevo.domain.school_profile.entities import DpaAcceptanceRecord, SchoolProfile
-from nevo.domain.teacher_directory.entities import LearningSupportMetadata
 from nevo.school_profile.errors import SchoolNotFoundError
 from nevo.school_profile.service import SchoolProfileService
+from nevo.student_roster.errors import (
+    AdmissionNumberInUseError,
+    ConsentWithdrawnError,
+    RetentionPurgedError,
+    StudentEmailAlreadyInUseError,
+    StudentNotFoundError,
+)
+from nevo.student_roster.service import StudentRosterService
 from nevo.teacher_directory.errors import TeacherNotFoundError
 from nevo.teacher_directory.service import TeacherDirectoryService
-from nevo.subjects.resolution import (
-    set_class_subjects,
-    subjects_for_class,
-    subjects_for_classes,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -209,6 +200,25 @@ def get_class_roster_service(request: Request) -> ClassRosterService:
 ClassRosterServiceDependency = Annotated[
     ClassRosterService,
     Depends(get_class_roster_service),
+]
+
+
+def get_student_roster_service(request: Request) -> StudentRosterService:
+    service = getattr(request.app.state, "student_roster_service", None)
+    if not isinstance(service, StudentRosterService):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "service_unavailable",
+                "message": "Students are temporarily unavailable.",
+            },
+        )
+    return service
+
+
+StudentRosterServiceDependency = Annotated[
+    StudentRosterService,
+    Depends(get_student_roster_service),
 ]
 
 
@@ -1056,60 +1066,30 @@ async def restore_teacher(
 async def list_students(
     principal: PrincipalDependency,
     session: DatabaseSession,
+    student_roster: StudentRosterServiceDependency,
     class_id: ClassFilter = None,
     include_inactive: InactiveFilter = False,
 ) -> list[dict[str, object]]:
     actor = await require_school_actor(session, principal)
-    query = select(User).where(
-        User.school_id == actor.school_id,
-        User.role == UserRole.STUDENT,
-    )
-    if not include_inactive:
-        query = query.where(User.status != UserStatus.DEACTIVATED)
     if class_id:
         await require_class_access(session, actor, class_id)
-        query = query.join(StudentClassEnrollment).where(
-            StudentClassEnrollment.class_id == class_id
-        )
-    students = (await session.scalars(query.order_by(User.first_name))).all()
+    students = await student_roster.list_students(
+        actor.school_id, class_id=class_id, include_inactive=include_inactive
+    )
     consent = await student_consent_summaries(session, (item.id for item in students))
-    guardians = await _guardian_names(session, [item.id for item in students])
     return [
         {
             "id": str(item.id),
-            "name": _name(item),
-            "guardianNames": guardians.get(item.id, []),
+            "name": item.name,
+            "guardianNames": item.guardian_names,
             "loginIdentifier": item.login_identifier,
             "admissionNumber": item.admission_number,
             "status": item.status.value,
-            "ageBand": coerce_band(item.age_band, item.date_of_birth),
+            "ageBand": item.age_band,
             "consent": consent.get(item.id, empty_consent_summary()),
         }
         for item in students
     ]
-
-
-async def _guardian_names(session: AsyncSession, student_ids: list[UUID]) -> dict[UUID, list[str]]:
-    """Each child's guardians by name, oldest link first. L48."""
-
-    from nevo.db.models.consent import ParentLink
-
-    if not student_ids:
-        return {}
-    parent = aliased(User)
-    rows = await session.execute(
-        select(ParentLink.student_id, ParentLink.parent_name, parent.first_name, parent.last_name)
-        .outerjoin(parent, parent.id == ParentLink.parent_id)
-        .where(ParentLink.student_id.in_(student_ids))
-        .order_by(ParentLink.created_at)
-    )
-    found: dict[UUID, list[str]] = {}
-    for student_id, entered, first, last in rows:
-        own = " ".join(part.strip() for part in (first, last) if part and part.strip())
-        name = own or " ".join((entered or "").split())
-        if name and name not in found.setdefault(student_id, []):
-            found[student_id].append(name)
-    return found
 
 
 @router.post(
@@ -1121,100 +1101,55 @@ async def enroll_student(
     payload: StudentEnroll,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    student_roster: StudentRosterServiceDependency,
     request: Request,
 ) -> dict[str, object]:
     actor = await require_school_actor(
         session, principal, roles={UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}
     )
     await require_class_access(session, actor, payload.class_id)
-    # Students have no email and never will: the credential is a PIN and the
-    # identity is the school's own admission number. SCRUM-202.
-    admission_number = " ".join(payload.admission_number.split())
-    taken = await session.scalar(
-        select(User.id).where(
-            User.school_id == actor.school_id,
-            func.lower(User.admission_number) == admission_number.casefold(),
-        )
-    )
-    if taken is not None:
-        # Unique within the school, not globally: another school's 2024/001 is
-        # a different child and does not block this one.
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "code": "admission_number_in_use",
-                "message": (
-                    f"{admission_number} already belongs to a learner at this school. "
-                    "Two children cannot share one, because it is how each of them signs in."
-                ),
-            },
-        )
-    # Kept as the internal handle. The child never reads or types it; their
-    # admission number is what they sign in with.
-    identifier = f"NV-{secrets.token_hex(3).upper()}"
     may_start = await covered_by_a_current_invoice(session, actor.school_id)
-    student = User(
-        school_id=actor.school_id,
-        role=UserRole.STUDENT,
-        auth_method=AuthMethod.PIN,
+    request_entity = EnrollStudentRequest(
         first_name=payload.first_name,
-        admission_number=admission_number,
         last_name=payload.last_name,
-        login_identifier=identifier,
+        class_id=payload.class_id,
+        admission_number=payload.admission_number,
         # Derived from the date of birth where there is one, since that is the
         # fact the school actually holds and it stays true as the child ages.
         age_band=(band_for_date_of_birth(payload.date_of_birth) or payload.age_band),
         date_of_birth=payload.date_of_birth,
-        status=UserStatus.ACTIVE if may_start else UserStatus.INVITED,
-        added_by_user_id=actor.id,
-    )
-    session.add(student)
-    await session.flush()
-    session.add(StudentClassEnrollment(student_id=student.id, class_id=payload.class_id))
-    if payload.parent_email:
-        # Recorded now so the consent request has somewhere to go. The name is
-        # left for the parent to supply when they answer: theirs is the version
-        # the consent record should hold, and asking a proprietor to find it
-        # first is what kept this field off the screen.
-        session.add(
-            ParentLink(
-                school_id=actor.school_id,
-                student_id=student.id,
-                parent_name="",
-                parent_contact=str(payload.parent_email).casefold(),
-                contact_method=ParentContactMethod.EMAIL,
-            )
-        )
-    session.add(
-        EnrollmentHistory(
-            student_id=student.id,
-            to_class_id=payload.class_id,
-            action="enrolled",
-            actor_user_id=actor.id,
-        )
+        parent_email=str(payload.parent_email) if payload.parent_email else None,
     )
     try:
-        await session.commit()
-    except IntegrityError as error:
-        # Two enrolments for the same address can both pass the check above
-        # before either commits. The loser is a duplicate, not a fault.
-        await session.rollback()
+        result = await student_roster.enroll_student(
+            actor.school_id,
+            request_entity,
+            created_by_user_id=actor.id,
+            may_start=may_start,
+        )
+    except AdmissionNumberInUseError as error:
+        # Unique within the school, not globally: another school's 2024/001 is
+        # a different child and does not block this one.
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "code": "email_already_in_use",
-                "message": "That email address already belongs to a Nevo account.",
-            },
+            detail={"code": error.code, "message": error.public_message},
+        ) from error
+    except StudentEmailAlreadyInUseError as error:
+        # Two enrolments for the same address can both pass the check above
+        # before either commits. The loser is a duplicate, not a fault.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": error.code, "message": error.public_message},
         ) from error
     consent_requested = await _ask_this_parent_now(
         request,
         actor=actor,
-        student_id=student.id,
-        parent_email=str(payload.parent_email) if payload.parent_email else None,
+        student_id=result.student_id,
+        parent_email=request_entity.parent_email,
     )
     return {
-        "id": str(student.id),
-        "loginIdentifier": identifier,
+        "id": str(result.student_id),
+        "loginIdentifier": result.login_identifier,
         "consentRequested": consent_requested,
     }
 
@@ -1285,39 +1220,28 @@ async def _ask_this_parent_now(
 async def student_sign_in_details(
     principal: PrincipalDependency,
     session: DatabaseSession,
+    student_roster: StudentRosterServiceDependency,
     class_id: ClassFilter = None,
 ) -> list[StudentSignInDetailResponse]:
     """Printable school code and Student IDs for active children."""
     actor = await require_school_actor(session, principal)
-    school = await session.get(School, actor.school_id)
-    if school is None:
-        raise HTTPException(status_code=404, detail="School not found")
-    query = (
-        select(User, Class)
-        .outerjoin(StudentClassEnrollment, StudentClassEnrollment.student_id == User.id)
-        .outerjoin(Class, Class.id == StudentClassEnrollment.class_id)
-        .where(
-            User.school_id == actor.school_id,
-            User.role == UserRole.STUDENT,
-            User.status == UserStatus.ACTIVE,
-            User.admission_number.is_not(None),
-        )
-    )
     if class_id is not None:
         await require_class_access(session, actor, class_id)
-        query = query.where(Class.id == class_id)
-    rows = (await session.execute(query.order_by(Class.name, User.first_name))).all()
+    try:
+        details = await student_roster.sign_in_details(actor.school_id, class_id=class_id)
+    except StudentNotFoundError as error:
+        raise HTTPException(status_code=404, detail="School not found") from error
     return [
         StudentSignInDetailResponse(
-            student_id=student.id,
-            first_name=student.first_name,
-            last_name=student.last_name,
-            admission_number=student.admission_number or "",
-            school_code=school.school_code,
-            class_id=school_class.id if school_class else None,
-            class_name=school_class.name if school_class else None,
+            student_id=item.student_id,
+            first_name=item.first_name,
+            last_name=item.last_name,
+            admission_number=item.admission_number,
+            school_code=item.school_code,
+            class_id=item.class_id,
+            class_name=item.class_name,
         )
-        for student, school_class in rows
+        for item in details
     ]
 
 
@@ -1326,29 +1250,31 @@ async def student_detail(
     student_id: UUID,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    student_roster: StudentRosterServiceDependency,
 ) -> dict[str, object]:
     await require_student_access(session, principal, student_id)
-    student = await session.get(User, student_id)
-    if student is None:
-        raise HTTPException(status_code=404, detail="Student not found")
-    class_ids = (
-        await session.scalars(
-            select(StudentClassEnrollment.class_id).where(
-                StudentClassEnrollment.student_id == student_id
-            )
-        )
-    ).all()
+    try:
+        student = await student_roster.student_detail(student_id)
+    except StudentNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Student not found") from error
     consent = await student_consent_summaries(session, [student.id])
-    added_by = (
-        await session.get(User, student.added_by_user_id) if student.added_by_user_id else None
-    )
     return {
         "id": str(student.id),
-        "enrolledAt": student.created_at,
+        "enrolledAt": student.enrolled_at,
         "addedByUserId": student.added_by_user_id,
-        "addedByName": _name(added_by) if added_by is not None else None,
-        "removedAt": _removed_at(student),
-        "guardians": await _guardians(session, student.id),
+        "addedByName": student.added_by_name,
+        "removedAt": student.removed_at,
+        "guardians": [
+            {
+                "parentLinkId": guardian.parent_link_id,
+                "name": guardian.name,
+                "relationship": guardian.relationship,
+                "primaryContact": guardian.primary_contact,
+                "accountCreated": guardian.account_created,
+                "lastActiveAt": guardian.last_active_at,
+            }
+            for guardian in student.guardians
+        ],
         "dateOfBirth": student.date_of_birth,
         "firstName": student.first_name,
         "lastName": student.last_name,
@@ -1356,86 +1282,11 @@ async def student_detail(
         "admissionNumber": student.admission_number,
         "email": student.email,
         "status": student.status.value,
-        "ageBand": coerce_band(student.age_band, student.date_of_birth),
-        "classIds": [str(item) for item in class_ids],
-        "firstUse": student.is_first_use,
+        "ageBand": student.age_band,
+        "classIds": [str(item) for item in student.class_ids],
+        "firstUse": student.first_use,
         "consent": consent.get(student.id, empty_consent_summary()),
     }
-
-
-def _removed_at(student: User) -> datetime | None:
-    """When the school removed this child, if it did. S31.
-
-    Ending the purpose is removal; so is erasure. A plain deactivation is a
-    pause, not a removal, and answers null here.
-    """
-
-    return student.purpose_ended_at or student.anonymised_at
-
-
-async def _guardians(session: AsyncSession, student_id: UUID) -> list[dict[str, object]]:
-    """Each guardian linked to the child, oldest link first. S31.
-
-    The first link is the school's primary contact: it is the one the school
-    entered with the child. Relationship comes from what the guardian gave on
-    a consent record or their own invitation; null where neither says.
-    """
-
-    from nevo.db.models.account import ConsentRecord
-    from nevo.db.models.auth import AuthSession
-    from nevo.db.models.consent import GuardianInvitation, ParentLink
-
-    links = list(
-        await session.scalars(
-            select(ParentLink)
-            .where(ParentLink.student_id == student_id)
-            .order_by(ParentLink.created_at, ParentLink.id)
-        )
-    )
-    guardians: list[dict[str, object]] = []
-    for index, link in enumerate(links):
-        parent = await session.get(User, link.parent_id) if link.parent_id else None
-        relationship = await session.scalar(
-            select(ConsentRecord.parent_relationship)
-            .where(
-                ConsentRecord.consent_holder_parent_link_id == link.id,
-                ConsentRecord.parent_relationship.is_not(None),
-            )
-            .limit(1)
-        ) or await session.scalar(
-            select(GuardianInvitation.guardian_relationship)
-            .where(
-                GuardianInvitation.student_id == student_id,
-                func.lower(GuardianInvitation.contact) == link.parent_contact.lower(),
-                GuardianInvitation.guardian_relationship.is_not(None),
-            )
-            .limit(1)
-        )
-        last_active = (
-            await session.scalar(
-                select(func.max(AuthSession.last_seen_at)).where(
-                    AuthSession.user_id == link.parent_id
-                )
-            )
-            if link.parent_id
-            else None
-        )
-        own = " ".join(
-            part.strip()
-            for part in ((parent.first_name, parent.last_name) if parent else ())
-            if part and part.strip()
-        )
-        guardians.append(
-            {
-                "parentLinkId": link.id,
-                "name": own or " ".join(link.parent_name.split()) or None,
-                "relationship": relationship,
-                "primaryContact": index == 0,
-                "accountCreated": link.account_created,
-                "lastActiveAt": last_active,
-            }
-        )
-    return guardians
 
 
 @router.patch("/students/{student_id}/class", response_model=StudentMoveResponse)
@@ -1444,79 +1295,19 @@ async def move_student(
     payload: StudentMove,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    student_roster: StudentRosterServiceDependency,
 ) -> dict[str, object]:
     actor = await require_school_actor(
         session, principal, roles={UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}
     )
-    student = await session.get(User, student_id)
-    if student is None or student.school_id != actor.school_id:
-        raise HTTPException(status_code=404, detail="Student not found")
     await require_class_access(session, actor, payload.class_id)
-    old_class_id = await session.scalar(
-        select(StudentClassEnrollment.class_id)
-        .where(StudentClassEnrollment.student_id == student_id)
-        .limit(1)
-    )
-    await session.execute(
-        delete(StudentClassEnrollment).where(StudentClassEnrollment.student_id == student_id)
-    )
-    session.add(StudentClassEnrollment(student_id=student_id, class_id=payload.class_id))
-    session.add(
-        EnrollmentHistory(
-            student_id=student_id,
-            from_class_id=old_class_id,
-            to_class_id=payload.class_id,
-            action="moved",
-            actor_user_id=actor.id,
+    try:
+        await student_roster.move_student(
+            actor.school_id, student_id, payload.class_id, actor_user_id=actor.id
         )
-    )
-    await session.commit()
+    except StudentNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Student not found") from error
     return {"studentId": str(student_id), "classId": str(payload.class_id)}
-
-
-async def _set_student_status(
-    student_id: UUID,
-    actor: User,
-    db: DatabaseSession,
-    active: bool,
-) -> None:
-    student = await db.get(User, student_id)
-    if (
-        student is None
-        or student.school_id != actor.school_id
-        or student.role is not UserRole.STUDENT
-    ):
-        raise HTTPException(status_code=404, detail="Student not found")
-    if active:
-        if student.retention_purged_at is not None:
-            raise HTTPException(
-                410,
-                detail={
-                    "code": "learner_retention_purged",
-                    "message": "This learner's records have been erased and cannot be restored.",
-                },
-            )
-        from nevo.db.models.account import ConsentRecord
-
-        withdrawn = await db.scalar(
-            select(ConsentRecord.id).where(
-                ConsentRecord.subject_user_id == student.id,
-                ConsentRecord.consent_type == "data_processing",
-                ConsentRecord.status == "withdrawn",
-            )
-        )
-        if withdrawn is not None:
-            raise HTTPException(
-                409,
-                detail={
-                    "code": "consent_withdrawn",
-                    "message": "Processing consent must be renewed before restoring access.",
-                },
-            )
-        student.purpose_ended_at = None
-    student.status = UserStatus.ACTIVE if active else UserStatus.DEACTIVATED
-    student.deactivated_at = None if active else datetime.now(UTC)
-    await db.commit()
 
 
 @router.post("/students/{student_id}/deactivate", status_code=204)
@@ -1524,11 +1315,15 @@ async def deactivate_student(
     student_id: UUID,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    student_roster: StudentRosterServiceDependency,
 ) -> None:
     actor = await require_school_actor(
         session, principal, roles={UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}
     )
-    await _set_student_status(student_id, actor, session, active=False)
+    try:
+        await student_roster.deactivate_student(actor.school_id, student_id)
+    except StudentNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Student not found") from error
 
 
 @router.post("/students/{student_id}/restore", status_code=204)
@@ -1536,11 +1331,25 @@ async def restore_student(
     student_id: UUID,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    student_roster: StudentRosterServiceDependency,
 ) -> None:
     actor = await require_school_actor(
         session, principal, roles={UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}
     )
-    await _set_student_status(student_id, actor, session, active=True)
+    try:
+        await student_roster.restore_student(actor.school_id, student_id)
+    except StudentNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Student not found") from error
+    except RetentionPurgedError as error:
+        raise HTTPException(
+            status_code=410,
+            detail={"code": error.code, "message": error.public_message},
+        ) from error
+    except ConsentWithdrawnError as error:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": error.code, "message": error.public_message},
+        ) from error
 
 
 @router.delete("/students/{student_id}", status_code=204)
@@ -1548,19 +1357,15 @@ async def anonymize_student(
     student_id: UUID,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    student_roster: StudentRosterServiceDependency,
 ) -> None:
     actor = await require_school_actor(
         session, principal, roles={UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}
     )
-    student = await session.get(User, student_id)
-    if (
-        student is None
-        or student.school_id != actor.school_id
-        or student.role is not UserRole.STUDENT
-    ):
-        raise HTTPException(status_code=404, detail="Student not found")
-    anonymise_student(student, now=datetime.now(UTC))
-    await session.commit()
+    try:
+        await student_roster.anonymize_student(actor.school_id, student_id)
+    except StudentNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Student not found") from error
 
 
 @router.post(
@@ -1575,6 +1380,7 @@ async def clear_student_pin(
     student_id: UUID,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    student_roster: StudentRosterServiceDependency,
 ) -> dict[str, object]:
     """Clear a child's PIN so the child can set a new one. SCRUM-216.
 
@@ -1601,75 +1407,20 @@ async def clear_student_pin(
                 "message": "Only a teacher of this child's class can clear their PIN.",
             },
         )
-    student = await session.get(User, student_id)
-    if (
-        student is None
-        or student.role is not UserRole.STUDENT
-        or student.school_id != actor.school_id
-    ):
-        raise HTTPException(status_code=404, detail="Student not found")
-    class_ids = list(
-        await session.scalars(
-            select(StudentClassEnrollment.class_id)
-            .join(
-                TeacherClassAssignment,
-                TeacherClassAssignment.class_id == StudentClassEnrollment.class_id,
-            )
-            .where(
-                StudentClassEnrollment.student_id == student.id,
-                TeacherClassAssignment.teacher_id == actor.id,
-                TeacherClassAssignment.removed_at.is_(None),
-            )
-        )
-    )
-    if not class_ids:
+    try:
         # A 404 does not reveal that the child exists elsewhere in the school.
-        raise HTTPException(status_code=404, detail="Student not found")
-    if student.pin_hash is None and student.pin_cleared_at is not None:
-        return {
-            "studentId": str(student.id),
-            "clearedAt": student.pin_cleared_at,
-            "childSetsNext": True,
-            "pinLength": 4,
-            "alreadyCleared": True,
-        }
-    now = datetime.now(UTC)
-    student.pin_hash = None
-    student.pin_cleared_at = now
-    student.auth_method = AuthMethod.PIN
-    await session.execute(
-        update(AuthSession)
-        .where(AuthSession.user_id == student.id, AuthSession.revoked_at.is_(None))
-        .values(revoked_at=now, revocation_reason="pin_cleared")
-    )
-    # The auth audit log, not the student record events table - that one is
-    # the IEP export trail, with a foreign key to iep_exports and a native
-    # enum of four export values, so "pin_cleared" was refused by the
-    # database and the whole call 500'd. A credential being cleared is an
-    # authentication event and belongs here with the logins.
-    session.add(
-        AuthAuditEvent(
-            event_type="pin_cleared",
-            occurred_at=now,
-            # The child whose credential it was. The adult who did it is in
-            # the details, because this column is the account the event
-            # happened *to*, which is how every other row here reads.
-            user_id=student.id,
-            details={
-                "clearedBy": str(actor.id),
-                "clearedByRole": actor.role.value,
-                "classIds": [str(item) for item in class_ids],
-            },
-        )
-    )
-    await session.commit()
+        result = await student_roster.clear_pin(student_id, teacher_id=actor.id)
+    except StudentNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Student not found") from error
     return {
-        "studentId": str(student.id),
-        "clearedAt": now,
+        "studentId": str(result.student_id),
+        "clearedAt": result.cleared_at,
         "childSetsNext": True,
         "pinLength": 4,
-        "alreadyCleared": False,
+        "alreadyCleared": result.already_cleared,
     }
+
+
 
 
 @router.get("/notifications/unread-exists")

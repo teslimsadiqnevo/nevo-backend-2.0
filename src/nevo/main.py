@@ -82,20 +82,10 @@ from nevo.attention_flags.wiring import build_attention_flag_detection_service
 from nevo.auth.config import AuthSettings
 from nevo.auth.parent_codes import ParentLoginCodes
 from nevo.auth.wiring import build_auth_service, build_credential_hasher
-from nevo.pin_change.wiring import build_pin_change_service
-from nevo.pin_reset.wiring import build_pin_reset_service
-from nevo.feedback.wiring import build_feedback_service
-from nevo.notification_inbox.wiring import build_notification_inbox_service
-from nevo.personal_settings.wiring import build_personal_settings_service
-from nevo.school_profile.wiring import build_school_profile_service
-from nevo.teacher_directory.wiring import build_teacher_directory_service
-from nevo.class_roster.wiring import build_class_roster_service
-from nevo.school_registration.wiring import build_school_registration_service
-from nevo.schools.wiring import build_school_lookup_service
-from nevo.shared_devices.wiring import build_shared_device_service
 from nevo.billing.email_worker import BillingEmailWorker
 from nevo.billing.issuance import InvoiceIssuanceService
 from nevo.billing.wiring import build_billing_service
+from nevo.class_roster.wiring import build_class_roster_service
 from nevo.consent.config import ConsentSettings
 from nevo.consent.wiring import build_consent_service
 from nevo.consent.worker import ConsentDeliveryWorker
@@ -105,6 +95,7 @@ from nevo.content_parsing.wiring import build_content_parsing_service
 from nevo.core.config import get_settings
 from nevo.db.session import create_engine, create_session_factory
 from nevo.exports.wiring import build_iep_export_service
+from nevo.feedback.wiring import build_feedback_service
 from nevo.insights.wiring import build_insights_service
 from nevo.intelligence.wiring import (
     build_accommodation_inference_service,
@@ -118,6 +109,7 @@ from nevo.learner_profiles.wiring import (
     build_post_lesson_profile_update_service,
 )
 from nevo.mastery.wiring import build_mastery_service
+from nevo.notification_inbox.wiring import build_notification_inbox_service
 from nevo.notifications.email import EmailSettings, ResendEmailDelivery
 from nevo.notifications.worker import NotificationEmailWorker
 from nevo.ops.config import OpsSettings
@@ -135,13 +127,22 @@ from nevo.parents.wiring import build_parent_insight_service
 from nevo.partner_inquiries.wiring import build_partner_inquiry_service
 from nevo.payments.wiring import build_payment_service
 from nevo.permissions.wiring import build_permission_service
+from nevo.personal_settings.wiring import build_personal_settings_service
+from nevo.pin_change.wiring import build_pin_change_service
+from nevo.pin_reset.wiring import build_pin_reset_service
 from nevo.retention.service import RetentionService
 from nevo.scheduler.wiring import build_scheduler_service
+from nevo.school_profile.wiring import build_school_profile_service
+from nevo.school_registration.wiring import build_school_registration_service
+from nevo.schools.wiring import build_school_lookup_service
+from nevo.shared_devices.wiring import build_shared_device_service
 from nevo.signal_events.wiring import build_signal_ingestion_service
 from nevo.sso.config import SsoSettings
 from nevo.sso.wiring import build_sso_service
 from nevo.storage.wiring import build_lesson_media_service
+from nevo.student_roster.wiring import build_student_roster_service
 from nevo.teacher_assignments.wiring import build_teacher_assignment_service
+from nevo.teacher_directory.wiring import build_teacher_directory_service
 
 logger = logging.getLogger(__name__)
 
@@ -205,6 +206,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.school_profile_service = build_school_profile_service(sessions)
     app.state.teacher_directory_service = build_teacher_directory_service(sessions)
     app.state.class_roster_service = build_class_roster_service(sessions)
+    app.state.student_roster_service = build_student_roster_service(sessions)
     app.state.shared_device_service = build_shared_device_service(sessions)
     app.state.email_delivery = ResendEmailDelivery(EmailSettings())
     app.state.notification_email_worker = NotificationEmailWorker(

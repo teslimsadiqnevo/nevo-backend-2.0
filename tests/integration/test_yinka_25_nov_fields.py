@@ -20,9 +20,11 @@ def _call(sessions, router, path, user_id, role):
     from nevo.api.auth import authenticated_principal
     from nevo.api.dependencies import database_session
     from nevo.domain.auth.entities import AuthPrincipal
+    from nevo.insights.wiring import build_insights_service
 
     app = FastAPI()
     app.include_router(router)
+    app.state.insights_service = build_insights_service(sessions)
 
     async def db():
         async with sessions() as session:

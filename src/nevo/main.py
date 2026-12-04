@@ -94,6 +94,7 @@ from nevo.content_parsing.wiring import build_content_parsing_service
 from nevo.core.config import get_settings
 from nevo.db.session import create_engine, create_session_factory
 from nevo.exports.wiring import build_iep_export_service
+from nevo.insights.wiring import build_insights_service
 from nevo.intelligence.wiring import (
     build_accommodation_inference_service,
     build_adaptation_engine_service,
@@ -274,6 +275,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.scaffold_fading_service = build_scaffold_fading_service(sessions)
     app.state.adaptation_event_log_service = build_adaptation_event_log_service(sessions)
     app.state.ndpa_compliance_audit_service = build_ndpa_compliance_audit_service(sessions)
+    app.state.insights_service = build_insights_service(sessions)
     app.state.mastery_service = build_mastery_service(sessions)
     app.state.scheduler_service = build_scheduler_service(sessions)
     app.state.signal_ingestion_service = build_signal_ingestion_service(

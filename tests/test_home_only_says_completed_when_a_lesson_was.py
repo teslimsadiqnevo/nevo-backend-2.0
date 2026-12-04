@@ -15,14 +15,31 @@ completed, and once per lesson - with nothing to de-duplicate here.
 
 from __future__ import annotations
 
-from nevo.api import insights
 from nevo.db.models.product import LessonProgress
+from nevo.insights import repositories, service
 
 
 def _activity_source() -> str:
-    source = insights.__loader__.get_source(insights.__name__)
-    start = source.index("async def _teacher_recent_activity")
-    return source[start : source.index("for flag, student in flag_rows", start)]
+    """The lesson-completed activity logic, now split across two modules.
+
+    repositories.SqlAlchemyInsightsRepository._teacher_recent_activity holds
+    the query (which rows count as a completion, and in what order);
+    service._teacher_recent_activity holds the shaping (the dict each one
+    becomes). Concatenating both gives the same coverage the single function
+    used to.
+    """
+    repo_source = repositories.__loader__.get_source(repositories.__name__)
+    repo_start = repo_source.index("async def _teacher_recent_activity")
+    repo_body = repo_source[
+        repo_start : repo_source.index("for flag, student in flag_rows", repo_start)
+    ]
+
+    service_source = service.__loader__.get_source(service.__name__)
+    service_start = service_source.index("def _teacher_recent_activity")
+    service_body = service_source[
+        service_start : service_source.index("for flag in snapshot.open_flags", service_start)
+    ]
+    return repo_body + service_body
 
 
 def test_completions_are_not_read_from_ended_sittings() -> None:

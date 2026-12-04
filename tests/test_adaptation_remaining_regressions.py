@@ -5,12 +5,12 @@ from uuid import uuid4
 import pytest
 
 from nevo.api.frontend_unblockers import BASELINE_DIMENSIONS
-from nevo.api.insights import _progress_narrative
 from nevo.api.lesson_contracts import ComprehensionCheckpoint
 from nevo.content_parsing.answers import answer_matches
 from nevo.db.models.learner_profile import LearnerProfile, LearnerProfileHistory
 from nevo.domain.learner_profiles.vocabulary import CANONICAL_PROFILE_DIMENSIONS
 from nevo.domain.signal_events.vocabulary import SignalEventType as Event
+from nevo.insights.service import _progress_narrative
 from nevo.intelligence.baseline import build_baseline_profile, reduce_trials
 from nevo.intelligence.runtime_evidence import derive_runtime_evidence
 from scripts.backfill_depth_rewrites import missing_depths

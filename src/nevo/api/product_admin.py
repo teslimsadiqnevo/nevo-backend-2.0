@@ -82,6 +82,9 @@ from nevo.notification_inbox.service import NotificationInboxService
 from nevo.personal_settings.errors import LearningStyleNotStoredError
 from nevo.personal_settings.service import PersonalSettingsService
 from nevo.retention.anonymisation import anonymise_student
+from nevo.domain.school_profile.entities import DpaAcceptanceRecord, SchoolProfile
+from nevo.school_profile.errors import SchoolNotFoundError
+from nevo.school_profile.service import SchoolProfileService
 from nevo.subjects.resolution import (
     display_names,
     set_class_subjects,
@@ -132,6 +135,25 @@ def get_feedback_service(request: Request) -> FeedbackService:
 FeedbackServiceDependency = Annotated[
     FeedbackService,
     Depends(get_feedback_service),
+]
+
+
+def get_school_profile_service(request: Request) -> SchoolProfileService:
+    service = getattr(request.app.state, "school_profile_service", None)
+    if not isinstance(service, SchoolProfileService):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "service_unavailable",
+                "message": "School settings are temporarily unavailable.",
+            },
+        )
+    return service
+
+
+SchoolProfileServiceDependency = Annotated[
+    SchoolProfileService,
+    Depends(get_school_profile_service),
 ]
 
 
@@ -361,22 +383,18 @@ def _name(user: User) -> str:
     return " ".join(part for part in (user.first_name, user.last_name) if part) or "Nevo user"
 
 
-def _school_payload(school: School) -> dict[str, object]:
+def _school_payload(school: SchoolProfile) -> dict[str, object]:
     return {
         "id": str(school.id),
         "name": school.name,
-        "code": school.school_code,
-        "slug": school.school_url_slug,
+        "code": school.code,
+        "slug": school.slug,
         "profile": school.profile,
         "academicConfig": school.academic_config,
         "retentionPolicy": school.retention_policy,
-        "retentionDays": school.data_retention_days,
-        "schoolType": (
-            str(school.profile.get("schoolType"))
-            if isinstance(school.profile, dict) and school.profile.get("schoolType")
-            else None
-        ),
-        "foundingPartner": school.is_founding_partner,
+        "retentionDays": school.retention_days,
+        "schoolType": school.school_type,
+        "foundingPartner": school.founding_partner,
         "adminSeatLimit": school.admin_seat_limit,
         # When the school record last changed, so a console can show whether
         # what it is displaying is current rather than implying it is. The
@@ -411,11 +429,13 @@ async def _require_senior_school_admin(
 async def school_detail(
     principal: PrincipalDependency,
     session: DatabaseSession,
+    school_profile: SchoolProfileServiceDependency,
 ) -> dict[str, object]:
     user = await require_school_actor(session, principal)
-    school = await session.get(School, user.school_id)
-    if school is None:
-        raise HTTPException(status_code=404, detail="School not found")
+    try:
+        school = await school_profile.get(user.school_id)
+    except SchoolNotFoundError as error:
+        raise HTTPException(status_code=404, detail="School not found") from error
     return _school_payload(school)
 
 
@@ -424,11 +444,16 @@ async def school_detail(
     response_model=SchoolResponse,
     responses={403: {"description": "senior_admin_required"}},
 )
-async def school_settings(principal: PrincipalDependency, session: DatabaseSession):
+async def school_settings(
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+    school_profile: SchoolProfileServiceDependency,
+):
     user = await _require_senior_school_admin(session, principal)
-    school = await session.get(School, user.school_id)
-    if school is None:
-        raise HTTPException(status_code=404, detail="School not found")
+    try:
+        school = await school_profile.get(user.school_id)
+    except SchoolNotFoundError as error:
+        raise HTTPException(status_code=404, detail="School not found") from error
     return _school_payload(school)
 
 
@@ -437,26 +462,21 @@ async def update_school(
     payload: SchoolPatch,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    school_profile: SchoolProfileServiceDependency,
 ) -> dict[str, object]:
     user = await _require_senior_school_admin(session, principal)
-    school = await session.get(School, user.school_id)
-    if school is None:
-        raise HTTPException(status_code=404, detail="School not found")
     changes = payload.model_dump(exclude_unset=True)
-    if "name" in changes:
-        school.name = changes["name"]
-    if "profile" in changes:
-        school.profile = changes["profile"]
     if "academic_config" in changes and payload.academic_config is not None:
         # Dumped in JSON mode so the dates land as ISO strings, which is what
         # billing parses them back out of.
-        school.academic_config = payload.academic_config.model_dump(
+        changes["academic_config"] = payload.academic_config.model_dump(
             mode="json",
             by_alias=False,
         )
-    if "retention_policy" in changes:
-        school.retention_policy = changes["retention_policy"]
-    await session.commit()
+    try:
+        school = await school_profile.update(user.school_id, changes)
+    except SchoolNotFoundError as error:
+        raise HTTPException(status_code=404, detail="School not found") from error
     return _school_payload(school)
 
 
@@ -464,6 +484,7 @@ async def update_school(
 async def school_overview(
     principal: PrincipalDependency,
     session: DatabaseSession,
+    school_profile: SchoolProfileServiceDependency,
 ) -> dict[str, object]:
     """Roster headcounts for this school.
 
@@ -473,69 +494,25 @@ async def school_overview(
     one this endpoint should make silently by returning a single total.
     """
     user = await require_school_actor(session, principal)
-    school_id = user.school_id
-
-    async def students_with(status: UserStatus) -> int:
-        return int(
-            await session.scalar(
-                select(func.count(User.id)).where(
-                    User.school_id == school_id,
-                    User.role == UserRole.STUDENT,
-                    User.status == status,
-                )
-            )
-            or 0
-        )
-
-    async def staff(role: UserRole) -> int:
-        return int(
-            await session.scalar(
-                select(func.count(User.id)).where(
-                    User.school_id == school_id,
-                    User.role == role,
-                    User.status != UserStatus.DEACTIVATED,
-                )
-            )
-            or 0
-        )
-
-    classes = int(
-        await session.scalar(
-            select(func.count(Class.id)).where(
-                Class.school_id == school_id,
-                Class.archived_at.is_(None),
-            )
-        )
-        or 0
-    )
-    class_activity_rows = (
-        await session.execute(
-            select(Class.id, Class.name, func.max(LessonSession.started_at))
-            .outerjoin(StudentClassEnrollment, StudentClassEnrollment.class_id == Class.id)
-            .outerjoin(LessonSession, LessonSession.student_id == StudentClassEnrollment.student_id)
-            .where(Class.school_id == school_id, Class.archived_at.is_(None))
-            .group_by(Class.id, Class.name)
-            .order_by(Class.name)
-        )
-    ).all()
+    overview = await school_profile.overview(user.school_id)
     return {
-        "schoolId": str(school_id),
+        "schoolId": str(overview.school_id),
         "counts": {
-            "activeStudents": await students_with(UserStatus.ACTIVE),
-            "invitedStudents": await students_with(UserStatus.INVITED),
-            "teachers": await staff(UserRole.TEACHER),
-            "sencoAdmins": await staff(UserRole.SENCO_ADMIN),
-            "otherAdmins": await staff(UserRole.OTHER_ADMIN),
-            "classes": classes,
+            "activeStudents": overview.active_students,
+            "invitedStudents": overview.invited_students,
+            "teachers": overview.teachers,
+            "sencoAdmins": overview.senco_admins,
+            "otherAdmins": overview.other_admins,
+            "classes": overview.classes,
         },
         "period": "current",
         "classActivity": [
             {
-                "classId": class_id,
-                "className": class_name,
-                "lastActivityAt": last_activity_at,
+                "classId": activity.class_id,
+                "className": activity.class_name,
+                "lastActivityAt": activity.last_activity_at,
             }
-            for class_id, class_name, last_activity_at in class_activity_rows
+            for activity in overview.class_activity
         ],
     }
 
@@ -544,39 +521,17 @@ async def school_overview(
 async def school_narrative(
     principal: PrincipalDependency,
     session: DatabaseSession,
+    school_profile: SchoolProfileServiceDependency,
 ) -> SchoolNarrativeResponse:
     actor = await require_school_actor(
         session,
         principal,
         roles={UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN},
     )
-    student_count = int(
-        await session.scalar(
-            select(func.count(User.id)).where(
-                User.school_id == actor.school_id,
-                User.role == UserRole.STUDENT,
-                User.status == UserStatus.ACTIVE,
-            )
-        )
-        or 0
-    )
-    class_count = int(
-        await session.scalar(
-            select(func.count(Class.id)).where(
-                Class.school_id == actor.school_id,
-                Class.archived_at.is_(None),
-            )
-        )
-        or 0
-    )
-    sessions_count = int(
-        await session.scalar(
-            select(func.count(LessonSession.id))
-            .join(User, User.id == LessonSession.student_id)
-            .where(User.school_id == actor.school_id)
-        )
-        or 0
-    )
+    narrative = await school_profile.narrative_counts(actor.school_id)
+    student_count = narrative.active_student_count
+    class_count = narrative.active_class_count
+    sessions_count = narrative.lesson_session_count
     highlights = [
         f"{student_count} active learner{'s' if student_count != 1 else ''}",
         f"{class_count} active class{'es' if class_count != 1 else ''}",
@@ -594,18 +549,14 @@ async def school_narrative(
     )
 
 
-async def _dpa_response(
-    session: DatabaseSession,
-    acceptance: DpaAcceptance,
-) -> DpaAcceptanceResponse:
-    accepted_by = await session.get(User, acceptance.accepted_by_user_id)
+def _dpa_response(record: DpaAcceptanceRecord) -> DpaAcceptanceResponse:
     return DpaAcceptanceResponse(
-        id=acceptance.id,
-        schoolId=acceptance.school_id,
-        version=acceptance.version,
-        acceptedByUserId=acceptance.accepted_by_user_id,
-        acceptedByName=_name(accepted_by) if accepted_by else "Former administrator",
-        acceptedAt=acceptance.accepted_at,
+        id=record.id,
+        schoolId=record.school_id,
+        version=record.version,
+        acceptedByUserId=record.accepted_by_user_id,
+        acceptedByName=record.accepted_by_name,
+        acceptedAt=record.accepted_at,
     )
 
 
@@ -613,34 +564,32 @@ async def _dpa_response(
 async def current_dpa_acceptance(
     principal: PrincipalDependency,
     session: DatabaseSession,
+    school_profile: SchoolProfileServiceDependency,
 ) -> DpaAcceptanceResponse | None:
     actor = await require_school_actor(
         session,
         principal,
         roles={UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN},
     )
-    acceptance = await session.scalar(
-        select(DpaAcceptance)
-        .where(DpaAcceptance.school_id == actor.school_id)
-        .order_by(DpaAcceptance.accepted_at.desc())
-        .limit(1)
-    )
-    return await _dpa_response(session, acceptance) if acceptance else None
+    record = await school_profile.current_dpa_acceptance(actor.school_id)
+    return _dpa_response(record) if record else None
 
 
 @router.get("/school/dpa-agreement", response_model=DpaAgreementResponse)
 async def current_dpa_agreement(
     principal: PrincipalDependency,
     session: DatabaseSession,
+    school_profile: SchoolProfileServiceDependency,
 ) -> DpaAgreementResponse:
     actor = await require_school_actor(
         session,
         principal,
         roles={UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN},
     )
-    school = await session.get(School, actor.school_id)
-    if school is None:
-        raise HTTPException(status_code=404, detail="School not found")
+    try:
+        school = await school_profile.get(actor.school_id)
+    except SchoolNotFoundError as error:
+        raise HTTPException(status_code=404, detail="School not found") from error
     profile = school.profile if isinstance(school.profile, dict) else {}
     raw_address = profile.get("address")
     if isinstance(raw_address, dict):
@@ -677,28 +626,20 @@ async def accept_dpa(
     payload: DpaAcceptanceRequest,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    school_profile: SchoolProfileServiceDependency,
 ) -> DpaAcceptanceResponse:
     actor = await require_school_actor(
         session,
         principal,
         roles={UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN},
     )
-    acceptance = await session.scalar(
-        select(DpaAcceptance).where(
-            DpaAcceptance.school_id == actor.school_id,
-            DpaAcceptance.version == payload.version.strip(),
-        )
+    record = await school_profile.accept_dpa(
+        school_id=actor.school_id,
+        version=payload.version.strip(),
+        accepted_by_user_id=actor.id,
+        accepted_at=datetime.now(UTC),
     )
-    if acceptance is None:
-        acceptance = DpaAcceptance(
-            school_id=actor.school_id,
-            version=payload.version.strip(),
-            accepted_by_user_id=actor.id,
-            accepted_at=datetime.now(UTC),
-        )
-        session.add(acceptance)
-        await session.commit()
-    return await _dpa_response(session, acceptance)
+    return _dpa_response(record)
 
 
 class ClassOptionsResponse(CamelResponse):

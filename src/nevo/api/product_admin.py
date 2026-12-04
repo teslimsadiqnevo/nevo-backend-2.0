@@ -50,13 +50,12 @@ from nevo.consent.service import DEFAULT_REQUESTED_CONSENT
 from nevo.db.models.account import Class, School, StudentClassEnrollment, User
 from nevo.db.models.auth import AuthAuditEvent, AuthSession
 from nevo.db.models.consent import ParentLink
-from nevo.db.models.permission import Admin, LearningSupportGrant
+from nevo.db.models.permission import Admin
 from nevo.db.models.product import (
     DpaAcceptance,
     EnrollmentHistory,
 )
 from nevo.db.models.signal_event import LessonSession
-from nevo.db.models.subject import SchoolSubject, TeacherSubject
 from nevo.db.models.teacher_assignment import TeacherClassAssignment
 from nevo.domain.accounts.age_bands import (
     AgeBand,
@@ -83,10 +82,12 @@ from nevo.personal_settings.errors import LearningStyleNotStoredError
 from nevo.personal_settings.service import PersonalSettingsService
 from nevo.retention.anonymisation import anonymise_student
 from nevo.domain.school_profile.entities import DpaAcceptanceRecord, SchoolProfile
+from nevo.domain.teacher_directory.entities import LearningSupportMetadata
 from nevo.school_profile.errors import SchoolNotFoundError
 from nevo.school_profile.service import SchoolProfileService
+from nevo.teacher_directory.errors import TeacherNotFoundError
+from nevo.teacher_directory.service import TeacherDirectoryService
 from nevo.subjects.resolution import (
-    display_names,
     set_class_subjects,
     subjects_for_class,
     subjects_for_classes,
@@ -154,6 +155,25 @@ def get_school_profile_service(request: Request) -> SchoolProfileService:
 SchoolProfileServiceDependency = Annotated[
     SchoolProfileService,
     Depends(get_school_profile_service),
+]
+
+
+def get_teacher_directory_service(request: Request) -> TeacherDirectoryService:
+    service = getattr(request.app.state, "teacher_directory_service", None)
+    if not isinstance(service, TeacherDirectoryService):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "service_unavailable",
+                "message": "Teachers are temporarily unavailable.",
+            },
+        )
+    return service
+
+
+TeacherDirectoryServiceDependency = Annotated[
+    TeacherDirectoryService,
+    Depends(get_teacher_directory_service),
 ]
 
 
@@ -1091,111 +1111,42 @@ async def restore_class(
     await session.commit()
 
 
-async def _subject_names_by_teacher(
-    session: AsyncSession, teacher_ids: list[UUID]
-) -> dict[UUID, list[str]]:
-    """Each teacher's subjects for the whole page: one query, then one name lookup.
-
-    The same source and the same display names as the teacher detail, so the
-    list and the detail never disagree. S7.
-    """
-
-    if not teacher_ids:
-        return {}
-    rows = (
-        await session.execute(
-            select(TeacherSubject.teacher_id, SchoolSubject.id, SchoolSubject.name)
-            .join(SchoolSubject, SchoolSubject.id == TeacherSubject.school_subject_id)
-            .where(TeacherSubject.teacher_id.in_(teacher_ids))
-            .order_by(SchoolSubject.name)
-        )
-    ).all()
-    names = await display_names(session, list({subject_id for _, subject_id, _ in rows}))
-    grouped: dict[UUID, list[str]] = {}
-    for teacher_id, subject_id, name in rows:
-        grouped.setdefault(teacher_id, []).append(names.get(subject_id, name))
-    return grouped
-
-
-async def _class_names_by_teacher(
-    session: AsyncSession, teacher_ids: list[UUID]
-) -> dict[UUID, list[str]]:
-    """Which classes each teacher holds, in one query for the whole page.
-
-    The count beside it comes from the same assignments, so the two agree by
-    construction - including the removed_at filter, without which a teacher
-    taken off a class would still be shown teaching it. T14.
-    """
-    if not teacher_ids:
-        return {}
-    rows = (
-        await session.execute(
-            select(TeacherClassAssignment.teacher_id, Class.name)
-            .join(Class, Class.id == TeacherClassAssignment.class_id)
-            .where(
-                TeacherClassAssignment.teacher_id.in_(teacher_ids),
-                TeacherClassAssignment.removed_at.is_(None),
-                Class.archived_at.is_(None),
-            )
-            .distinct()
-        )
-    ).all()
-    found: dict[UUID, set[str]] = {}
-    for teacher_id, name in rows:
-        if name:
-            found.setdefault(teacher_id, set()).add(name)
-    return {teacher_id: sorted(names) for teacher_id, names in found.items()}
+def _learning_support_payload(metadata: LearningSupportMetadata | None) -> dict[str, object]:
+    if metadata is None:
+        return {"learningSupport": False}
+    return {
+        "learningSupport": True,
+        "learningSupportGrantedAt": metadata.granted_at,
+        "learningSupportGrantedBy": metadata.granted_by_user_id,
+        "learningSupportGrantedByName": metadata.granted_by_name,
+    }
 
 
 @router.get("/teachers", response_model=list[TeacherSummaryResponse])
 async def list_teachers(
     principal: PrincipalDependency,
     session: DatabaseSession,
+    teacher_directory: TeacherDirectoryServiceDependency,
     search: SearchQuery = None,
 ) -> list[dict[str, object]]:
     actor = await require_school_actor(session, principal)
-    query = (
-        select(
-            User,
-            func.count(func.distinct(TeacherClassAssignment.class_id)),
-            func.max(AuthSession.last_seen_at),
-        )
-        .outerjoin(
-            TeacherClassAssignment,
-            (TeacherClassAssignment.teacher_id == User.id)
-            & (TeacherClassAssignment.removed_at.is_(None)),
-        )
-        .outerjoin(AuthSession, AuthSession.user_id == User.id)
-        .where(
-            User.school_id == actor.school_id,
-            User.role == UserRole.TEACHER,
-        )
-        .group_by(User.id)
-    )
-    if search:
-        value = f"%{search.casefold()}%"
-        query = query.where(
-            func.lower(func.concat(User.first_name, " ", User.last_name)).like(value)
-        )
-    teachers = (await session.execute(query.order_by(User.first_name))).all()
-    support = await _learning_support_metadata(session, [item.id for item, _, _ in teachers])
-    teaches = await _class_names_by_teacher(session, [item.id for item, _, _ in teachers])
-    subjects = await _subject_names_by_teacher(session, [item.id for item, _, _ in teachers])
+    teachers = await teacher_directory.list_teachers(actor.school_id, search=search)
     return [
         {
             "id": str(item.id),
-            "name": _name(item),
+            "name": " ".join(part for part in (item.first_name, item.last_name) if part)
+            or "Nevo user",
             "firstName": item.first_name,
             "lastName": item.last_name,
             "email": item.email,
-            "status": item.status.value,
-            "classCount": class_count,
-            "teaches": teaches.get(item.id, []),
-            "subjects": subjects.get(item.id, []),
-            "lastActiveAt": last_active_at,
-            **support.get(item.id, {"learningSupport": False}),
+            "status": item.status,
+            "classCount": item.class_count,
+            "teaches": item.teaches,
+            "subjects": item.subjects,
+            "lastActiveAt": item.last_active_at,
+            **_learning_support_payload(item.learning_support),
         }
-        for item, class_count, last_active_at in teachers
+        for item in teachers
     ]
 
 
@@ -1204,48 +1155,26 @@ async def teacher_detail(
     teacher_id: UUID,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    teacher_directory: TeacherDirectoryServiceDependency,
 ) -> dict[str, object]:
     actor = await require_school_actor(session, principal)
-    teacher = await session.get(User, teacher_id)
-    if (
-        teacher is None
-        or teacher.school_id != actor.school_id
-        or teacher.role is not UserRole.TEACHER
-    ):
-        raise HTTPException(status_code=404, detail="Teacher not found")
-    assignments = (
-        await session.scalars(
-            select(TeacherClassAssignment).where(
-                TeacherClassAssignment.teacher_id == teacher.id,
-                TeacherClassAssignment.removed_at.is_(None),
-            )
-        )
-    ).all()
-    subject_rows = list(
-        await session.scalars(
-            select(SchoolSubject)
-            .join(TeacherSubject, TeacherSubject.school_subject_id == SchoolSubject.id)
-            .where(TeacherSubject.teacher_id == teacher.id)
-            .order_by(SchoolSubject.name)
-        )
-    )
-    subject_names = await display_names(session, [item.id for item in subject_rows])
-    last_active_at = await session.scalar(
-        select(func.max(AuthSession.last_seen_at)).where(AuthSession.user_id == teacher.id)
-    )
-    support = await _learning_support_metadata(session, [teacher.id])
+    try:
+        teacher = await teacher_directory.get_teacher(actor.school_id, teacher_id)
+    except TeacherNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Teacher not found") from error
     return {
         "id": str(teacher.id),
-        "name": _name(teacher),
+        "name": " ".join(part for part in (teacher.first_name, teacher.last_name) if part)
+        or "Nevo user",
         "firstName": teacher.first_name,
         "lastName": teacher.last_name,
         "email": teacher.email,
-        "status": teacher.status.value,
-        "classIds": [str(item.class_id) for item in assignments],
-        "classCount": len({item.class_id for item in assignments}),
-        "lastActiveAt": last_active_at,
-        "subjects": [subject_names.get(item.id, item.name) for item in subject_rows],
-        **support.get(teacher.id, {"learningSupport": False}),
+        "status": teacher.status,
+        "classIds": [str(item) for item in teacher.class_ids],
+        "classCount": teacher.class_count,
+        "lastActiveAt": teacher.last_active_at,
+        "subjects": teacher.subjects,
+        **_learning_support_payload(teacher.learning_support),
     }
 
 
@@ -1285,55 +1214,20 @@ async def revoke_teacher(
     await session.commit()
 
 
-async def _learning_support_metadata(
-    session: DatabaseSession,
-    user_ids: list[UUID],
-) -> dict[UUID, dict[str, object]]:
-    if not user_ids:
-        return {}
-    grants = list(
-        await session.scalars(
-            select(LearningSupportGrant)
-            .join(User, User.id == LearningSupportGrant.holder_user_id)
-            .where(
-                LearningSupportGrant.holder_user_id.in_(user_ids),
-                LearningSupportGrant.revoked_at.is_(None),
-                User.status == UserStatus.ACTIVE,
-                User.role.in_((UserRole.TEACHER, UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN)),
-            )
-        )
-    )
-    result: dict[UUID, dict[str, object]] = {}
-    for grant in grants:
-        granter = await session.get(User, grant.granted_by_user_id)
-        result[grant.holder_user_id] = {
-            "learningSupport": True,
-            "learningSupportGrantedAt": grant.granted_at,
-            "learningSupportGrantedBy": grant.granted_by_user_id,
-            "learningSupportGrantedByName": _name(granter) if granter else None,
-        }
-    return result
-
-
 @router.post("/teachers/{teacher_id}/restore", status_code=204)
 async def restore_teacher(
     teacher_id: UUID,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    teacher_directory: TeacherDirectoryServiceDependency,
 ) -> None:
     actor = await require_school_actor(
         session, principal, roles={UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}
     )
-    teacher = await session.get(User, teacher_id)
-    if (
-        teacher is None
-        or teacher.school_id != actor.school_id
-        or teacher.role is not UserRole.TEACHER
-    ):
-        raise HTTPException(status_code=404, detail="Teacher not found")
-    teacher.status = UserStatus.ACTIVE
-    teacher.deactivated_at = None
-    await session.commit()
+    try:
+        await teacher_directory.restore_teacher(actor.school_id, teacher_id)
+    except TeacherNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Teacher not found") from error
 
 
 @router.get("/students", response_model=list[StudentSummaryResponse])

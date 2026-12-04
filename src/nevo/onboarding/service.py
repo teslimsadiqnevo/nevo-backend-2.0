@@ -36,6 +36,9 @@ from fastapi import HTTPException, status
 
 from nevo.billing.issuance import TERM_DATES_KEY
 from nevo.billing.service import quote_per_student
+from nevo.db.models.account import School
+from nevo.db.models.billing import Invoice
+from nevo.db.models.onboarding import OnboardingRow, SchoolOnboarding
 from nevo.domain.accounts.classes import academic_session, parse_class_name
 from nevo.domain.billing.entities import PerStudentQuote
 from nevo.domain.billing.vocabulary import PricingPlan, RateType
@@ -53,9 +56,6 @@ from nevo.domain.onboarding.vocabulary import OnboardingRowKind, OnboardingStage
 from nevo.subjects.teacher_import import LEGACY_SEPARATORS
 
 if TYPE_CHECKING:  # pragma: no cover - typing only, no runtime import cycle
-    from nevo.db.models.account import School
-    from nevo.db.models.billing import Invoice
-    from nevo.db.models.onboarding import OnboardingRow, SchoolOnboarding
     from nevo.onboarding.repositories import ActivationBatch, SqlAlchemyOnboardingRepository
 
 #: A school file is a spreadsheet exported as CSV. Anything larger than this

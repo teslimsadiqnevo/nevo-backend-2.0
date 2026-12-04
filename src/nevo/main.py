@@ -78,6 +78,7 @@ from nevo.api.teacher_assignments import router as teacher_assignment_router
 from nevo.api.transformation_metrics import router as transformation_metrics_router
 from nevo.api.written_consent import router as written_consent_router
 from nevo.ask_nevo.wiring import build_ask_nevo_service
+from nevo.assignments.wiring import build_assignment_service
 from nevo.attention_flags.wiring import build_attention_flag_detection_service
 from nevo.auth.config import AuthSettings
 from nevo.auth.parent_codes import ParentLoginCodes
@@ -207,6 +208,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.teacher_directory_service = build_teacher_directory_service(sessions)
     app.state.class_roster_service = build_class_roster_service(sessions)
     app.state.student_roster_service = build_student_roster_service(sessions)
+    app.state.assignment_service = build_assignment_service(sessions)
     app.state.shared_device_service = build_shared_device_service(sessions)
     app.state.email_delivery = ResendEmailDelivery(EmailSettings())
     app.state.notification_email_worker = NotificationEmailWorker(

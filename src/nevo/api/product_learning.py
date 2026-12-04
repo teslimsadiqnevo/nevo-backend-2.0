@@ -11,6 +11,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from fastapi import (
     APIRouter,
+    Depends,
     File,
     Form,
     HTTPException,
@@ -23,10 +24,12 @@ from fastapi import (
 from fastapi.responses import JSONResponse
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, JsonValue, model_validator
 from sqlalchemy import delete, func, or_, select, text
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.access import accessible_lessons
+from nevo.assignments.errors import AssignmentNotFoundError
+from nevo.assignments.service import AssignmentService
+from nevo.domain.assignments.entities import AssignmentCreateRequest
 from nevo.api.auth import OptionalPrincipalDependency, PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.consent import StudentLearningConsent
@@ -107,7 +110,6 @@ from nevo.db.models.attention_flag import AttentionFlag, InterventionRecommendat
 from nevo.db.models.content import Lesson, LessonSegment
 from nevo.db.models.frontend_support import Concept, LessonAssignment, Message
 from nevo.db.models.learner_profile import LearnerProfile
-from nevo.db.models.mastery import StudentConceptScheduling
 from nevo.db.models.product import (
     LessonModule,
     LessonProgress,
@@ -163,6 +165,22 @@ from nevo.sso.service import SsoService
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["learning product"])
+
+
+def get_assignment_service(request: Request) -> AssignmentService:
+    service = getattr(request.app.state, "assignment_service", None)
+    if not isinstance(service, AssignmentService):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "service_unavailable",
+                "message": "Assignments are temporarily unavailable.",
+            },
+        )
+    return service
+
+
+AssignmentServiceDependency = Annotated[AssignmentService, Depends(get_assignment_service)]
 CONSENT_WITHDRAWN_RESPONSE = {
     403: {
         "description": (
@@ -1526,52 +1544,44 @@ async def edit_committed_lesson_structure(
     )
 
 
+def _assignment_response(record) -> dict[str, object]:
+    return {
+        "id": str(record.id),
+        "lesson": record.lesson,
+        "studentId": str(record.student_id),
+        "classId": str(record.class_id) if record.class_id else None,
+        "status": record.status,
+        "dueAt": record.due_at,
+        "availableFrom": record.available_from,
+        "note": record.note,
+        "cancellationReason": record.cancellation_reason,
+        "recallWithdrawn": record.recall_withdrawn,
+        "assignedById": str(record.assigned_by_id) if record.assigned_by_id else None,
+        "assignedByName": record.assigned_by_name,
+        "assignedAt": record.assigned_at,
+    }
+
+
 @router.get("/assignments", response_model=list[AssignmentResponse])
 async def assignments(
     principal: PrincipalDependency,
     session: DatabaseSession,
+    assignment_service: AssignmentServiceDependency,
     student_id: StudentFilter = None,
     class_id: ClassFilter = None,
 ) -> list[dict[str, object]]:
     actor = await require_school_actor(session, principal)
-    query = select(LessonAssignment, Lesson).join(Lesson, Lesson.id == LessonAssignment.lesson_id)
     if actor.role == UserRole.STUDENT:
-        query = query.where(
-            LessonAssignment.student_id == actor.id,
-            or_(
-                LessonAssignment.available_from.is_(None),
-                LessonAssignment.available_from <= datetime.now(UTC),
-            ),
-        )
+        records = await assignment_service.list_for_student(actor.id)
     else:
-        query = query.where(Lesson.school_id == actor.school_id)
         if student_id:
             await require_student_access(session, principal, student_id)
-            query = query.where(LessonAssignment.student_id == student_id)
         if class_id:
             await require_class_access(session, actor, class_id)
-            query = query.where(LessonAssignment.class_id == class_id)
-    rows = (await session.execute(query.order_by(LessonAssignment.assigned_at.desc()))).all()
-    # One query for every assigning teacher on the page, not one per row.
-    assigners = await _names_for(session, {item.teacher_id for item, _ in rows})
-    return [
-        {
-            "id": str(item.id),
-            "lesson": _lesson_summary(lesson),
-            "studentId": str(item.student_id),
-            "classId": str(item.class_id) if item.class_id else None,
-            "status": item.status,
-            "dueAt": item.due_at,
-            "availableFrom": item.available_from,
-            "note": item.note,
-            "cancellationReason": item.cancellation_reason,
-            "recallWithdrawn": item.recall_withdrawn,
-            "assignedById": str(item.teacher_id) if item.teacher_id else None,
-            "assignedByName": assigners.get(item.teacher_id),
-            "assignedAt": item.assigned_at,
-        }
-        for item, lesson in rows
-    ]
+        records = await assignment_service.list_for_school(
+            actor.school_id, student_id=student_id, class_id=class_id
+        )
+    return [_assignment_response(record) for record in records]
 
 
 @router.get("/uploads/import-config", response_model=CloudImportConfigResponse)
@@ -1697,6 +1707,7 @@ async def create_assignments(
     payload: AssignmentCreate,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    assignment_service: AssignmentServiceDependency,
 ) -> dict[str, object]:
     actor = await require_school_actor(
         session,
@@ -1727,49 +1738,21 @@ async def create_assignments(
     ):
         raise HTTPException(status_code=404, detail="Lesson not found")
     await require_approved_lessons(session, lessons_by_id.keys())
-    rows = [
-        {
-            "lesson_id": lesson_id,
-            "student_id": student_id,
-            "teacher_id": actor.id,
-            "class_id": payload.class_id,
-            "assignment_type": "class" if payload.class_id else "student",
-            "due_at": payload.due_at,
-            "available_from": payload.available_from,
-            "note": payload.note,
-        }
-        for lesson_id in payload.lesson_ids
-        for student_id in student_ids
-    ]
-    # Idempotent on (lesson, student, availableFrom): a client retrying a
-    # partially failed fan-out re-sends rows that already landed, and those
-    # must not become duplicates. Newly inserted ids come back from the
-    # insert; the rest are read back, so the caller always receives the full
-    # set of assignments its request is responsible for.
-    inserted = (
-        await session.scalars(
-            insert(LessonAssignment)
-            .values(rows)
-            .on_conflict_do_nothing(
-                index_elements=["lesson_id", "student_id", "available_from"],
-            )
-            .returning(LessonAssignment.id)
-        )
-    ).all()
-    existing = (
-        await session.scalars(
-            select(LessonAssignment.id).where(
-                LessonAssignment.lesson_id.in_(payload.lesson_ids),
-                LessonAssignment.student_id.in_(student_ids),
-                LessonAssignment.available_from.is_not_distinct_from(payload.available_from),
-            )
-        )
-    ).all()
-    await session.commit()
+    result = await assignment_service.create(
+        AssignmentCreateRequest(
+            lesson_ids=tuple(payload.lesson_ids),
+            student_ids=frozenset(student_ids),
+            class_id=payload.class_id,
+            due_at=payload.due_at,
+            available_from=payload.available_from,
+            note=payload.note,
+        ),
+        teacher_id=actor.id,
+    )
     return {
-        "assignmentIds": [str(item) for item in existing],
-        "createdCount": len(inserted),
-        "duplicateCount": len(existing) - len(inserted),
+        "assignmentIds": [str(item) for item in result.assignment_ids],
+        "createdCount": result.created_count,
+        "duplicateCount": result.duplicate_count,
     }
 
 
@@ -1779,26 +1762,26 @@ async def update_assignment(
     payload: AssignmentPatch,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    assignment_service: AssignmentServiceDependency,
 ) -> dict[str, object]:
     actor = await require_school_actor(
         session, principal, roles={UserRole.TEACHER, UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}
     )
-    record = await session.get(LessonAssignment, assignment_id)
-    lesson = await session.get(Lesson, record.lesson_id) if record else None
-    if record is None or lesson is None or lesson.school_id != actor.school_id:
-        raise HTTPException(status_code=404, detail="Assignment not found")
-    if payload.due_at is not None:
-        record.due_at = payload.due_at
-    if payload.available_from is not None:
-        record.available_from = payload.available_from
-    if payload.status is not None:
-        record.status = payload.status
-    await session.commit()
+    try:
+        updated = await assignment_service.update(
+            assignment_id,
+            school_id=actor.school_id,
+            due_at=payload.due_at,
+            available_from=payload.available_from,
+            status=payload.status,
+        )
+    except AssignmentNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Assignment not found") from error
     return {
-        "id": str(record.id),
-        "status": record.status,
-        "dueAt": record.due_at,
-        "availableFrom": record.available_from,
+        "id": str(updated.id),
+        "status": updated.status,
+        "dueAt": updated.due_at,
+        "availableFrom": updated.available_from,
     }
 
 
@@ -1808,27 +1791,17 @@ async def cancel_assignment(
     payload: AssignmentCancelRequest,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    assignment_service: AssignmentServiceDependency,
 ) -> None:
     actor = await require_school_actor(
         session, principal, roles={UserRole.TEACHER, UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}
     )
-    record = await session.get(LessonAssignment, assignment_id)
-    lesson = await session.get(Lesson, record.lesson_id) if record else None
-    if record is None or lesson is None or lesson.school_id != actor.school_id:
-        raise HTTPException(status_code=404, detail="Assignment not found")
-    retraction = payload.reason in {"wrong_content", "wrong_class", "assigned_in_error"}
-    record.status = AssignmentStatus.CANCELLED
-    record.cancellation_reason = payload.reason
-    record.recall_withdrawn = retraction
-    if retraction:
-        concept_ids = select(Concept.id).where(Concept.lesson_id == record.lesson_id)
-        await session.execute(
-            delete(StudentConceptScheduling).where(
-                StudentConceptScheduling.student_id == record.student_id,
-                StudentConceptScheduling.concept_id.in_(concept_ids),
-            )
+    try:
+        await assignment_service.cancel(
+            assignment_id, school_id=actor.school_id, reason=payload.reason
         )
-    await session.commit()
+    except AssignmentNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Assignment not found") from error
 
 
 async def _resume_point(

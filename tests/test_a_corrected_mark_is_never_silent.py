@@ -18,6 +18,7 @@ import inspect
 from nevo.api import insights
 from nevo.api.insights import MarkOverrideWrite
 from nevo.db.models.mark_override import LessonMarkOverride
+from nevo.insights.repositories import SqlAlchemyInsightsRepository
 
 
 def test_a_reason_is_required_and_not_a_formality() -> None:
@@ -77,7 +78,7 @@ def test_only_school_staff_can_change_a_mark() -> None:
 
 def test_another_childs_attempt_reads_as_absent_not_forbidden() -> None:
     """A 403 would confirm the attempt exists."""
-    source = inspect.getsource(insights.correct_a_mark)
+    source = inspect.getsource(SqlAlchemyInsightsRepository.correct_a_mark)
     assert "attempt.student_id != student_id" in source
     assert '"attempt_not_found"' in source
 
@@ -85,15 +86,15 @@ def test_another_childs_attempt_reads_as_absent_not_forbidden() -> None:
 def test_the_attempt_itself_carries_the_corrected_mark() -> None:
     """Everything downstream reads `correct`; it must not have to know about
     overrides to be right."""
-    source = inspect.getsource(insights.correct_a_mark)
-    assert "attempt.correct = payload.correct" in source
+    source = inspect.getsource(SqlAlchemyInsightsRepository.correct_a_mark)
+    assert "attempt.correct = correct" in source
     # And the previous value is captured before it is overwritten.
     assert source.index("previous = attempt.correct") < source.index(
-        "attempt.correct = payload.correct"
+        "attempt.correct = correct"
     )
 
 
 def test_an_override_that_changes_nothing_is_refused() -> None:
-    source = inspect.getsource(insights.correct_a_mark)
-    assert "attempt.correct is payload.correct" in source
+    source = inspect.getsource(SqlAlchemyInsightsRepository.correct_a_mark)
+    assert "attempt.correct is correct" in source
     assert '"mark_unchanged"' in source

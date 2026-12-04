@@ -75,7 +75,8 @@ from nevo.api.permissions import (
     public_permission_error,
 )
 from nevo.api.privacy import validate_signal_privacy
-from nevo.api.product_admin import merge_preferences
+from nevo.personal_settings.errors import LearningStyleNotStoredError
+from nevo.personal_settings.service import merge_preferences
 from nevo.api.product_common import (
     actor_user,
     can_access_student,
@@ -3620,7 +3621,16 @@ async def update_settings(
     incoming = payload.model_extra or {}
     if "avatarTone" in incoming:
         user.avatar_tone = str(incoming["avatarTone"] or "").strip()[:40] or None
-    user.preferences = merge_preferences(user.preferences, incoming)
+    try:
+        user.preferences = merge_preferences(user.preferences, incoming)
+    except LearningStyleNotStoredError:
+        raise HTTPException(
+            422,
+            detail={
+                "code": "learning_style_not_stored",
+                "message": "Learning-format preferences are not stored on an account.",
+            },
+        ) from None
     await session.commit()
     return SettingsResponse(settings={"userId": str(user.id), "preferences": user.preferences})
 

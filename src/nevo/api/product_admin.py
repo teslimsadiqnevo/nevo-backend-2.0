@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -55,7 +55,6 @@ from nevo.db.models.permission import Admin, LearningSupportGrant
 from nevo.db.models.product import (
     DpaAcceptance,
     EnrollmentHistory,
-    FeedbackSubmission,
     NotificationPreference,
 )
 from nevo.db.models.signal_event import LessonSession
@@ -80,6 +79,9 @@ from nevo.domain.accounts.vocabulary import (
 )
 from nevo.domain.consent.vocabulary import ParentContactMethod
 from nevo.domain.permissions.vocabulary import AdminAccessLevel
+from nevo.feedback.service import FeedbackService
+from nevo.personal_settings.errors import LearningStyleNotStoredError
+from nevo.personal_settings.service import PersonalSettingsService
 from nevo.retention.anonymisation import anonymise_student
 from nevo.subjects.resolution import (
     display_names,
@@ -94,6 +96,44 @@ router = APIRouter(prefix="/api/v1", tags=["school administration"])
 SearchQuery = Annotated[str | None, Query(max_length=100)]
 ClassFilter = Annotated[UUID | None, Query(alias="classId")]
 InactiveFilter = Annotated[bool, Query(alias="includeInactive")]
+
+
+def get_personal_settings_service(request: Request) -> PersonalSettingsService:
+    service = getattr(request.app.state, "personal_settings_service", None)
+    if not isinstance(service, PersonalSettingsService):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "service_unavailable",
+                "message": "Settings are temporarily unavailable.",
+            },
+        )
+    return service
+
+
+PersonalSettingsServiceDependency = Annotated[
+    PersonalSettingsService,
+    Depends(get_personal_settings_service),
+]
+
+
+def get_feedback_service(request: Request) -> FeedbackService:
+    service = getattr(request.app.state, "feedback_service", None)
+    if not isinstance(service, FeedbackService):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "service_unavailable",
+                "message": "Feedback is temporarily unavailable.",
+            },
+        )
+    return service
+
+
+FeedbackServiceDependency = Annotated[
+    FeedbackService,
+    Depends(get_feedback_service),
+]
 
 
 class StudentSignInDetailResponse(CamelResponse):
@@ -2110,10 +2150,12 @@ def _known_category(value: str) -> NotificationCategory | None:
 async def personal_settings(
     principal: PrincipalDependency,
     session: DatabaseSession,
+    settings_service: PersonalSettingsServiceDependency,
 ) -> dict[str, object]:
     user = await actor_user(session, principal)
-    preferences = {**dict(user.preferences), "avatarTone": user.avatar_tone}
-    return {"userId": str(user.id), "preferences": preferences}
+    snapshot = await settings_service.settings_for(user.id)
+    preferences = {**snapshot.preferences, "avatarTone": snapshot.avatar_tone}
+    return {"userId": str(snapshot.user_id), "preferences": preferences}
 
 
 @router.put("/settings/me", response_model=PersonalSettingsResponse)
@@ -2121,6 +2163,7 @@ async def update_personal_settings(
     payload: PersonalSettingsWrite,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    settings_service: PersonalSettingsServiceDependency,
 ) -> dict[str, object]:
     """Merge preferences into what is stored.
 
@@ -2129,31 +2172,18 @@ async def update_personal_settings(
     every key the other had set.
     """
     user = await actor_user(session, principal)
-    if "avatarTone" in payload.preferences:
-        user.avatar_tone = str(payload.preferences["avatarTone"] or "").strip()[:40] or None
-    user.preferences = merge_preferences(user.preferences, payload.preferences)
-    await session.commit()
-    preferences = {**dict(user.preferences), "avatarTone": user.avatar_tone}
-    return {"userId": str(user.id), "preferences": preferences}
-
-
-def merge_preferences(
-    stored: dict[str, object],
-    incoming: dict[str, object],
-) -> dict[str, object]:
-    """One rule for both settings paths. Null removes a key."""
-    from nevo.domain.learner_profiles.vocabulary import contains_learning_style
-
-    if contains_learning_style(incoming):
+    try:
+        snapshot = await settings_service.update_settings(user.id, payload.preferences)
+    except LearningStyleNotStoredError:
         raise HTTPException(
             422,
             detail={
                 "code": "learning_style_not_stored",
                 "message": "Learning-format preferences are not stored on an account.",
             },
-        )
-    merged = {**dict(stored), **incoming}
-    return {key: value for key, value in merged.items() if value is not None}
+        ) from None
+    preferences = {**snapshot.preferences, "avatarTone": snapshot.avatar_tone}
+    return {"userId": str(snapshot.user_id), "preferences": preferences}
 
 
 @router.post("/feedback", status_code=status.HTTP_201_CREATED)
@@ -2161,10 +2191,11 @@ async def submit_feedback(
     payload: FeedbackRequest,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    feedback_service: FeedbackServiceDependency,
 ) -> dict[str, str]:
     user = await actor_user(session, principal)
     account_ref = hashlib.sha256(str(user.id).encode()).hexdigest()[:16]
-    record = FeedbackSubmission(
+    record = await feedback_service.submit(
         account_ref=account_ref,
         school_id=user.school_id,
         role=user.role.value,
@@ -2172,8 +2203,6 @@ async def submit_feedback(
         note=payload.note,
         context=payload.context,
     )
-    session.add(record)
-    await session.commit()
     return {"id": str(record.id), "status": record.status}
 
 
@@ -2181,17 +2210,12 @@ async def submit_feedback(
 async def ops_feedback(
     principal: PrincipalDependency,
     session: DatabaseSession,
+    feedback_service: FeedbackServiceDependency,
 ) -> list[dict[str, object]]:
     user = await actor_user(session, principal)
     if user.role is not UserRole.OTHER_ADMIN:
         raise HTTPException(status_code=403, detail="Ops access required")
-    rows = (
-        await session.scalars(
-            select(FeedbackSubmission)
-            .where(FeedbackSubmission.school_id == user.school_id)
-            .order_by(FeedbackSubmission.created_at.desc())
-        )
-    ).all()
+    rows = await feedback_service.list_for_school(user.school_id)
     return [
         {
             "id": str(item.id),
@@ -2211,24 +2235,15 @@ async def ops_feedback(
 async def ops_overview(
     principal: PrincipalDependency,
     session: DatabaseSession,
+    feedback_service: FeedbackServiceDependency,
 ) -> dict[str, object]:
     user = await actor_user(session, principal)
     if user.role is not UserRole.OTHER_ADMIN:
         raise HTTPException(status_code=403, detail="Ops access required")
+    overview = await feedback_service.ops_overview(user.school_id)
     return {
-        "schools": 1,
-        "activeUsers": await session.scalar(
-            select(func.count(User.id)).where(
-                User.school_id == user.school_id,
-                User.status == UserStatus.ACTIVE,
-            )
-        )
-        or 0,
-        "lessonSessions": await session.scalar(
-            select(func.count(LessonSession.id))
-            .join(User, User.id == LessonSession.student_id)
-            .where(User.school_id == user.school_id)
-        )
-        or 0,
-        "rawTouchSignalsExposed": 0,
+        "schools": overview.schools,
+        "activeUsers": overview.active_users,
+        "lessonSessions": overview.lesson_sessions,
+        "rawTouchSignalsExposed": overview.raw_touch_signals_exposed,
     }

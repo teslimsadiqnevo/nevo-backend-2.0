@@ -50,12 +50,10 @@ from nevo.consent.service import DEFAULT_REQUESTED_CONSENT
 from nevo.db.models.account import Class, School, StudentClassEnrollment, User
 from nevo.db.models.auth import AuthAuditEvent, AuthSession
 from nevo.db.models.consent import ParentLink
-from nevo.db.models.frontend_support import Notification
 from nevo.db.models.permission import Admin, LearningSupportGrant
 from nevo.db.models.product import (
     DpaAcceptance,
     EnrollmentHistory,
-    NotificationPreference,
 )
 from nevo.db.models.signal_event import LessonSession
 from nevo.db.models.subject import SchoolSubject, TeacherSubject
@@ -73,13 +71,14 @@ from nevo.domain.accounts.classes import (
 )
 from nevo.domain.accounts.vocabulary import (
     AuthMethod,
-    NotificationCategory,
     UserRole,
     UserStatus,
 )
 from nevo.domain.consent.vocabulary import ParentContactMethod
 from nevo.domain.permissions.vocabulary import AdminAccessLevel
 from nevo.feedback.service import FeedbackService
+from nevo.notification_inbox.errors import NotificationNotFoundError
+from nevo.notification_inbox.service import NotificationInboxService
 from nevo.personal_settings.errors import LearningStyleNotStoredError
 from nevo.personal_settings.service import PersonalSettingsService
 from nevo.retention.anonymisation import anonymise_student
@@ -133,6 +132,25 @@ def get_feedback_service(request: Request) -> FeedbackService:
 FeedbackServiceDependency = Annotated[
     FeedbackService,
     Depends(get_feedback_service),
+]
+
+
+def get_notification_inbox_service(request: Request) -> NotificationInboxService:
+    service = getattr(request.app.state, "notification_inbox_service", None)
+    if not isinstance(service, NotificationInboxService):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "service_unavailable",
+                "message": "Notifications are temporarily unavailable.",
+            },
+        )
+    return service
+
+
+NotificationInboxServiceDependency = Annotated[
+    NotificationInboxService,
+    Depends(get_notification_inbox_service),
 ]
 
 
@@ -2000,83 +2018,49 @@ async def clear_student_pin(
 @router.get("/notifications/unread-exists")
 async def unread_exists(
     principal: PrincipalDependency,
-    session: DatabaseSession,
+    inbox_service: NotificationInboxServiceDependency,
 ) -> dict[str, bool]:
-    exists = await session.scalar(
-        select(Notification.id)
-        .where(
-            Notification.recipient_id == principal.user_id,
-            Notification.read.is_(False),
-            Notification.archived_at.is_(None),
-        )
-        .limit(1)
-    )
-    return {"unread": exists is not None}
+    return {"unread": await inbox_service.unread_exists(principal.user_id)}
 
 
 @router.post("/notifications/read-all", status_code=204)
 async def read_all_notifications(
     principal: PrincipalDependency,
-    session: DatabaseSession,
+    inbox_service: NotificationInboxServiceDependency,
 ) -> None:
-    records = (
-        await session.scalars(
-            select(Notification).where(
-                Notification.recipient_id == principal.user_id,
-                Notification.read.is_(False),
-            )
-        )
-    ).all()
-    for record in records:
-        record.read = True
-    await session.commit()
+    await inbox_service.mark_all_read(principal.user_id)
 
 
 @router.post("/notifications/{notification_id}/archive", status_code=204)
 async def archive_notification(
     notification_id: UUID,
     principal: PrincipalDependency,
-    session: DatabaseSession,
+    inbox_service: NotificationInboxServiceDependency,
 ) -> None:
-    record = await session.get(Notification, notification_id)
-    if record is None or record.recipient_id != principal.user_id:
-        raise HTTPException(status_code=404, detail="Notification not found")
-    record.archived_at = datetime.now(UTC)
-    await session.commit()
+    try:
+        await inbox_service.archive(principal.user_id, notification_id)
+    except NotificationNotFoundError:
+        raise HTTPException(status_code=404, detail="Notification not found") from None
 
 
 @router.post("/notifications/{notification_id}/restore", status_code=204)
 async def restore_notification(
     notification_id: UUID,
     principal: PrincipalDependency,
-    session: DatabaseSession,
+    inbox_service: NotificationInboxServiceDependency,
 ) -> None:
-    result = await session.execute(
-        update(Notification)
-        .where(
-            Notification.id == notification_id,
-            Notification.recipient_id == principal.user_id,
-        )
-        .values(archived_at=None)
-    )
-    # CursorResult carries rowcount; the Result the stubs promise does not.
-    if result.rowcount == 0:  # type: ignore[attr-defined]
-        raise HTTPException(status_code=404, detail="Notification not found")
-    await session.commit()
+    try:
+        await inbox_service.restore(principal.user_id, notification_id)
+    except NotificationNotFoundError:
+        raise HTTPException(status_code=404, detail="Notification not found") from None
 
 
 @router.get("/notification-preferences", response_model=list[NotificationPreferenceResponse])
 async def notification_preferences(
     principal: PrincipalDependency,
-    session: DatabaseSession,
+    inbox_service: NotificationInboxServiceDependency,
 ) -> list[dict[str, object]]:
-    records = (
-        await session.scalars(
-            select(NotificationPreference).where(
-                NotificationPreference.user_id == principal.user_id
-            )
-        )
-    ).all()
+    records = await inbox_service.preferences(principal.user_id)
     return [
         {"category": item.category, "inApp": item.in_app, "email": item.email} for item in records
     ]
@@ -2089,7 +2073,7 @@ async def notification_preferences(
 async def update_notification_preferences(
     payload: PreferenceWriteList,
     principal: PrincipalDependency,
-    session: DatabaseSession,
+    inbox_service: NotificationInboxServiceDependency,
 ) -> dict[str, object]:
     """Save notification preferences, row by row.
 
@@ -2098,52 +2082,18 @@ async def update_notification_preferences(
     all-or-nothing meant one unrecognised category discarded the user's other,
     valid changes with nothing saved and nothing to show for it.
     """
-    existing = {
-        record.category: record
-        for record in (
-            await session.scalars(
-                select(NotificationPreference).where(
-                    NotificationPreference.user_id == principal.user_id
-                )
-            )
-        ).all()
-    }
-    saved: list[NotificationCategory] = []
-    rejected: list[dict[str, str]] = []
-    for item in payload:
-        category = _known_category(item.category)
-        if category is None:
-            rejected.append(
-                {
-                    "category": str(item.category),
-                    "reason": "unknown_category",
-                }
-            )
-            continue
-        record = existing.get(category)
-        if record is None:
-            record = NotificationPreference(
-                user_id=principal.user_id,
-                category=category,
-            )
-            session.add(record)
-            existing[category] = record
-        record.in_app = item.in_app
-        record.email = item.email
-        saved.append(category)
-    await session.commit()
+    records, outcome = await inbox_service.update_preferences(
+        principal.user_id,
+        [(str(item.category), item.in_app, item.email) for item in payload],
+    )
     return {
-        "preferences": await notification_preferences(principal, session),
-        "savedCount": len(saved),
-        "rejected": rejected,
+        "preferences": [
+            {"category": item.category, "inApp": item.in_app, "email": item.email}
+            for item in records
+        ],
+        "savedCount": len(outcome.saved),
+        "rejected": outcome.rejected,
     }
-
-
-def _known_category(value: str) -> NotificationCategory | None:
-    try:
-        return NotificationCategory(value)
-    except ValueError:
-        return None
 
 
 @router.get("/settings/me", response_model=PersonalSettingsResponse)

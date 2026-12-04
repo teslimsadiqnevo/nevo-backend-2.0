@@ -110,10 +110,10 @@ async def test_a_withdraw_link_withdraws_its_one_consent_once_within_seven_days(
         assert read.state == "usable"
         assert read.consent_type is ConsentType.DATA_PROCESSING
         assert read.stops_access is True
-        assert read.expires_at == ISSUED + timedelta(days=7)
+        assert read.expires_at == ISSUED + timedelta(days=30)
 
         # Seven days to the second is too late; just before is not.
-        clock.now = ISSUED + timedelta(days=7)
+        clock.now = ISSUED + timedelta(days=30)
         async with sessions() as session:
             assert (await inspect_withdraw_link(withdraw_token, service, session)).state == (
                 "expired"

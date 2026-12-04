@@ -1044,7 +1044,7 @@ async def inspect_withdraw_link(
     responses={
         404: {"description": "withdraw_link_not_found"},
         409: {"description": "withdraw_link_used, or consent_already_withdrawn"},
-        410: {"description": "withdraw_link_expired: seven days have passed"},
+        410: {"description": "withdraw_link_expired: thirty days have passed"},
     },
 )
 async def use_parent_withdraw_link(
@@ -1053,7 +1053,7 @@ async def use_parent_withdraw_link(
     session: DatabaseSession,
     payload: WithdrawLinkRequest | None = None,
 ) -> WithdrawLinkResponse:
-    """Withdraw the one consent this link names. Single use, seven days (L40).
+    """Withdraw the one consent this link names. Single use, thirty days (L40, 4 Dec).
 
     Does what withdrawing from the parent's account does: the consent is
     withdrawn, the child is suspended when it is the consent learning needs,

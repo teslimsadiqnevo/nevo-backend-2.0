@@ -16,21 +16,24 @@ not exist.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from nevo.consent.service import PARENT_CONSENT_LIFETIME
 from nevo.db.models.account import ConsentRecord, User
 from nevo.db.models.consent import ConsentWithdrawLink, ParentLink
 from nevo.db.models.product import ParentDataRequest
 from nevo.domain.accounts.vocabulary import ConsentStatus, ConsentType, UserStatus
 from nevo.domain.consent.vocabulary import REQUIRED_LEARNING_CONSENT, ParentRightType
 
-#: L40: seven days.
-WITHDRAW_LINK_LIFETIME = timedelta(days=7)
+#: Lydia, 4 Dec: thirty days, the consent link's own life, so the system has
+#: one number rather than two. It also covers a parent who chose "Maybe
+#: later" and has no account to withdraw from yet. (L40 had seven.)
+WITHDRAW_LINK_LIFETIME = PARENT_CONSENT_LIFETIME
 
 
 class WithdrawLinkState(StrEnum):

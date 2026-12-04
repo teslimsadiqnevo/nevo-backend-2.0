@@ -65,7 +65,7 @@ async def _consent(*, path: str | None, monkeypatch: pytest.MonkeyPatch) -> uuid
     return queued.invitation_id
 
 
-async def test_the_receipt_carries_a_seven_day_link(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_the_receipt_carries_a_thirty_day_link(monkeypatch: pytest.MonkeyPatch) -> None:
     invitation_id = await _consent(path="/parent/withdraw", monkeypatch=monkeypatch)
     connection = await asyncpg.connect(asyncpg_url())
     try:
@@ -83,7 +83,7 @@ async def test_the_receipt_carries_a_seven_day_link(monkeypatch: pytest.MonkeyPa
     finally:
         await connection.close()
     assert receipt_url.startswith("https://app.nevo.test/parent/withdraw/")
-    assert expires_at == NOW + timedelta(days=7)
+    assert expires_at == NOW + timedelta(days=30)
 
 
 async def test_no_link_is_sent_while_the_page_is_unconfirmed(

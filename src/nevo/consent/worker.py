@@ -75,12 +75,13 @@ def consent_html(consent_url: str, child_name: str | None = None) -> str:
     )
 
 
-#: The receipt's withdraw line. Drafted, not yet approved by Lydia: it is
-#: sent only once the app's withdraw page is confirmed (PARENT_WITHDRAW_PATH),
-#: which is when she reviews it. Until then a receipt carries no link.
+#: The receipt's withdraw line, Lydia's words (4 Dec). The permanent route
+#: goes first so a skimming parent never reads the link's life as a limit on
+#: the right. Sent only once the app's withdraw page is confirmed
+#: (PARENT_WITHDRAW_PATH); until then a receipt carries no link.
 WITHDRAW_LINE = (
-    "To withdraw this consent, use this link within 7 days: {url} "
-    "After that, you can withdraw at any time from your Nevo parent account."
+    "You can withdraw this consent at any time from your Nevo parent account, "
+    "or from this link for the next 30 days: {url}"
 )
 
 
@@ -109,7 +110,7 @@ def receipt_message(withdraw_url: str = "") -> str:
     It carried no link, as one more thing to forward or phish. Lydia's L40
     (2 Dec) puts the withdraw link in it: withdrawing must never depend on
     finding an old email, nor on a link that consenting has used up. The
-    link withdraws one consent, once, within seven days.
+    link withdraws one consent, once, within thirty days.
     """
     middle = (
         WITHDRAW_LINE.format(url=withdraw_url)

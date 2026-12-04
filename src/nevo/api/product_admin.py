@@ -62,12 +62,9 @@ from nevo.domain.accounts.age_bands import (
     band_for_date_of_birth,
     coerce_band,
 )
-from nevo.domain.accounts.classes import (
-    academic_session,
-    normalise_class_name,
-    parse_class_name,
-    school_academic_session,
-)
+from nevo.class_roster.errors import ClassNotFoundError, DuplicateClassError
+from nevo.class_roster.service import ClassRosterService
+from nevo.domain.class_roster.entities import ClassWriteRequest
 from nevo.domain.accounts.vocabulary import (
     AuthMethod,
     UserRole,
@@ -193,6 +190,25 @@ def get_notification_inbox_service(request: Request) -> NotificationInboxService
 NotificationInboxServiceDependency = Annotated[
     NotificationInboxService,
     Depends(get_notification_inbox_service),
+]
+
+
+def get_class_roster_service(request: Request) -> ClassRosterService:
+    service = getattr(request.app.state, "class_roster_service", None)
+    if not isinstance(service, ClassRosterService):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "service_unavailable",
+                "message": "Classes are temporarily unavailable.",
+            },
+        )
+    return service
+
+
+ClassRosterServiceDependency = Annotated[
+    ClassRosterService,
+    Depends(get_class_roster_service),
 ]
 
 
@@ -674,93 +690,6 @@ class ClassOptionsResponse(CamelResponse):
     default_academic_session: str
 
 
-@router.get("/classes/options", response_model=ClassOptionsResponse)
-async def class_options(
-    principal: PrincipalDependency,
-    session: DatabaseSession,
-) -> ClassOptionsResponse:
-    """Option lists for a class's section and academic session. S5 R10."""
-
-    user = await require_school_actor(session, principal)
-    default = await _default_session(session, user)
-    used = (
-        await session.execute(
-            select(Class.section, Class.academic_session).where(
-                Class.school_id == user.school_id, Class.archived_at.is_(None)
-            )
-        )
-    ).all()
-    sections = list("ABCDEF")
-    for section, _ in used:
-        tidy = (section or "").strip().upper()
-        if tidy and tidy not in sections:
-            sections.append(tidy)
-    try:
-        start = int(default.split("/")[0])
-    except ValueError:
-        start = int(academic_session(datetime.now(UTC).date()).split("/")[0])
-    years = {f"{year}/{year + 1}" for year in (start - 1, start, start + 1)}
-    years.update(item for _, item in used if item)
-    return ClassOptionsResponse(
-        sections=sections,
-        academic_sessions=sorted(years, reverse=True),
-        default_academic_session=default,
-    )
-
-
-@router.get("/classes", response_model=list[ClassSummaryResponse])
-async def list_classes(
-    principal: PrincipalDependency,
-    session: DatabaseSession,
-    include_archived: bool = Query(False, alias="includeArchived"),
-) -> list[dict[str, object]]:
-    user = await require_school_actor(session, principal)
-    query = select(Class).where(Class.school_id == user.school_id)
-    if not include_archived:
-        query = query.where(Class.archived_at.is_(None))
-    classes = (await session.scalars(query.order_by(Class.name))).all()
-    # Two aggregates for the whole page rather than two queries per class.
-    # A school with forty classes was issuing eighty-one queries to render
-    # the list every admin opens.
-    class_ids = [item.id for item in classes]
-    counts = await _student_counts(session, class_ids)
-    teachers = await _teachers_by_class(session, class_ids)
-    # The class's own scheme of work, which is authoritative for it. It used
-    # to be derived from the subjects of lessons already assigned, so a class
-    # with nothing assigned read as having no subjects at all. SCRUM-194.
-    subjects_by_class = await subjects_for_classes(session, class_ids)
-    # One school fetch for the whole page, not one per class. The term is the
-    # same for every class in it, and this route already learned that lesson
-    # the hard way at eighty-one queries. T11.
-    from nevo.api.onboarding import _current_term_label
-
-    school = await session.get(School, user.school_id)
-    term = _current_term_label(school) if school is not None else None
-    result: list[dict[str, object]] = []
-    for item in classes:
-        student_count = counts.get(item.id, 0)
-        subjects = subjects_by_class.get(item.id, [])
-        result.append(
-            {
-                "id": str(item.id),
-                "name": item.name,
-                "code": item.class_code,
-                "yearGroup": item.year_group,
-                "section": item.section,
-                "academicSession": item.academic_session,
-                "term": term,
-                "capacity": item.capacity,
-                "source": item.source,
-                "subjects": subjects,
-                "studentCount": student_count or 0,
-                "teachers": teachers.get(item.id, []),
-                "teacherCount": len(teachers.get(item.id, [])),
-                "archivedAt": item.archived_at,
-            }
-        )
-    return result
-
-
 def _school_of(user: User) -> UUID:
     """The actor's school, narrowed.
 
@@ -781,75 +710,78 @@ def _school_of(user: User) -> UUID:
     return user.school_id
 
 
-def _class_row(
-    payload: ClassWrite,
-    *,
-    school_id: UUID | None,
-    source: str = "manual",
-    default_session: str | None = None,
-) -> Class:
-    """One class, with the parts of its name it did not have to be told.
-
-    "JSS 2A" carries its year group and its section, and a school typing one
-    field should not have to repeat them into three.
-    """
-
-    parsed = parse_class_name(payload.name)
-    return Class(
-        school_id=school_id,
-        name=parsed.name,
-        year_group=payload.year_group or parsed.year_group,
-        section=payload.section or parsed.section,
-        academic_session=(
-            payload.academic_session
-            or default_session
-            or academic_session(datetime.now(UTC).date())
-        ),
+def _class_write_request(payload: ClassWrite) -> ClassWriteRequest:
+    return ClassWriteRequest(
+        name=payload.name,
+        year_group=payload.year_group,
+        section=payload.section,
+        academic_session=payload.academic_session,
         capacity=payload.capacity,
-        class_code=secrets.token_hex(3).upper(),
-        source=source,
+        subjects=payload.subjects,
+        fields_set=frozenset(payload.model_fields_set),
     )
 
 
-async def _existing_class_name(
-    session: AsyncSession,
-    *,
-    school_id: UUID | None,
-    row: Class,
-) -> Class | None:
-    """The live class this one would collide with, if there is one."""
-
-    existing: Class | None = await session.scalar(
-        select(Class).where(
-            Class.school_id == school_id,
-            Class.academic_session == row.academic_session,
-            Class.normalised_name == normalise_class_name(row.name),
-            Class.archived_at.is_(None),
-        )
-    )
-    return existing
-
-
-async def _default_session(session: AsyncSession, user: User) -> str:
-    """The school's academic-year default, or the year today falls in. L75."""
-
-    school = await session.get(School, user.school_id)
-    return school_academic_session(
-        school.academic_config if school is not None else None, datetime.now(UTC).date()
-    )
-
-
-def _duplicate_class_detail(row: Class, existing: Class) -> dict[str, object]:
+def _duplicate_class_detail(error: DuplicateClassError) -> dict[str, object]:
     return {
         "code": "class_already_exists",
-        "message": (
-            f"{existing.name} already exists for {existing.academic_session}."
-            " Rename this one, or open the existing class."
-        ),
-        "classId": str(existing.id),
-        "name": row.name,
-        "academicSession": row.academic_session,
+        "message": error.public_message,
+        "classId": str(error.existing_id),
+        "name": error.attempted_name,
+        "academicSession": error.existing_academic_session,
     }
+
+
+@router.get("/classes/options", response_model=ClassOptionsResponse)
+async def class_options(
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+    class_roster: ClassRosterServiceDependency,
+) -> ClassOptionsResponse:
+    """Option lists for a class's section and academic session. S5 R10."""
+
+    user = await require_school_actor(session, principal)
+    options = await class_roster.class_options(_school_of(user))
+    return ClassOptionsResponse(
+        sections=options.sections,
+        academic_sessions=options.academic_sessions,
+        default_academic_session=options.default_academic_session,
+    )
+
+
+@router.get("/classes", response_model=list[ClassSummaryResponse])
+async def list_classes(
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+    class_roster: ClassRosterServiceDependency,
+    include_archived: bool = Query(False, alias="includeArchived"),
+) -> list[dict[str, object]]:
+    user = await require_school_actor(session, principal)
+    classes = await class_roster.list_classes(
+        _school_of(user), include_archived=include_archived
+    )
+    return [
+        {
+            "id": str(item.id),
+            "name": item.name,
+            "code": item.code,
+            "yearGroup": item.year_group,
+            "section": item.section,
+            "academicSession": item.academic_session,
+            "term": item.term,
+            "capacity": item.capacity,
+            "source": item.source,
+            "subjects": item.subjects,
+            "studentCount": item.student_count,
+            "teachers": [
+                {"id": str(teacher.id), "name": teacher.name, "role": teacher.role}
+                for teacher in item.teachers
+            ],
+            "teacherCount": len(item.teachers),
+            "archivedAt": item.archived_at,
+        }
+        for item in classes
+    ]
 
 
 @router.post("/classes", response_model=IdCodeResponse, status_code=status.HTTP_201_CREATED)
@@ -857,33 +789,23 @@ async def create_class(
     payload: ClassWrite,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    class_roster: ClassRosterServiceDependency,
 ) -> dict[str, object]:
     user = await require_school_actor(
         session, principal, roles={UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}
     )
-    school_class = _class_row(
-        payload, school_id=user.school_id, default_session=await _default_session(session, user)
-    )
-    existing = await _existing_class_name(session, school_id=user.school_id, row=school_class)
-    if existing is not None:
+    try:
+        created = await class_roster.create_class(
+            _school_of(user), _class_write_request(payload), created_by_user_id=user.id
+        )
+    except DuplicateClassError as error:
         # Named rather than reported as a status, because a school told only
         # that something conflicted has nowhere to go.
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=_duplicate_class_detail(school_class, existing),
-        )
-    session.add(school_class)
-    await session.flush()
-    if payload.subjects:
-        await set_class_subjects(
-            session,
-            school_id=_school_of(user),
-            class_id=school_class.id,
-            typed=payload.subjects,
-            created_by_user_id=user.id,
-        )
-    await session.commit()
-    return {"id": str(school_class.id), "code": school_class.class_code}
+            detail=_duplicate_class_detail(error),
+        ) from error
+    return {"id": str(created.id), "code": created.code}
 
 
 @router.post(
@@ -895,6 +817,7 @@ async def create_classes(
     payload: BulkClassWrite,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    class_roster: ClassRosterServiceDependency,
 ) -> BulkClassResponse:
     """The year-group grid: a screen's worth of classes at once.
 
@@ -906,53 +829,22 @@ async def create_classes(
     user = await require_school_actor(
         session, principal, roles={UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}
     )
-    created: list[IdCodeResponse] = []
-    rejected: list[ClassRejection] = []
-    seen: dict[tuple[str, str], int] = {}
-    default_session = await _default_session(session, user)
-    for index, item in enumerate(payload.classes):
-        row = _class_row(item, school_id=user.school_id, default_session=default_session)
-        key = (row.academic_session, normalise_class_name(row.name))
-        if key in seen:
-            rejected.append(
-                ClassRejection(
-                    index=index,
-                    field="name",
-                    value=item.name,
-                    reason=(
-                        f"The same class is on this list twice, at row {seen[key] + 1}"
-                        f" and row {index + 1}."
-                    ),
-                )
+    result = await class_roster.create_classes(
+        _school_of(user),
+        [_class_write_request(item) for item in payload.classes],
+        created_by_user_id=user.id,
+    )
+    return BulkClassResponse(
+        created=[
+            IdCodeResponse(id=item.id, code=item.code) for item in result.created
+        ],
+        rejected=[
+            ClassRejection(
+                index=item.index, field=item.field, value=item.value, reason=item.reason
             )
-            continue
-        existing = await _existing_class_name(session, school_id=user.school_id, row=row)
-        if existing is not None:
-            rejected.append(
-                ClassRejection(
-                    index=index,
-                    field="name",
-                    value=item.name,
-                    reason=(f"{existing.name} already exists for {existing.academic_session}."),
-                )
-            )
-            continue
-        seen[key] = index
-        session.add(row)
-        await session.flush()
-        if item.subjects:
-            # Carried on the bulk path too: a school setting up nine classes at
-            # once is not forced through nine separate edits. SCRUM-194.
-            await set_class_subjects(
-                session,
-                school_id=_school_of(user),
-                class_id=row.id,
-                typed=item.subjects,
-                created_by_user_id=user.id,
-            )
-        created.append(IdCodeResponse(id=row.id, code=row.class_code))
-    await session.commit()
-    return BulkClassResponse(created=created, rejected=rejected)
+            for item in result.rejected
+        ],
+    )
 
 
 @router.patch("/classes/{class_id}", response_model=IdNameResponse)
@@ -961,32 +853,19 @@ async def update_class(
     payload: ClassWrite,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    class_roster: ClassRosterServiceDependency,
 ) -> dict[str, object]:
     user = await require_school_actor(
         session, principal, roles={UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}
     )
-    school_class = await require_class_access(session, user, class_id)
-    school_class.name = payload.name
-    school_class.year_group = payload.year_group
-    if "section" in payload.model_fields_set:
-        school_class.section = payload.section
-    if "capacity" in payload.model_fields_set:
-        school_class.capacity = payload.capacity
-    if "academic_session" in payload.model_fields_set and payload.academic_session is not None:
-        school_class.academic_session = payload.academic_session
-    if payload.subjects is not None:
-        # Sent, so it is the class's scheme of work. An empty list clears it,
-        # which is a school saying it has not decided yet rather than a school
-        # asking us to guess from assigned lessons.
-        await set_class_subjects(
-            session,
-            school_id=_school_of(user),
-            class_id=school_class.id,
-            typed=payload.subjects,
-            created_by_user_id=user.id,
+    await require_class_access(session, user, class_id)
+    try:
+        updated_id, updated_name = await class_roster.update_class(
+            _school_of(user), class_id, _class_write_request(payload), created_by_user_id=user.id
         )
-    await session.commit()
-    return {"id": str(school_class.id), "name": school_class.name}
+    except ClassNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Class not found") from error
+    return {"id": str(updated_id), "name": updated_name}
 
 
 @router.get("/classes/{class_id}", response_model=ClassSummaryResponse)
@@ -994,93 +873,30 @@ async def class_detail(
     class_id: UUID,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    class_roster: ClassRosterServiceDependency,
 ) -> dict[str, object]:
     actor = await require_school_actor(session, principal)
-    school_class = await require_class_access(session, actor, class_id)
-    students = await session.scalar(
-        select(func.count(StudentClassEnrollment.id)).where(
-            StudentClassEnrollment.class_id == class_id
-        )
-    )
-    subjects = await subjects_for_class(session, class_id)
-    from nevo.api.onboarding import _current_term_label
-
-    school = await session.get(School, school_class.school_id)
+    await require_class_access(session, actor, class_id)
+    try:
+        detail = await class_roster.class_detail(_school_of(actor), class_id)
+    except ClassNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Class not found") from error
     return {
-        "id": str(school_class.id),
-        "name": school_class.name,
-        "code": school_class.class_code,
-        "yearGroup": school_class.year_group,
+        "id": str(detail.id),
+        "name": detail.name,
+        "code": detail.code,
+        "yearGroup": detail.year_group,
         # This route answered with neither of these, so a detail view read as
         # a class with no year and no term while the list beside it showed
         # both. T11.
-        "section": school_class.section,
-        "academicSession": school_class.academic_session,
-        "term": _current_term_label(school) if school is not None else None,
-        "source": school_class.source,
-        "subjects": subjects,
-        "studentCount": students or 0,
-        "archivedAt": school_class.archived_at,
+        "section": detail.section,
+        "academicSession": detail.academic_session,
+        "term": detail.term,
+        "source": detail.source,
+        "subjects": detail.subjects,
+        "studentCount": detail.student_count,
+        "archivedAt": detail.archived_at,
     }
-
-
-async def _student_counts(session: AsyncSession, class_ids: list[UUID]) -> dict[UUID, int]:
-    """Enrolment counts for many classes in one query."""
-    if not class_ids:
-        return {}
-    rows = await session.execute(
-        select(
-            StudentClassEnrollment.class_id,
-            func.count(StudentClassEnrollment.id),
-        )
-        .where(StudentClassEnrollment.class_id.in_(class_ids))
-        .group_by(StudentClassEnrollment.class_id)
-    )
-    return {class_id: int(total) for class_id, total in rows}
-
-
-async def _teachers_by_class(
-    session: AsyncSession, class_ids: list[UUID]
-) -> dict[UUID, list[dict[str, object]]]:
-    """Who holds each class, for many classes in one query.
-
-    Names rather than a count: the screen is built around showing who teaches
-    each class, and a count meant one more request per class to find out. The
-    count is then just the length of this, so it is still one query for the
-    whole page.
-    """
-
-    if not class_ids:
-        return {}
-    rows = await session.execute(
-        select(
-            TeacherClassAssignment.class_id,
-            User.id,
-            User.first_name,
-            User.last_name,
-            User.role,
-        )
-        .join(User, User.id == TeacherClassAssignment.teacher_id)
-        .where(
-            TeacherClassAssignment.class_id.in_(class_ids),
-            TeacherClassAssignment.removed_at.is_(None),
-        )
-        .order_by(User.first_name, User.last_name)
-    )
-    by_class: dict[UUID, list[dict[str, object]]] = {}
-    for class_id, teacher_id, first_name, last_name, role in rows:
-        holders = by_class.setdefault(class_id, [])
-        # One teacher can hold a class through more than one assignment row.
-        if any(holder["id"] == str(teacher_id) for holder in holders):
-            continue
-        holders.append(
-            {
-                "id": str(teacher_id),
-                "name": " ".join(part for part in (first_name, last_name) if part) or "Nevo user",
-                "role": role.value if hasattr(role, "value") else str(role),
-            }
-        )
-    return by_class
 
 
 @router.post("/classes/{class_id}/archive", status_code=204)
@@ -1088,13 +904,16 @@ async def archive_class(
     class_id: UUID,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    class_roster: ClassRosterServiceDependency,
 ) -> None:
     user = await require_school_actor(
         session, principal, roles={UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}
     )
-    school_class = await require_class_access(session, user, class_id)
-    school_class.archived_at = datetime.now(UTC)
-    await session.commit()
+    await require_class_access(session, user, class_id)
+    try:
+        await class_roster.archive_class(_school_of(user), class_id)
+    except ClassNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Class not found") from error
 
 
 @router.post("/classes/{class_id}/restore", status_code=204)
@@ -1102,13 +921,16 @@ async def restore_class(
     class_id: UUID,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    class_roster: ClassRosterServiceDependency,
 ) -> None:
     user = await require_school_actor(
         session, principal, roles={UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}
     )
-    school_class = await require_class_access(session, user, class_id)
-    school_class.archived_at = None
-    await session.commit()
+    await require_class_access(session, user, class_id)
+    try:
+        await class_roster.restore_class(_school_of(user), class_id)
+    except ClassNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Class not found") from error
 
 
 def _learning_support_payload(metadata: LearningSupportMetadata | None) -> dict[str, object]:

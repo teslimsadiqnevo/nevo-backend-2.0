@@ -86,7 +86,7 @@ function DoublePayment({ periodEnd, tier, onSeen }: { periodEnd?: string; tier: 
         {periodEnd && <div className="data-row"><dt>{copy.month.endsOn}</dt><dd>{longDate(periodEnd)}</dd></div>}
       </dl>
       <div className="actions">
-        <button className="btn btn-primary" onClick={onSeen}><CopyHole width={70} note="acknowledge button" /></button>
+        <button className="btn btn-primary" onClick={onSeen}>{copy.doublePayment.seen}</button>
       </div>
     </div>
   );

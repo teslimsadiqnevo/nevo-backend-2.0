@@ -30,6 +30,8 @@ export const copy = {
   doublePayment: {
     heading: "You've paid for two months",
     body: "Two payments came through, so the month after this one is already paid for. You do not need to pay again until it ends.",
+    // Lydia, 4 Dec: the card states a fact and asks nothing, so the button only dismisses it.
+    seen: "Got it",
   },
 
   guardian: {

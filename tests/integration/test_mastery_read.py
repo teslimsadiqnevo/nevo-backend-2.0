@@ -258,6 +258,27 @@ def test_a_year_group_below_the_floor_is_withheld(me):
     assert "reportingFloor" not in body
 
 
+def test_the_floor_is_on_children_with_data_not_on_any_one_count(me):
+    """Lydia, 4 Dec: a row is withheld when fewer than five children in the
+    year group have data for the concept; once it shows, every count shows,
+    a three included. Enrolled children with no data do not lift a row over."""
+    _, _, sessions = me
+    admin, children, concept = _school_with(sessions, learners=9)
+    for child in children[:4]:
+        _levels(sessions, child, concept, {"knowledge": (0.9, 2, 0, 3)})
+    path = f"/api/v1/reports/year-groups/jss%202/concepts/{concept}/mastery"
+
+    four = _get(sessions, path, admin, "senco_admin").json()
+    assert four["suppressed"] is True, "nine enrolled, four with data: withheld"
+
+    _levels(sessions, children[4], concept, {"knowledge": (0.3, 0, 1, 2)})
+    five = _get(sessions, path, admin, "senco_admin").json()
+    assert five["suppressed"] is False
+    assert five["learnerCount"] == 5
+    assert five["atLevel"]["knowing_and_understanding"] == 4
+    assert five["notYet"] == 1
+
+
 def _teacher_of(sessions, school_admin_id, *, assign=True):
     """A teacher in the admin's school, assigned to its class unless told not."""
 

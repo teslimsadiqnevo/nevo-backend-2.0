@@ -82,6 +82,7 @@ from nevo.attention_flags.wiring import build_attention_flag_detection_service
 from nevo.auth.config import AuthSettings
 from nevo.auth.parent_codes import ParentLoginCodes
 from nevo.auth.wiring import build_auth_service, build_credential_hasher
+from nevo.pin_change.wiring import build_pin_change_service
 from nevo.pin_reset.wiring import build_pin_reset_service
 from nevo.school_registration.wiring import build_school_registration_service
 from nevo.schools.wiring import build_school_lookup_service
@@ -189,6 +190,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.credential_hasher = credential_hasher
     app.state.school_lookup_service = build_school_lookup_service(sessions)
     app.state.pin_reset_service = build_pin_reset_service(sessions)
+    app.state.pin_change_service = build_pin_change_service(sessions)
     app.state.school_registration_service = build_school_registration_service(sessions)
     app.state.shared_device_service = build_shared_device_service(sessions)
     app.state.email_delivery = ResendEmailDelivery(EmailSettings())

@@ -16,7 +16,7 @@ from fastapi import (
     status,
 )
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
-from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,10 +30,10 @@ from nevo.api.auth import (
     client_ip,
     public_auth_error,
 )
-from nevo.auth.errors import AuthError
+from nevo.auth.errors import AuthError, RateLimitExceededError
 from nevo.api.consent import ConsentServiceDependency
 from nevo.api.dependencies import DatabaseSession
-from nevo.api.product_common import actor_user, covered_by_a_current_invoice, require_school_actor
+from nevo.api.product_common import actor_user, require_school_actor
 from nevo.api.response_models import (
     AuthSessionRecordResponse,
     BulkInvitationResponse,
@@ -55,13 +55,9 @@ from nevo.db.models.account import (
     StudentClassEnrollment,
     User,
 )
-from nevo.db.models.auth import AuthLoginAttempt
 from nevo.db.models.frontend_support import Notification
 from nevo.db.models.invitation_class import SchoolInvitationClass
-from nevo.db.models.product import (
-    SchoolInvitation,
-    StudentOnboardingGrant,
-)
+from nevo.db.models.product import SchoolInvitation
 from nevo.db.models.subject import SchoolSubject
 from nevo.db.models.teacher_assignment import TeacherClassAssignment
 from nevo.domain.accounts.age_bands import band_for_age
@@ -82,6 +78,8 @@ from nevo.notifications.branding import render_email
 from nevo.notifications.email import EmailDeliveryUnavailableError, ResendEmailDelivery
 from nevo.notifications.links import join_url
 from nevo.ops.background import spawn
+from nevo.pin_change.errors import CurrentPinRequiredError, OnboardingTokenInvalidError
+from nevo.pin_change.service import PinChangeService
 from nevo.pin_reset.service import PinResetService
 from nevo.school_registration.errors import EmailAlreadyRegisteredError
 from nevo.school_registration.service import SchoolRegistrationService
@@ -97,48 +95,6 @@ from nevo.shared_devices.service import SharedDeviceService
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1", tags=["product access"])
-
-PIN_CHANGE_MAX_ATTEMPTS = 5
-PIN_CHANGE_WINDOW = timedelta(minutes=15)
-
-
-def _pin_change_digest(prefix: str, value: object) -> str:
-    return hashlib.sha256(f"pin-change:{prefix}:{value}".encode()).hexdigest()
-
-
-async def _pin_change_pause(
-    session: DatabaseSession,
-    identity_digest: str,
-    ip_digest: str,
-) -> tuple[int, datetime | None]:
-    cutoff = datetime.now(UTC) - PIN_CHANGE_WINDOW
-    row = (
-        await session.execute(
-            select(func.count(), func.min(AuthLoginAttempt.occurred_at)).where(
-                AuthLoginAttempt.succeeded.is_(False),
-                AuthLoginAttempt.occurred_at >= cutoff,
-                or_(
-                    AuthLoginAttempt.identity_digest == identity_digest,
-                    AuthLoginAttempt.ip_digest == ip_digest,
-                ),
-            )
-        )
-    ).one()
-    return int(row[0] or 0), row[1]
-
-
-def _pin_change_throttled(retry_at: datetime) -> HTTPException:
-    retry_seconds = max(1, int((retry_at - datetime.now(UTC)).total_seconds()) + 1)
-    return HTTPException(
-        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-        detail={
-            "code": "too_many_attempts",
-            "message": "Too many attempts. Please wait before trying again.",
-            "retryAt": retry_at.isoformat(),
-        },
-        headers={"Retry-After": str(retry_seconds)},
-    )
-
 
 def get_parent_login_codes(request: Request) -> ParentLoginCodes:
     codes = getattr(request.app.state, "parent_login_codes", None)
@@ -223,6 +179,22 @@ def get_school_registration_service(request: Request) -> SchoolRegistrationServi
 SchoolRegistrationServiceDependency = Annotated[
     SchoolRegistrationService,
     Depends(get_school_registration_service),
+]
+
+
+def get_pin_change_service(request: Request) -> PinChangeService:
+    service = getattr(request.app.state, "pin_change_service", None)
+    if not isinstance(service, PinChangeService):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "service_unavailable", "message": "PIN sign-in is temporarily unavailable."},
+        )
+    return service
+
+
+PinChangeServiceDependency = Annotated[
+    PinChangeService,
+    Depends(get_pin_change_service),
 ]
 
 
@@ -520,6 +492,7 @@ async def set_pin(
     principal: OptionalPrincipalDependency,
     session: DatabaseSession,
     auth_service: AuthServiceDependency,
+    pin_change_service: PinChangeServiceDependency,
     request: Request,
     response: Response,
 ) -> dict[str, object]:
@@ -530,28 +503,16 @@ async def set_pin(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="PIN is for student accounts",
             )
-        hasher = credential_hasher()
-        identity_digest = _pin_change_digest("student", user.id)
-        ip_digest = _pin_change_digest("ip", client_ip(request))
-        failures, oldest = await _pin_change_pause(session, identity_digest, ip_digest)
-        if failures >= PIN_CHANGE_MAX_ATTEMPTS and oldest is not None:
-            raise _pin_change_throttled(oldest + PIN_CHANGE_WINDOW)
-        if user.pin_hash is not None and not await hasher.verify_pin_async(
-            user.pin_hash, payload.current_pin or ""
-        ):
-            now = datetime.now(UTC)
-            session.add(
-                AuthLoginAttempt(
-                    identity_digest=identity_digest,
-                    ip_digest=ip_digest,
-                    succeeded=False,
-                    occurred_at=now,
-                )
+        try:
+            await pin_change_service.change_pin(
+                user_id=user.id,
+                current_pin=payload.current_pin,
+                new_pin=payload.pin,
+                ip_address=client_ip(request),
             )
-            await session.commit()
-            failures, oldest = await _pin_change_pause(session, identity_digest, ip_digest)
-            if failures >= PIN_CHANGE_MAX_ATTEMPTS and oldest is not None:
-                raise _pin_change_throttled(oldest + PIN_CHANGE_WINDOW)
+        except RateLimitExceededError as error:
+            raise public_auth_error(error) from error
+        except CurrentPinRequiredError as error:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail={
@@ -561,15 +522,7 @@ async def set_pin(
                         "If you cannot remember it, your teacher can reset it."
                     ),
                 },
-            )
-        user.pin_hash = await hasher.hash_pin_async(payload.pin)
-        user.auth_method = AuthMethod.PIN
-        await session.execute(
-            delete(AuthLoginAttempt).where(
-                AuthLoginAttempt.identity_digest == identity_digest,
-            )
-        )
-        await session.commit()
+            ) from error
         return {
             "status": "updated",
             "userId": user.id,
@@ -582,49 +535,24 @@ async def set_pin(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="onboardingToken and firstName are required before sign-in",
         )
-    grant = await session.scalar(
-        select(StudentOnboardingGrant).where(
-            StudentOnboardingGrant.token_digest == _digest(payload.onboarding_token),
-            StudentOnboardingGrant.used_at.is_(None),
-            StudentOnboardingGrant.expires_at > datetime.now(UTC),
+    try:
+        provisioned = await pin_change_service.provision_student(
+            onboarding_token=payload.onboarding_token,
+            first_name=payload.first_name,
+            last_name=payload.last_name,
+            age=payload.age,
+            pin=payload.pin,
         )
-    )
-    if grant is None:
-        raise HTTPException(status_code=404, detail="Onboarding session is invalid or expired")
-    identifier = f"NV-{secrets.token_hex(3).upper()}"
-    user = User(
-        school_id=grant.school_id,
-        role=UserRole.STUDENT,
-        auth_method=AuthMethod.PIN,
-        first_name=payload.first_name.strip(),
-        last_name=payload.last_name.strip() if payload.last_name else None,
-        login_identifier=identifier,
-        # The band, not the age. This used to store str(age) - "11" - which
-        # no consumer could match, so the mastery engine's reading seed fell
-        # through to its default for every child ever created here. SCRUM-175.
-        age_band=band_for_age(payload.age),
-        pin_hash=await credential_hasher().hash_pin_async(payload.pin),
-        # Same rule as the other two routes into a roster: active only when
-        # the school is covered by an invoice that is not overdue. This one
-        # activated unconditionally, so a child joining from an invite link
-        # bypassed the check the single add was making.
-        status=(
-            UserStatus.ACTIVE
-            if await covered_by_a_current_invoice(session, grant.school_id)
-            else UserStatus.INVITED
-        ),
-    )
-    session.add(user)
-    await session.flush()
-    session.add(StudentClassEnrollment(student_id=user.id, class_id=grant.class_id))
-    grant.used_at = datetime.now(UTC)
-    await session.commit()
-    issued = await auth_service.issue_for_provisioned_user(user.id)
+    except OnboardingTokenInvalidError as error:
+        raise HTTPException(
+            status_code=404, detail="Onboarding session is invalid or expired"
+        ) from error
+    issued = await auth_service.issue_for_provisioned_user(provisioned.user_id)
     response.headers["Cache-Control"] = "no-store"
     return {
         "status": "created",
-        "userId": user.id,
-        "loginIdentifier": identifier,
+        "userId": provisioned.user_id,
+        "loginIdentifier": provisioned.login_identifier,
         "session": SessionResponse.from_issued(issued),
     }
 

@@ -88,6 +88,7 @@ from nevo.feedback.wiring import build_feedback_service
 from nevo.notification_inbox.wiring import build_notification_inbox_service
 from nevo.personal_settings.wiring import build_personal_settings_service
 from nevo.school_profile.wiring import build_school_profile_service
+from nevo.teacher_directory.wiring import build_teacher_directory_service
 from nevo.school_registration.wiring import build_school_registration_service
 from nevo.schools.wiring import build_school_lookup_service
 from nevo.shared_devices.wiring import build_shared_device_service
@@ -201,6 +202,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.feedback_service = build_feedback_service(sessions)
     app.state.notification_inbox_service = build_notification_inbox_service(sessions)
     app.state.school_profile_service = build_school_profile_service(sessions)
+    app.state.teacher_directory_service = build_teacher_directory_service(sessions)
     app.state.shared_device_service = build_shared_device_service(sessions)
     app.state.email_delivery = ResendEmailDelivery(EmailSettings())
     app.state.notification_email_worker = NotificationEmailWorker(

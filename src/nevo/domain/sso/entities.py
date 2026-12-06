@@ -24,6 +24,34 @@ class SsoSchoolConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class SsoImportConfigRecord:
+    """A school's raw provider-configuration row, for the cloud-import picker.
+
+    Distinct from ``SsoSchoolConfig``: that one is "the config to use for
+    login/roster-sync" (first by ``created_at``, provider-credential
+    included). This one is "is this provider turned on for file import",
+    which needs ``enabled``/``connection_status`` that ``SsoSchoolConfig``
+    does not carry.
+    """
+
+    provider: SsoProvider
+    enabled: bool
+    connection_status: SsoConnectionStatus
+    client_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class SsoImportProviderStatus:
+    """Per-provider answer for the cloud-import picker (GET /uploads/import-config)."""
+
+    provider: SsoProvider
+    configured: bool
+    picker_ready: bool
+    client_id: str | None
+    reason: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class SsoProviderIdentity:
     provider: SsoProvider
     external_id: str

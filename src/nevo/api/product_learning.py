@@ -27,9 +27,6 @@ from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.access import accessible_lessons
-from nevo.assignments.errors import AssignmentNotFoundError
-from nevo.assignments.service import AssignmentService
-from nevo.domain.assignments.entities import AssignmentCreateRequest
 from nevo.api.auth import OptionalPrincipalDependency, PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.consent import StudentLearningConsent
@@ -90,6 +87,8 @@ from nevo.api.response_models import (
     UploadStructureDocument,
     UploadStructureResponse,
 )
+from nevo.assignments.errors import AssignmentNotFoundError
+from nevo.assignments.service import AssignmentService
 from nevo.content_parsing.activity import activity_for_delivery
 from nevo.content_parsing.chunks import reading_chunks, reading_groups
 from nevo.content_parsing.concept_names import readable_concept_name
@@ -121,9 +120,9 @@ from nevo.db.models.product import (
     UploadSourceBlob,
 )
 from nevo.db.models.signal_event import LessonSession, SignalEvent
-from nevo.db.models.sso import SchoolSsoConfiguration
 from nevo.domain.accounts.age_bands import band_for_year_group, coerce_band
-from nevo.domain.accounts.vocabulary import SsoConnectionStatus, SsoProvider, UserRole
+from nevo.domain.accounts.vocabulary import SsoProvider, UserRole
+from nevo.domain.assignments.entities import AssignmentCreateRequest
 from nevo.domain.content_parsing.entities import SourcePage
 from nevo.domain.intelligence.vocabulary import (
     AssignmentStatus,
@@ -1596,49 +1595,41 @@ async def cloud_import_config(
         principal,
         roles={UserRole.TEACHER, UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN},
     )
-    records = {
-        item.provider: item
-        for item in await session.scalars(
-            select(SchoolSsoConfiguration).where(
-                SchoolSsoConfiguration.school_id == actor.school_id
-            )
-        )
-    }
-    providers: list[CloudImportProviderConfig] = []
     sso = getattr(request.app.state, "sso_service", None)
-    for provider, source_type in (
-        (SsoProvider.GOOGLE, "google_drive"),
-        (SsoProvider.MICROSOFT, "onedrive"),
-    ):
-        record = records.get(provider)
-        configured = bool(
-            record and record.enabled and record.connection_status is SsoConnectionStatus.CONNECTED
+    if not isinstance(sso, SsoService):
+        # Not reachable once the app has started normally (main.py always
+        # wires app.state.sso_service); kept as a defensive fallback.
+        return CloudImportConfigResponse(
+            providers=[
+                CloudImportProviderConfig(
+                    source_type=source_type,
+                    configured=False,
+                    picker_ready=False,
+                    client_id=None,
+                    reason="This provider is not connected for the school",
+                )
+                for source_type in ("google_drive", "onedrive")
+            ]
         )
-        picker_ready = bool(
-            configured
-            and isinstance(sso, SsoService)
-            and await sso.cloud_files_ready(school_id=actor.school_id, provider=provider)
-        )
-        providers.append(
+    statuses = await sso.import_config(school_id=actor.school_id)
+    source_type_by_provider = {
+        SsoProvider.GOOGLE: "google_drive",
+        SsoProvider.MICROSOFT: "onedrive",
+    }
+    return CloudImportConfigResponse(
+        providers=[
             CloudImportProviderConfig(
-                source_type=source_type,
-                configured=configured,
+                source_type=source_type_by_provider[status.provider],
+                configured=status.configured,
                 # Selection is served through /uploads/cloud-files, so the
                 # browser never receives a provider token or client secret.
-                picker_ready=picker_ready,
-                client_id=record.client_id if record else None,
-                reason=(
-                    None
-                    if picker_ready
-                    else (
-                        "Provider file access needs attention"
-                        if configured
-                        else "This provider is not connected for the school"
-                    )
-                ),
+                picker_ready=status.picker_ready,
+                client_id=status.client_id,
+                reason=status.reason,
             )
-        )
-    return CloudImportConfigResponse(providers=providers)
+            for status in statuses
+        ]
+    )
 
 
 @router.get("/uploads/cloud-files", response_model=CloudFileListResponse)

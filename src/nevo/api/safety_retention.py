@@ -1,22 +1,20 @@
 """Restricted, content-free safeguarding decisions and erasure audit reads."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import or_, select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.learning_support import require_learning_support
 from nevo.api.product_common import require_school_actor
 from nevo.api.response_models import CamelResponse
-from nevo.db.models.account import Class, StudentClassEnrollment, User
-from nevo.db.models.retention import LearnerPurgeReceipt
-from nevo.db.models.safety import ContentSafetyEvent, SafetyReviewAccess
+from nevo.db.models.safety import ContentSafetyEvent
+from nevo.retention import queries as retention_queries
+from nevo.safety import service as safety_service
 
 router = APIRouter(prefix="/api/v1", tags=["data compliance"])
 
@@ -48,44 +46,7 @@ async def lesson_safety_weekly_metrics(
     session: DatabaseSession,
 ):
     actor = await require_school_actor(session, principal, roles={"senco_admin"})
-    rows = await session.execute(
-        select(ContentSafetyEvent.categories, ContentSafetyEvent.review_label).where(
-            ContentSafetyEvent.school_id == actor.school_id,
-            ContentSafetyEvent.policy_version == "child-safety-2026-11-v2",
-            ContentSafetyEvent.created_at >= datetime.now(UTC) - timedelta(days=7),
-        )
-    )
-    counts: dict[str, dict[str, int]] = {}
-    for categories, label in rows:
-        for category in set(categories or []):
-            entry = counts.setdefault(
-                category, {"findings": 0, "falsePositives": 0, "truePositives": 0}
-            )
-            entry["findings"] += 1
-            if label == "false_positive":
-                entry["falsePositives"] += 1
-            elif label == "true_positive":
-                entry["truePositives"] += 1
-    return {
-        "windowDays": 7,
-        "categories": [
-            {
-                "category": category,
-                **entry,
-                "falsePositiveRate": (
-                    entry["falsePositives"] / (entry["falsePositives"] + entry["truePositives"])
-                    if entry["falsePositives"] + entry["truePositives"]
-                    else None
-                ),
-                "needsLydiaReview": (
-                    entry["truePositives"] == 0
-                    and entry["falsePositives"] > 0
-                    and entry["falsePositives"] / entry["findings"] > 0.5
-                ),
-            }
-            for category, entry in sorted(counts.items())
-        ],
-    }
+    return await safety_service.weekly_metrics(session, actor.school_id)
 
 
 def _review_item(row: ContentSafetyEvent) -> SafetyReviewItem:
@@ -109,19 +70,7 @@ async def lesson_safety_review_queue(
     limit: int = Query(50, ge=1, le=100),
 ):
     actor = await require_school_actor(session, principal, roles={"senco_admin"})
-    rows = await session.scalars(
-        select(ContentSafetyEvent)
-        .where(
-            ContentSafetyEvent.school_id == actor.school_id,
-            or_(
-                ContentSafetyEvent.findings.is_not(None),
-                ContentSafetyEvent.review_material.is_not(None),
-            ),
-            ContentSafetyEvent.review_label.is_(None),
-        )
-        .order_by(ContentSafetyEvent.created_at.desc())
-        .limit(limit)
-    )
+    rows = await safety_service.review_queue(session, actor.school_id, limit)
     return [_review_item(row) for row in rows]
 
 
@@ -132,18 +81,10 @@ async def lesson_safety_review_detail(
     session: DatabaseSession,
 ):
     actor = await require_school_actor(session, principal, roles={"senco_admin"})
-    row = await session.get(ContentSafetyEvent, event_id)
-    if (
-        row is None
-        or row.school_id != actor.school_id
-        or (row.findings is None and row.review_material is None)
-        or row.review_material is None
-        or row.material_expires_at is None
-        or row.material_expires_at <= datetime.now(UTC)
-    ):
-        raise HTTPException(404, detail={"code": "safety_review_not_found"})
-    session.add(SafetyReviewAccess(event_id=row.id, actor_user_id=actor.id, action="read_material"))
-    await session.commit()
+    try:
+        row = await safety_service.review_detail(session, actor.school_id, event_id, actor.id)
+    except safety_service.SafetyReviewNotFound as error:
+        raise HTTPException(404, detail={"code": "safety_review_not_found"}) from error
     return SafetyReviewDetail(**_review_item(row).model_dump(), material=row.review_material)
 
 
@@ -155,20 +96,14 @@ async def label_lesson_safety_finding(
     session: DatabaseSession,
 ):
     actor = await require_school_actor(session, principal, roles={"senco_admin"})
-    row = await session.get(ContentSafetyEvent, event_id, with_for_update=True)
-    if (
-        row is None
-        or row.school_id != actor.school_id
-        or (row.findings is None and row.review_material is None)
-    ):
-        raise HTTPException(404, detail={"code": "safety_review_not_found"})
-    if row.review_label is not None:
-        raise HTTPException(409, detail={"code": "safety_review_already_labelled"})
-    row.review_label = payload.label
-    row.reviewed_by = actor.id
-    row.reviewed_at = datetime.now(UTC)
-    session.add(SafetyReviewAccess(event_id=row.id, actor_user_id=actor.id, action="label"))
-    await session.commit()
+    try:
+        row = await safety_service.label_review(
+            session, actor.school_id, event_id, actor.id, payload.label
+        )
+    except safety_service.SafetyReviewNotFound as error:
+        raise HTTPException(404, detail={"code": "safety_review_not_found"}) from error
+    except safety_service.SafetyReviewAlreadyLabelled as error:
+        raise HTTPException(409, detail={"code": "safety_review_already_labelled"}) from error
     return _review_item(row)
 
 
@@ -192,35 +127,6 @@ class SafetyEventResponse(CamelResponse):
     class_names: list[str] = Field(default_factory=list)
 
 
-#: A finding an adult has to act on.
-#:
-#: Lydia's ruling, 12 November: a name block does not go on the safeguarding
-#: list at all. Only categories an adult needs to act on stay.
-#:
-#: A privacy finding on its own is now allowed through rather than refused
-#: (Option A), and putting it in front of a Learning Support holder asks them
-#: to act on something nobody decided was wrong. Thirty-one of the
-#: thirty-eight blocks ever recorded were exactly this, so the list was mostly
-#: noise - and a list that is mostly noise is one nobody reads, which is worse
-#: than a short one.
-#:
-#: A privacy finding alongside anything else still appears, because the
-#: anything else is the part that matters.
-NOT_ACTIONABLE_ALONE = "privacy_abuse"
-
-
-def actionable_by_an_adult():
-    """A filter for the safeguarding list: everything except a bare name finding."""
-    from sqlalchemy import and_, func, not_, or_
-
-    categories = ContentSafetyEvent.categories
-    only_a_name = and_(
-        func.jsonb_array_length(categories) == 1,
-        categories.contains([NOT_ACTIONABLE_ALONE]),
-    )
-    return or_(categories.is_(None), not_(only_a_name))
-
-
 async def _safeguarding_actor(session, principal):
     actor = await require_school_actor(
         session, principal, roles={"teacher", "other_admin", "senco_admin"}
@@ -229,29 +135,11 @@ async def _safeguarding_actor(session, principal):
     return actor
 
 
-async def _classes(
-    session: AsyncSession, student_id: UUID | None
-) -> tuple[UUID | None, str | None, list[str]]:
-    """S56: the child's current (unarchived) classes: first id, first name, all names."""
-    if student_id is None:
-        return None, None, []
-    rows = (
-        await session.execute(
-            select(Class.id, Class.name)
-            .join(StudentClassEnrollment, StudentClassEnrollment.class_id == Class.id)
-            .where(StudentClassEnrollment.student_id == student_id, Class.archived_at.is_(None))
-            .order_by(Class.name)
-        )
-    ).all()
-    if not rows:
-        return None, None, []
-    return rows[0][0], rows[0][1], [row[1] for row in rows]
-
-
-async def _event(session, row):
-    class_id, class_name, class_names = await _classes(session, row.student_id)
-    student = await session.get(User, row.student_id)
-    reviewer = await session.get(User, row.acknowledged_by) if row.acknowledged_by else None
+async def _event(session, row: ContentSafetyEvent) -> SafetyEventResponse:
+    class_id, class_name, class_names = await safety_service.classes_for_student(
+        session, row.student_id
+    )
+    student_name, acknowledged_by_name = await safety_service.safety_event_names(session, row)
     return SafetyEventResponse(
         **{
             name: getattr(row, name)
@@ -259,10 +147,8 @@ async def _event(session, row):
             if name
             not in {"student_name", "acknowledged_by_name", "class_id", "class_name", "class_names"}
         },
-        student_name=" ".join(filter(None, (student.first_name, student.last_name))),
-        acknowledged_by_name=(
-            " ".join(filter(None, (reviewer.first_name, reviewer.last_name))) if reviewer else None
-        ),
+        student_name=student_name,
+        acknowledged_by_name=acknowledged_by_name,
         class_id=class_id,
         class_name=class_name,
         class_names=class_names,
@@ -283,22 +169,9 @@ async def safety_events(
 ):
     """Learning Support holders only; never child questions or responses."""
     actor = await _safeguarding_actor(session, principal)
-    query = (
-        select(ContentSafetyEvent)
-        .join(User, User.id == ContentSafetyEvent.student_id)
-        .where(
-            ContentSafetyEvent.school_id == actor.school_id,
-            User.school_id == actor.school_id,
-            User.role == "student",
-            ContentSafetyEvent.action.in_(["block", "safeguard"]),
-            actionable_by_an_adult(),
-        )
+    rows = await safety_service.pending_safety_events(
+        session, actor.school_id, pending_only=pending_only, limit=limit, before=before
     )
-    if pending_only:
-        query = query.where(ContentSafetyEvent.acknowledged_at.is_(None))
-    if before is not None:
-        query = query.where(ContentSafetyEvent.created_at < before)
-    rows = await session.scalars(query.order_by(ContentSafetyEvent.created_at.desc()).limit(limit))
     return [await _event(session, row) for row in rows]
 
 
@@ -314,23 +187,12 @@ async def acknowledge_safety(
     event_id: UUID, principal: PrincipalDependency, session: DatabaseSession
 ):
     actor = await _safeguarding_actor(session, principal)
-    row = await session.get(ContentSafetyEvent, event_id, with_for_update=True)
-    student = await session.get(User, row.student_id) if row and row.student_id else None
-    if (
-        row is None
-        or row.school_id != actor.school_id
-        or row.action not in {"block", "safeguard"}
-        # Not acknowledgeable either, or a holder could clear something the
-        # list never showed them and the two reads would disagree.
-        or list(row.categories or ()) == [NOT_ACTIONABLE_ALONE]
-        or student is None
-        or student.school_id != actor.school_id
-        or student.role.value != "student"
-    ):
-        raise HTTPException(404, detail={"code": "safety_event_not_found"})
-    if row.acknowledged_at is None:
-        row.acknowledged_at, row.acknowledged_by = datetime.now(UTC), actor.id
-    await session.commit()
+    try:
+        row = await safety_service.acknowledge_safety_event(
+            session, actor.school_id, event_id, actor.id
+        )
+    except safety_service.SafetyEventNotFound as error:
+        raise HTTPException(404, detail={"code": "safety_event_not_found"}) from error
     return await _event(session, row)
 
 
@@ -345,23 +207,16 @@ class RetentionState(CamelResponse):
 async def end_purpose(student_id: UUID, principal: PrincipalDependency, session: DatabaseSession):
     """Record cessation now; erasure cannot be undone after the purge."""
     actor = await require_school_actor(session, principal, roles={"senco_admin"})
-    student = await session.get(User, student_id, with_for_update=True)
-    if student is None or student.school_id != actor.school_id or student.role.value != "student":
-        raise HTTPException(404, detail={"code": "student_not_found"})
-    if student.purpose_ended_at is None:
-        student.purpose_ended_at = datetime.now(UTC)
-    student.status = "deactivated"
-    student.deactivated_at = student.deactivated_at or student.purpose_ended_at
-    await session.flush()
-    await session.refresh(student)
-    result = RetentionState(
-        student_id=student.id,
-        purpose_ended_at=student.purpose_ended_at,
-        purge_due_at=student.retention_due_at,
-        purged_at=student.retention_purged_at,
+    try:
+        result = await retention_queries.end_purpose(session, actor.school_id, student_id)
+    except retention_queries.StudentNotFound as error:
+        raise HTTPException(404, detail={"code": "student_not_found"}) from error
+    return RetentionState(
+        student_id=result.student_id,
+        purpose_ended_at=result.purpose_ended_at,
+        purge_due_at=result.purge_due_at,
+        purged_at=result.purged_at,
     )
-    await session.commit()
-    return result
 
 
 class PurgeReceiptResponse(CamelResponse):
@@ -381,10 +236,9 @@ async def purge_receipts(
     before: datetime | None = None,
 ):
     actor = await require_school_actor(session, principal, roles={"senco_admin"})
-    query = select(LearnerPurgeReceipt).where(LearnerPurgeReceipt.school_id == actor.school_id)
-    if before is not None:
-        query = query.where(LearnerPurgeReceipt.created_at < before)
-    rows = await session.scalars(query.order_by(LearnerPurgeReceipt.created_at.desc()).limit(limit))
+    rows = await retention_queries.list_purge_receipts(
+        session, actor.school_id, limit=limit, before=before
+    )
     return [
         PurgeReceiptResponse(
             **{name: getattr(row, name) for name in PurgeReceiptResponse.model_fields}

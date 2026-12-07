@@ -6,6 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import and_, func, not_, or_
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
@@ -14,9 +15,37 @@ from nevo.api.product_common import require_school_actor
 from nevo.api.response_models import CamelResponse
 from nevo.db.models.safety import ContentSafetyEvent
 from nevo.retention import queries as retention_queries
-from nevo.safety import service as safety_service
 
 router = APIRouter(prefix="/api/v1", tags=["data compliance"])
+
+#: A finding an adult has to act on.
+#:
+#: Lydia's ruling, 12 November: a name block does not go on the safeguarding
+#: list at all. Only categories an adult needs to act on stay.
+#:
+#: A privacy finding on its own is now allowed through rather than refused
+#: (Option A), and putting it in front of a Learning Support holder asks them
+#: to act on something nobody decided was wrong. Thirty-one of the
+#: thirty-eight blocks ever recorded were exactly this, so the list was mostly
+#: noise - and a list that is mostly noise is one nobody reads, which is worse
+#: than a short one.
+#:
+#: A privacy finding alongside anything else still appears, because the
+#: anything else is the part that matters.
+NOT_ACTIONABLE_ALONE = "privacy_abuse"
+
+
+def actionable_by_an_adult():
+    """A filter for the safeguarding list: everything except a bare name finding."""
+    categories = ContentSafetyEvent.categories
+    only_a_name = and_(
+        func.jsonb_array_length(categories) == 1,
+        categories.contains([NOT_ACTIONABLE_ALONE]),
+    )
+    return or_(categories.is_(None), not_(only_a_name))
+
+
+from nevo.safety import service as safety_service  # noqa: E402 - after the gate it re-exports
 
 
 class SafetyReviewItem(CamelResponse):
@@ -170,7 +199,12 @@ async def safety_events(
     """Learning Support holders only; never child questions or responses."""
     actor = await _safeguarding_actor(session, principal)
     rows = await safety_service.pending_safety_events(
-        session, actor.school_id, pending_only=pending_only, limit=limit, before=before
+        session,
+        actor.school_id,
+        pending_only=pending_only,
+        limit=limit,
+        before=before,
+        actionable_filter=actionable_by_an_adult(),
     )
     return [await _event(session, row) for row in rows]
 

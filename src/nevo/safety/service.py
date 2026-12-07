@@ -6,27 +6,12 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import and_, func, not_, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from nevo.api.safety_retention import NOT_ACTIONABLE_ALONE, actionable_by_an_adult
 from nevo.db.models.account import Class, StudentClassEnrollment, User
 from nevo.db.models.safety import ContentSafetyEvent, SafetyReviewAccess
-
-#: A finding an adult has to act on.
-#:
-#: Lydia's ruling, 12 November: a name block does not go on the safeguarding
-#: list at all. Only categories an adult needs to act on stay.
-#:
-#: A privacy finding on its own is now allowed through rather than refused
-#: (Option A), and putting it in front of a Learning Support holder asks them
-#: to act on something nobody decided was wrong. Thirty-one of the
-#: thirty-eight blocks ever recorded were exactly this, so the list was mostly
-#: noise - and a list that is mostly noise is one nobody reads, which is worse
-#: than a short one.
-#:
-#: A privacy finding alongside anything else still appears, because the
-#: anything else is the part that matters.
-NOT_ACTIONABLE_ALONE = "privacy_abuse"
 
 WEEKLY_METRICS_POLICY_VERSION = "child-safety-2026-11-v2"
 
@@ -41,16 +26,6 @@ class SafetyReviewAlreadyLabelled(Exception):
 
 class SafetyEventNotFound(Exception):
     pass
-
-
-def actionable_by_an_adult():
-    """A filter for the safeguarding list: everything except a bare name finding."""
-    categories = ContentSafetyEvent.categories
-    only_a_name = and_(
-        func.jsonb_array_length(categories) == 1,
-        categories.contains([NOT_ACTIONABLE_ALONE]),
-    )
-    return or_(categories.is_(None), not_(only_a_name))
 
 
 async def weekly_metrics(session: AsyncSession, school_id: UUID) -> dict[str, object]:
@@ -194,6 +169,7 @@ async def pending_safety_events(
     pending_only: bool,
     limit: int,
     before: datetime | None,
+    actionable_filter,
 ) -> list[ContentSafetyEvent]:
     """Learning Support holders only; never child questions or responses."""
     query = (
@@ -204,7 +180,7 @@ async def pending_safety_events(
             User.school_id == school_id,
             User.role == "student",
             ContentSafetyEvent.action.in_(["block", "safeguard"]),
-            actionable_by_an_adult(),
+            actionable_filter,
         )
     )
     if pending_only:

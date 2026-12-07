@@ -30,7 +30,9 @@ def test_it_is_one_grouped_query_for_the_page() -> None:
     source = inspect.getsource(teacher_directory_repositories._class_names_by_teacher)
     assert "teacher_id.in_(teacher_ids)" in source
     assert "if not teacher_ids:" in source
-    listing = inspect.getsource(teacher_directory_repositories.SqlAlchemyTeacherDirectoryRepository.list_teachers)
+    listing = inspect.getsource(
+        teacher_directory_repositories.SqlAlchemyTeacherDirectoryRepository.list_teachers
+    )
     assert listing.count("_class_names_by_teacher(") == 1
 
 
@@ -38,7 +40,9 @@ def test_a_teacher_removed_from_a_class_is_not_shown_teaching_it() -> None:
     """The same filter the count uses, so the two agree by construction."""
     source = inspect.getsource(teacher_directory_repositories._class_names_by_teacher)
     assert "removed_at.is_(None)" in source
-    listing = inspect.getsource(teacher_directory_repositories.SqlAlchemyTeacherDirectoryRepository.list_teachers)
+    listing = inspect.getsource(
+        teacher_directory_repositories.SqlAlchemyTeacherDirectoryRepository.list_teachers
+    )
     assert "removed_at.is_(None)" in listing
 
 

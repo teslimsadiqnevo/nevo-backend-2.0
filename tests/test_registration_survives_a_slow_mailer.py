@@ -20,12 +20,12 @@ from pydantic import SecretStr
 
 from nevo.api.email_confirmation import send_confirmation
 from nevo.api.product_auth import register_school
-from nevo.school_registration.repositories import SqlAlchemySchoolRegistrationRepository
 from nevo.notifications.email import (
     EmailDeliveryUnavailableError,
     EmailSettings,
     ResendEmailDelivery,
 )
+from nevo.school_registration.repositories import SqlAlchemySchoolRegistrationRepository
 
 
 class _Unreachable:

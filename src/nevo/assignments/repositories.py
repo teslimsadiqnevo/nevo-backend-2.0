@@ -57,7 +57,9 @@ class SqlAlchemyAssignmentRepository:
                 query = query.where(LessonAssignment.student_id == student_id)
             if class_id:
                 query = query.where(LessonAssignment.class_id == class_id)
-            rows = (await session.execute(query.order_by(LessonAssignment.assigned_at.desc()))).all()
+            rows = (
+                await session.execute(query.order_by(LessonAssignment.assigned_at.desc()))
+            ).all()
             return await self._records(session, rows)
 
     async def _records(self, session: AsyncSession, rows) -> list[AssignmentRecord]:

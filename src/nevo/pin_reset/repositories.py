@@ -33,7 +33,9 @@ class SqlAlchemyPinResetRepository:
             await self._notify_admins(session, school_id=school.id, student=student)
             await self._notify_class_teachers(session, student=student)
 
-    async def _notify_admins(self, session: AsyncSession, *, school_id: object, student: User) -> None:
+    async def _notify_admins(
+        self, session: AsyncSession, *, school_id: object, student: User
+    ) -> None:
         admins = (
             await session.scalars(
                 select(User).where(

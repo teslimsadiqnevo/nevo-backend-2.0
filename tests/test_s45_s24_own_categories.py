@@ -10,13 +10,13 @@ from __future__ import annotations
 
 import uuid
 
-from nevo.notification_inbox.service import _known_category
 from nevo.db.models.frontend_support import Notification, _category_follows_type
 from nevo.domain.accounts.vocabulary import (
     NotificationCategory,
     NotificationType,
     notification_category,
 )
+from nevo.notification_inbox.service import _known_category
 
 
 def _stored(notification_type: str) -> str:

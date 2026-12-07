@@ -8,7 +8,12 @@ from nevo.db.models.account import StudentClassEnrollment, User
 from nevo.db.models.frontend_support import Notification
 from nevo.db.models.permission import Admin, AdminScopeAssignment
 from nevo.db.models.teacher_assignment import TeacherClassAssignment
-from nevo.domain.accounts.vocabulary import NotificationCategory, NotificationType, UserRole, UserStatus
+from nevo.domain.accounts.vocabulary import (
+    NotificationCategory,
+    NotificationType,
+    UserRole,
+    UserStatus,
+)
 from nevo.domain.permissions.vocabulary import IMPLICIT_SCOPES_BY_ROLE, PermissionScope
 from nevo.student_support_requests.errors import (
     DeactivatedStudentNotFoundError,

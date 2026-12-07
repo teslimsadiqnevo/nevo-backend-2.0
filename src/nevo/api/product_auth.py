@@ -4,7 +4,7 @@ import secrets
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from typing import Annotated, Literal
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fastapi import (
     APIRouter,
@@ -17,7 +17,6 @@ from fastapi import (
 )
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from sqlalchemy import and_, func, or_, select, update
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.api.auth import (
@@ -30,7 +29,6 @@ from nevo.api.auth import (
     client_ip,
     public_auth_error,
 )
-from nevo.auth.errors import AuthError, RateLimitExceededError
 from nevo.api.consent import ConsentServiceDependency
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.product_common import actor_user, require_school_actor
@@ -44,6 +42,7 @@ from nevo.api.response_models import (
     SchoolCodeResponse,
 )
 from nevo.auth.config import AuthSettings
+from nevo.auth.errors import AuthError, RateLimitExceededError
 from nevo.auth.parent_codes import ParentLoginCodes
 from nevo.auth.security import Argon2idCredentialHasher
 from nevo.consent.errors import ConsentError
@@ -54,7 +53,6 @@ from nevo.db.models.account import (
     StudentClassEnrollment,
     User,
 )
-from nevo.db.models.frontend_support import Notification
 from nevo.db.models.invitation_class import SchoolInvitationClass
 from nevo.db.models.product import SchoolInvitation
 from nevo.db.models.subject import SchoolSubject
@@ -120,7 +118,10 @@ def get_school_lookup_service(request: Request) -> SchoolLookupService:
     if not isinstance(service, SchoolLookupService):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={"code": "service_unavailable", "message": "School lookup is temporarily unavailable."},
+            detail={
+                "code": "service_unavailable",
+                "message": "School lookup is temporarily unavailable.",
+            },
         )
     return service
 
@@ -136,7 +137,10 @@ def get_shared_device_service(request: Request) -> SharedDeviceService:
     if not isinstance(service, SharedDeviceService):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={"code": "service_unavailable", "message": "Shared device sign-in is temporarily unavailable."},
+            detail={
+                "code": "service_unavailable",
+                "message": "Shared device sign-in is temporarily unavailable.",
+            },
         )
     return service
 
@@ -152,7 +156,10 @@ def get_pin_reset_service(request: Request) -> PinResetService:
     if not isinstance(service, PinResetService):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={"code": "service_unavailable", "message": "PIN reset is temporarily unavailable."},
+            detail={
+                "code": "service_unavailable",
+                "message": "PIN reset is temporarily unavailable.",
+            },
         )
     return service
 
@@ -187,7 +194,10 @@ def get_pin_change_service(request: Request) -> PinChangeService:
     if not isinstance(service, PinChangeService):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={"code": "service_unavailable", "message": "PIN sign-in is temporarily unavailable."},
+            detail={
+                "code": "service_unavailable",
+                "message": "PIN sign-in is temporarily unavailable.",
+            },
         )
     return service
 
@@ -412,12 +422,16 @@ async def provision_shared_device_profiles(
             actor_id=actor.id,
         )
     except StudentsNotFoundError:
-        raise HTTPException(status_code=404, detail="One or more students were not found")
+        raise HTTPException(
+            status_code=404, detail="One or more students were not found"
+        ) from None
     except MissingLoginIdentifierError:
-        raise HTTPException(status_code=409, detail="Every device profile needs a login identifier")
+        raise HTTPException(
+            status_code=409, detail="Every device profile needs a login identifier"
+        ) from None
     except ForeignDeviceError:
         # Do not reveal that another school has provisioned this identifier.
-        raise HTTPException(status_code=404, detail="Shared device not found")
+        raise HTTPException(status_code=404, detail="Shared device not found") from None
 
     return {
         "deviceId": provisioning.device_id,
@@ -600,7 +614,7 @@ async def complete_password_reset(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=RESET_LINK_INVALID,
-        )
+        ) from None
     return {"status": "password_updated"}
 
 

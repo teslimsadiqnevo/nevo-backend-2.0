@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import inspect
 
-from nevo.api import frontend_unblockers
 from nevo.domain.accounts.vocabulary import (
     NOTIFICATION_CATEGORY_BY_TYPE,
     NotificationCategory,

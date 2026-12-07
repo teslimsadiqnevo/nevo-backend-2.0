@@ -116,7 +116,8 @@ class SqlAlchemyPinChangeRepository:
         async with self._sessions() as session:
             grant = await session.scalar(
                 select(StudentOnboardingGrant).where(
-                    StudentOnboardingGrant.token_digest == _onboarding_token_digest(onboarding_token),
+                    StudentOnboardingGrant.token_digest
+                    == _onboarding_token_digest(onboarding_token),
                     StudentOnboardingGrant.used_at.is_(None),
                     StudentOnboardingGrant.expires_at > datetime.now(UTC),
                 )

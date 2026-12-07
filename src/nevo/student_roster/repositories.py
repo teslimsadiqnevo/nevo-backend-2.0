@@ -86,7 +86,9 @@ class SqlAlchemyStudentRosterRepository:
             return {}
         parent = aliased(User)
         rows = await session.execute(
-            select(ParentLink.student_id, ParentLink.parent_name, parent.first_name, parent.last_name)
+            select(
+                ParentLink.student_id, ParentLink.parent_name, parent.first_name, parent.last_name
+            )
             .outerjoin(parent, parent.id == ParentLink.parent_id)
             .where(ParentLink.student_id.in_(student_ids))
             .order_by(ParentLink.created_at)

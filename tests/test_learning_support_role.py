@@ -18,9 +18,9 @@ from nevo.api.learning_support import (
 )
 from nevo.api.product_auth import register_school
 from nevo.db.models.permission import LearningSupportGrant
-from nevo.school_registration.repositories import SqlAlchemySchoolRegistrationRepository
 from nevo.domain.permissions.vocabulary import PermissionScope
 from nevo.main import app
+from nevo.school_registration.repositories import SqlAlchemySchoolRegistrationRepository
 
 
 @pytest.fixture(scope="module")

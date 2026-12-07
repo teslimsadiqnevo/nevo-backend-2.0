@@ -17,12 +17,12 @@ from __future__ import annotations
 import inspect
 
 from nevo.api import product_admin, product_learning
-from nevo.class_roster.repositories import SqlAlchemyClassRosterRepository
 from nevo.api.response_models import (
     ClassSummaryResponse,
     LessonSummaryResponse,
     UploadStructureDocument,
 )
+from nevo.class_roster.repositories import SqlAlchemyClassRosterRepository
 from nevo.content_parsing.service import _source_page_total
 
 

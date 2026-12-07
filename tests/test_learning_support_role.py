@@ -18,6 +18,7 @@ from nevo.api.learning_support import (
 )
 from nevo.api.product_auth import register_school
 from nevo.db.models.permission import LearningSupportGrant
+from nevo.school_registration.repositories import SqlAlchemySchoolRegistrationRepository
 from nevo.domain.permissions.vocabulary import PermissionScope
 from nevo.main import app
 
@@ -28,7 +29,9 @@ def spec() -> dict:
 
 
 def test_registration_bootstraps_the_founding_holder() -> None:
-    source = inspect.getsource(register_school)
+    source = inspect.getsource(register_school) + inspect.getsource(
+        SqlAlchemySchoolRegistrationRepository.register
+    )
 
     assert "LearningSupportGrant" in source
     assert "for scope in PermissionScope" in source

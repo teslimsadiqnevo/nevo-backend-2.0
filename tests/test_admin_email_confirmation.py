@@ -102,10 +102,13 @@ def test_registration_sends_the_confirmation() -> None:
     import inspect
 
     from nevo.api.product_auth import register_school
+    from nevo.school_registration.repositories import SqlAlchemySchoolRegistrationRepository
 
-    source = inspect.getsource(register_school)
+    source = inspect.getsource(register_school) + inspect.getsource(
+        SqlAlchemySchoolRegistrationRepository.register
+    )
 
-    assert "_start_email_confirmation" in source
+    assert "issue_confirmation" in source
     assert "_send_email_confirmation" in source
 
 

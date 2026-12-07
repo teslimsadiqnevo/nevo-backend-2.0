@@ -106,6 +106,7 @@ from nevo.intelligence.wiring import (
     build_ndpa_compliance_audit_service,
     build_scaffold_fading_service,
 )
+from nevo.learner_profile_summary.wiring import build_learner_profile_summary_service
 from nevo.learner_profiles.post_lesson_worker import PostLessonProcessingWorker
 from nevo.learner_profiles.wiring import (
     build_post_lesson_profile_update_service,
@@ -216,6 +217,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.student_support_request_service = build_student_support_request_service(sessions)
     app.state.shared_device_service = build_shared_device_service(sessions)
     app.state.e2e_fixtures_service = build_e2e_fixtures_service(sessions)
+    app.state.learner_profile_summary_service = build_learner_profile_summary_service(sessions)
     app.state.email_delivery = ResendEmailDelivery(EmailSettings())
     app.state.notification_email_worker = NotificationEmailWorker(
         sessions=sessions,

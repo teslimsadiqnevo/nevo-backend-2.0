@@ -102,6 +102,7 @@ from nevo.api.response_models import (
     LessonModuleResponse as SharedLessonModuleResponse,
 )
 from nevo.assignments.service import AssignmentService
+from nevo.attention_flags.service import AttentionFlagDetectionService
 from nevo.consent.summary import empty_consent_summary, student_consent_summaries
 from nevo.content_parsing.activity import activity_for_delivery
 from nevo.content_parsing.chunks import reading_chunks, reading_groups
@@ -112,7 +113,6 @@ from nevo.db.models.attention_flag import (
     AttentionFlag,
     AttentionFlagRead,
     Escalation,
-    InterventionRecommendation,
 )
 from nevo.db.models.consent import ParentLink
 from nevo.db.models.content import ContentParseRun, Lesson, LessonKeyPoint, LessonSegment
@@ -152,6 +152,7 @@ from nevo.domain.signal_events.vocabulary import (
     SignalEventType,
 )
 from nevo.intelligence.baseline import build_baseline_profile, reduce_trials
+from nevo.learner_profile_summary.service import LearnerProfileSummaryService
 from nevo.notifications.branding import render_email
 from nevo.notifications.email import EmailDeliveryUnavailableError, ResendEmailDelivery
 from nevo.notifications.links import password_reset_url
@@ -195,6 +196,32 @@ def get_student_support_request_service(request: Request) -> StudentSupportReque
 
 StudentSupportRequestServiceDependency = Annotated[
     StudentSupportRequestService, Depends(get_student_support_request_service)
+]
+
+
+def get_attention_flag_detection_service(request: Request) -> AttentionFlagDetectionService:
+    service = getattr(request.app.state, "attention_flag_detection_service", None)
+    if not isinstance(service, AttentionFlagDetectionService):
+        raise HTTPException(
+            status_code=503, detail="Intelligence alerts are temporarily unavailable"
+        )
+    return service
+
+
+AttentionFlagDetectionServiceDependency = Annotated[
+    AttentionFlagDetectionService, Depends(get_attention_flag_detection_service)
+]
+
+
+def get_learner_profile_summary_service(request: Request) -> LearnerProfileSummaryService:
+    service = getattr(request.app.state, "learner_profile_summary_service", None)
+    if not isinstance(service, LearnerProfileSummaryService):
+        raise HTTPException(status_code=503, detail="Learner profiles are temporarily unavailable")
+    return service
+
+
+LearnerProfileSummaryServiceDependency = Annotated[
+    LearnerProfileSummaryService, Depends(get_learner_profile_summary_service)
 ]
 
 
@@ -3138,17 +3165,16 @@ async def learner_profile_alias(
     student_id: UUID,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    learner_profile_summary: LearnerProfileSummaryServiceDependency,
 ) -> dict[str, object]:
     await require_student_access(session, principal, student_id)
-    profile = await session.scalar(
-        select(LearnerProfile).where(LearnerProfile.learner_id == student_id)
-    )
-    if profile is None:
+    summary = await learner_profile_summary.summary_for(student_id)
+    if not summary.observed:
         return {"studentId": str(student_id), "status": "not_observed_yet"}
     return {
         "studentId": str(student_id),
         "status": "observed",
-        "observedEventCount": profile.observed_event_count,
+        "observedEventCount": summary.observed_event_count,
     }
 
 
@@ -3359,16 +3385,10 @@ async def recommendations_alias(
     student_id: UUID,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    attention_flags: AttentionFlagDetectionServiceDependency,
 ) -> list[dict[str, object]]:
     await require_student_access(session, principal, student_id)
-    rows = (
-        await session.scalars(
-            select(InterventionRecommendation)
-            .where(InterventionRecommendation.student_id == student_id)
-            .order_by(InterventionRecommendation.generated_at.desc())
-            .limit(20)
-        )
-    ).all()
+    rows = await attention_flags.recent_recommendations(student_id=student_id, limit=20)
     return [
         {
             "id": str(item.id),

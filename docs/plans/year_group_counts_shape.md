@@ -54,7 +54,7 @@ It falls short of the screen in three ways:
 ```
 
 - **Rows:** every year group on the school's active classes, in the school's own order. The year group is the label on the class, trimmed and matched in any case, as today.
-- **Suppressed rows:** carry no counts and no `learnerCount`, so nothing can be worked back out (S37). `withheldLabel` is the line the design draws in the cells.
+- **Suppressed rows:** carry no counts and no `learnerCount`, so nothing can be worked back out (S37). `withheldLabel` is the line drawn in the cells. Note the two wordings differ today: D09d draws "Not reported for this year group", while every other year-group report sends "Too few to report". The design is the later ruling, so this route would send the D09d line unless Lydia says otherwise.
 - **Empty state:** when no child in any year group has data on the concept, `rows` is empty and the screen draws it. A school with year groups but no data at all shows the empty state, not a column of withheld rows.
 - **Access:** admins and teachers of the school, as the single-year-group read allows now.
 

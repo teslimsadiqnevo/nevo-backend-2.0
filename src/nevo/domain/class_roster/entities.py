@@ -82,3 +82,13 @@ class ClassRejection:
 class BulkClassResult:
     created: list[CreatedClass] = field(default_factory=list)
     rejected: list[ClassRejection] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class UnfinishedClassCheck:
+    student_id: UUID
+    student_name: str
+    lesson_id: UUID
+    lesson_title: str
+    check_position: int
+    resumable_until: datetime

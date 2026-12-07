@@ -9,6 +9,7 @@ from nevo.domain.class_roster.entities import (
     ClassSummary,
     ClassWriteRequest,
     CreatedClass,
+    UnfinishedClassCheck,
 )
 
 
@@ -72,3 +73,6 @@ class ClassRosterService:
         restored = await self._repository.restore_class(school_id, class_id)
         if not restored:
             raise ClassNotFoundError
+
+    async def unfinished_checks(self, class_id: UUID) -> list[UnfinishedClassCheck]:
+        return await self._repository.unfinished_checks(class_id)

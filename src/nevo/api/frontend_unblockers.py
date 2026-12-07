@@ -73,7 +73,7 @@ from nevo.api.permissions import (
     public_permission_error,
 )
 from nevo.api.privacy import validate_signal_privacy
-from nevo.api.product_admin import PersonalSettingsServiceDependency
+from nevo.api.product_admin import ClassRosterServiceDependency, PersonalSettingsServiceDependency
 from nevo.api.product_common import (
     actor_user,
     can_access_student,
@@ -126,7 +126,7 @@ from nevo.db.models.frontend_support import (
 )
 from nevo.db.models.learner_profile import LearnerProfile
 from nevo.db.models.probe import ProbeItem
-from nevo.db.models.product import LessonModule, LessonProgress, NotificationPreference
+from nevo.db.models.product import LessonModule, NotificationPreference
 from nevo.db.models.signal_event import LessonSession, SignalEvent
 from nevo.db.models.subject import ClassSubject, SchoolSubject
 from nevo.db.models.teacher_assignment import TeacherClassAssignment
@@ -957,6 +957,7 @@ async def class_unfinished_checks(
     class_id: UUID,
     actor: TeacherScope,
     session: DatabaseSession,
+    class_roster: ClassRosterServiceDependency,
 ) -> list[UnfinishedClassCheckResponse]:
     school_class = await session.get(Class, class_id)
     if school_class is None or school_class.school_id != actor.school_id:
@@ -965,32 +966,17 @@ async def class_unfinished_checks(
     if teacher is None:
         raise HTTPException(404, detail={"code": "class_not_found"})
     await require_teacher_console_class(session, teacher, class_id)
-    now = datetime.now(UTC)
-    rows = (
-        await session.execute(
-            select(LessonProgress, User, Lesson)
-            .join(User, User.id == LessonProgress.student_id)
-            .join(Lesson, Lesson.id == LessonProgress.lesson_id)
-            .join(StudentClassEnrollment, StudentClassEnrollment.student_id == User.id)
-            .where(
-                StudentClassEnrollment.class_id == class_id,
-                LessonProgress.status != "completed",
-                LessonProgress.check_position.is_not(None),
-                LessonProgress.check_resumable_until > now,
-            )
-            .order_by(User.first_name, User.last_name, Lesson.title)
-        )
-    ).all()
+    checks = await class_roster.unfinished_checks(class_id)
     return [
         UnfinishedClassCheckResponse(
-            student_id=student.id,
-            student_name=_display_name(student),
-            lesson_id=lesson.id,
-            lesson_title=lesson.title,
-            check_position=progress.check_position,
-            resumable_until=progress.check_resumable_until,
+            student_id=item.student_id,
+            student_name=item.student_name,
+            lesson_id=item.lesson_id,
+            lesson_title=item.lesson_title,
+            check_position=item.check_position,
+            resumable_until=item.resumable_until,
         )
-        for progress, student, lesson in rows
+        for item in checks
     ]
 
 

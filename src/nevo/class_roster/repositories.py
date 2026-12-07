@@ -6,6 +6,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.db.models.account import Class, School, StudentClassEnrollment, User
+from nevo.db.models.content import Lesson
+from nevo.db.models.product import LessonProgress
 from nevo.db.models.teacher_assignment import TeacherClassAssignment
 from nevo.domain.accounts.classes import (
     academic_session,
@@ -22,8 +24,17 @@ from nevo.domain.class_roster.entities import (
     ClassTeacherRef,
     ClassWriteRequest,
     CreatedClass,
+    UnfinishedClassCheck,
 )
 from nevo.subjects.resolution import set_class_subjects, subjects_for_class, subjects_for_classes
+
+
+def _display_name(user: User) -> str:
+    chosen = (user.preferred_name or "").strip()
+    if chosen:
+        return chosen
+    name = " ".join(part for part in (user.first_name, user.last_name) if part)
+    return name or user.email or user.login_identifier or "Nevo user"
 
 
 def _term_label(school: School | None) -> str | None:
@@ -346,3 +357,33 @@ class SqlAlchemyClassRosterRepository:
                 return False
             school_class.archived_at = None
             return True
+
+    async def unfinished_checks(self, class_id: UUID) -> list[UnfinishedClassCheck]:
+        async with self._sessions() as session:
+            now = datetime.now(UTC)
+            rows = (
+                await session.execute(
+                    select(LessonProgress, User, Lesson)
+                    .join(User, User.id == LessonProgress.student_id)
+                    .join(Lesson, Lesson.id == LessonProgress.lesson_id)
+                    .join(StudentClassEnrollment, StudentClassEnrollment.student_id == User.id)
+                    .where(
+                        StudentClassEnrollment.class_id == class_id,
+                        LessonProgress.status != "completed",
+                        LessonProgress.check_position.is_not(None),
+                        LessonProgress.check_resumable_until > now,
+                    )
+                    .order_by(User.first_name, User.last_name, Lesson.title)
+                )
+            ).all()
+            return [
+                UnfinishedClassCheck(
+                    student_id=student.id,
+                    student_name=_display_name(student),
+                    lesson_id=lesson.id,
+                    lesson_title=lesson.title,
+                    check_position=progress.check_position,
+                    resumable_until=progress.check_resumable_until,
+                )
+                for progress, student, lesson in rows
+            ]

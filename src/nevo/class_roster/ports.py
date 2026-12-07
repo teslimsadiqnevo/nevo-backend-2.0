@@ -8,6 +8,7 @@ from nevo.domain.class_roster.entities import (
     ClassSummary,
     ClassWriteRequest,
     CreatedClass,
+    UnfinishedClassCheck,
 )
 
 
@@ -44,3 +45,5 @@ class ClassRosterRepository(Protocol):
     async def archive_class(self, school_id: UUID, class_id: UUID) -> bool: ...
 
     async def restore_class(self, school_id: UUID, class_id: UUID) -> bool: ...
+
+    async def unfinished_checks(self, class_id: UUID) -> list[UnfinishedClassCheck]: ...

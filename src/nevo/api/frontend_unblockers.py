@@ -124,7 +124,6 @@ from nevo.db.models.frontend_support import (
     MessageThread,
     MessageThreadRead,
     Notification,
-    PasswordResetToken,
 )
 from nevo.db.models.learner_profile import LearnerProfile
 from nevo.db.models.permission import Admin, AdminScopeAssignment

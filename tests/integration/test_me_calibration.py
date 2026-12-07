@@ -216,7 +216,24 @@ def _requests(sessions, email, kind):
     return asyncio.run(run())
 
 
-def test_the_waitlist_captures_and_notifies_once(me, monkeypatch):
+def _waitlist_notes(sessions, email):
+    from nevo.db.models.me import MeContactRequest
+
+    async def run():
+        async with sessions() as session:
+            return list(
+                await session.scalars(
+                    select(MeContactRequest.note).where(
+                        MeContactRequest.email == email, MeContactRequest.kind == "waitlist"
+                    )
+                )
+            )
+
+    return asyncio.run(run())
+
+
+def test_the_waitlist_keeps_an_address_once_and_emails_nobody(me, monkeypatch):
+    """Lydia, 7 Dec: one row, two values, nothing derived and no list sync."""
     client, mailer, sessions = me
     monkeypatch.setenv("LEAD_ALERT_RECIPIENTS", "team@nevolearning-tests.com")
     email = _address()
@@ -225,9 +242,18 @@ def test_the_waitlist_captures_and_notifies_once(me, monkeypatch):
     again = client.post("/api/v1/me/waitlist", json={"email": email})
 
     assert first.status_code == again.status_code == 202
-    assert _requests(sessions, email, "waitlist") == 1
-    alerts = [item for item in mailer.sent if item["to"] == "team@nevolearning-tests.com"]
-    assert len([item for item in alerts if email in item["subject"]]) == 1
+    assert _waitlist_notes(sessions, email) == ["Exam in May"]
+    assert not [item for item in mailer.sent if email in item.get("subject", "")]
+
+
+def test_the_waitlist_takes_an_empty_second_answer(me):
+    client, _, sessions = me
+    for note in ("", "   ", None):
+        email = _address()
+        body = {"email": email} if note is None else {"email": email, "note": note}
+        assert client.post("/api/v1/me/waitlist", json=body).status_code == 202
+        assert _waitlist_notes(sessions, email) == [None]
+    assert client.post("/api/v1/me/waitlist", json={"note": "Maths"}).status_code == 422
 
 
 def test_an_enquiry_needs_no_account_and_says_who(me, monkeypatch):

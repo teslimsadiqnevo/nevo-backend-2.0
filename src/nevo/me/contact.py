@@ -41,18 +41,23 @@ async def record(
     note: str | None = None,
     learner_id=None,
     now: datetime | None = None,
+    once_per_address: bool = False,
 ) -> MeContactRequest | None:
-    """Store a request; None if the same address just sent the same kind."""
+    """Store a request; None if the same address just sent the same kind.
+
+    With ``once_per_address`` the window is forever: the waitlist holds an
+    address once, so the list written to at launch needs no tidying first.
+    """
 
     now = now or datetime.now(UTC)
     normal = email.strip().casefold()
-    recent = await session.scalar(
-        select(MeContactRequest.id).where(
-            MeContactRequest.kind == kind,
-            MeContactRequest.email == normal,
-            MeContactRequest.created_at >= now - REPEAT_WINDOW,
-        )
+    query = select(MeContactRequest.id).where(
+        MeContactRequest.kind == kind,
+        MeContactRequest.email == normal,
     )
+    if not once_per_address:
+        query = query.where(MeContactRequest.created_at >= now - REPEAT_WINDOW)
+    recent = await session.scalar(query.limit(1))
     if recent is not None:
         return None
     request = MeContactRequest(

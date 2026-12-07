@@ -16,7 +16,7 @@ what the child is. There is no score, index, rating or forecast here.
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -29,11 +29,13 @@ from nevo.api.dependencies import DatabaseSession
 from nevo.api.learning_support import require_learning_support, require_learning_support_if_admin
 from nevo.api.product_common import require_school_actor
 from nevo.api.response_models import CamelResponse
+from nevo.db.models.learning_support import ExportAnnotation
 from nevo.domain.intelligence.vocabulary import AccommodationType
 from nevo.domain.learning_support.vocabulary import AccommodationChangeAction, AnnotationOrigin
 from nevo.learner_profiles.accommodation_history import (
     ADAPTATION_EVENTS,  # noqa: F401 - re-exported for callers/tests
     MAX_WEEKS,
+    _current_accommodations,  # noqa: F401 - re-exported for tests
     accommodation_history,
     active_accommodations_by_student,
     every_week,  # noqa: F401 - re-exported for tests
@@ -186,9 +188,8 @@ async def add_annotation(
     """
 
     actor = await require_school_actor(session, principal, roles=STAFF_ROLES)
-    try:
-        row = await export_service.add_annotation(session, actor, export_id, payload.body)
-    except export_service.ExportAlreadyFinal as error:
+    export = await export_service.export_for_actor(session, actor, export_id)
+    if export.status.value == "final":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={
@@ -198,7 +199,18 @@ async def add_annotation(
                     "draft; produce a new one to add to it."
                 ),
             },
-        ) from error
+        )
+    row = ExportAnnotation(
+        export_id=export_id,
+        student_id=export.student_id,
+        author_user_id=actor.id,
+        author_name=" ".join(part for part in (actor.first_name, actor.last_name) if part),
+        author_role=actor.role.value,
+        body=payload.body.strip(),
+        created_at=datetime.now(UTC),
+    )
+    session.add(row)
+    await session.commit()
     return _annotation(row)
 
 

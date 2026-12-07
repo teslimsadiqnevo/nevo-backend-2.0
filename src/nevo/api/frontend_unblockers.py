@@ -1,7 +1,6 @@
 import hashlib
 import logging
 import re
-import secrets
 import statistics
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
@@ -42,7 +41,6 @@ from nevo.api.content import (
     get_lesson_media_service,
 )
 from nevo.api.dependencies import DatabaseSession
-from nevo.api.product_admin import PersonalSettingsServiceDependency
 from nevo.api.learning_support import (
     _holders,
     fallback_school_admin,
@@ -75,7 +73,7 @@ from nevo.api.permissions import (
     public_permission_error,
 )
 from nevo.api.privacy import validate_signal_privacy
-from nevo.personal_settings.errors import LearningStyleNotStoredError
+from nevo.api.product_admin import PersonalSettingsServiceDependency
 from nevo.api.product_common import (
     actor_user,
     can_access_student,
@@ -158,6 +156,8 @@ from nevo.notifications.branding import render_email
 from nevo.notifications.email import EmailDeliveryUnavailableError, ResendEmailDelivery
 from nevo.notifications.links import password_reset_url
 from nevo.permissions.errors import PermissionError as NevoPermissionError
+from nevo.personal_settings.errors import LearningStyleNotStoredError
+from nevo.school_analytics.service import SchoolAnalyticsService
 from nevo.storage.media import LessonMediaService
 
 logger = logging.getLogger(__name__)
@@ -168,6 +168,16 @@ OversightScope = Annotated[PermissionSnapshot, Depends(RequireScope(PermissionSc
 ContentParsingDependency = Annotated[
     ContentParsingService,
     Depends(get_content_parsing_service),
+]
+def get_school_analytics_service(request: Request) -> SchoolAnalyticsService:
+    service = getattr(request.app.state, "school_analytics_service", None)
+    if not isinstance(service, SchoolAnalyticsService):
+        raise HTTPException(status_code=503, detail="Analytics are temporarily unavailable")
+    return service
+
+
+SchoolAnalyticsServiceDependency = Annotated[
+    SchoolAnalyticsService, Depends(get_school_analytics_service)
 ]
 UploadedLessonFile = Annotated[UploadFile, File()]
 #: The one size limit for a lesson document, shared by every route that takes
@@ -3183,44 +3193,22 @@ async def _warm_up_state(
 
 
 @router.get("/api/analytics/schools", response_model=SchoolHealthResponse, tags=["admin"])
-async def school_health(actor: OversightScope, session: DatabaseSession) -> dict[str, object]:
+async def school_health(
+    actor: OversightScope, analytics_service: SchoolAnalyticsServiceDependency
+) -> dict[str, object]:
     school_id = actor.school_id
     if school_id is None:
         raise HTTPException(status_code=403, detail="School context required")
-    student_count = (
-        await session.scalar(
-            select(func.count(User.id)).where(
-                User.school_id == school_id, User.role == UserRole.STUDENT
-            )
-        )
-        or 0
-    )
-    active_students = (
-        await session.scalar(
-            select(func.count(func.distinct(LessonSession.student_id)))
-            .join(User, User.id == LessonSession.student_id)
-            .where(
-                User.school_id == school_id,
-                LessonSession.started_at >= datetime.now(UTC) - timedelta(days=30),
-            )
-        )
-        or 0
-    )
-    completed_sessions = (
-        await session.scalar(
-            select(func.count(LessonSession.id))
-            .join(User, User.id == LessonSession.student_id)
-            .where(User.school_id == school_id, LessonSession.completion_status == "completed")
-        )
-        or 0
-    )
+    snapshot = await analytics_service.health(school_id)
     return {
-        "schoolId": str(school_id),
-        "studentCount": int(student_count),
-        "activeStudentsLast30Days": int(active_students),
-        "completedLessonSessions": int(completed_sessions),
-        "participationRate": round(int(active_students) / int(student_count), 4)
-        if student_count
+        "schoolId": str(snapshot.school_id),
+        "studentCount": snapshot.student_count,
+        "activeStudentsLast30Days": snapshot.active_students_last_30_days,
+        "completedLessonSessions": snapshot.completed_lesson_sessions,
+        "participationRate": round(
+            snapshot.active_students_last_30_days / snapshot.student_count, 4
+        )
+        if snapshot.student_count
         else 0.0,
     }
 
@@ -3228,39 +3216,26 @@ async def school_health(actor: OversightScope, session: DatabaseSession) -> dict
 @router.get("/api/analytics/outcomes", response_model=OutcomesResponse, tags=["admin"])
 async def outcomes(
     actor: OversightScope,
-    session: DatabaseSession,
+    analytics_service: SchoolAnalyticsServiceDependency,
     school_id: SchoolIdQuery = None,
 ) -> dict[str, object]:
     target_school_id = school_id or actor.school_id
     if target_school_id is None or target_school_id != actor.school_id:
         raise HTTPException(status_code=404, detail="School not found")
-    rows = (
-        await session.execute(
-            select(
-                func.date_trunc("month", LessonSession.started_at).label("period"),
-                func.count(LessonSession.id).label("sessions"),
-                func.count(LessonSession.id)
-                .filter(LessonSession.completion_status == "completed")
-                .label("completed"),
-                func.avg(LessonSession.proactive_adjustments_count).label("adaptations"),
-            )
-            .join(User, User.id == LessonSession.student_id)
-            .where(User.school_id == target_school_id)
-            .group_by("period")
-            .order_by("period")
-        )
-    ).all()
+    rows = await analytics_service.monthly_outcomes(target_school_id)
     return {
         "schoolId": str(target_school_id),
         "outcomes": [
             {
-                "period": period.date().isoformat(),
-                "sessions": int(sessions),
-                "completedSessions": int(completed),
-                "completionRate": round(int(completed) / int(sessions), 4) if sessions else 0.0,
-                "averageAdaptations": round(float(adaptations or 0), 3),
+                "period": row.period.isoformat(),
+                "sessions": row.sessions,
+                "completedSessions": row.completed_sessions,
+                "completionRate": round(row.completed_sessions / row.sessions, 4)
+                if row.sessions
+                else 0.0,
+                "averageAdaptations": round(row.average_adaptations, 3),
             }
-            for period, sessions, completed, adaptations in rows
+            for row in rows
         ],
     }
 

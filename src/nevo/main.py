@@ -133,6 +133,7 @@ from nevo.pin_change.wiring import build_pin_change_service
 from nevo.pin_reset.wiring import build_pin_reset_service
 from nevo.retention.service import RetentionService
 from nevo.scheduler.wiring import build_scheduler_service
+from nevo.school_analytics.wiring import build_school_analytics_service
 from nevo.school_profile.wiring import build_school_profile_service
 from nevo.school_registration.wiring import build_school_registration_service
 from nevo.schools.wiring import build_school_lookup_service
@@ -209,6 +210,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.class_roster_service = build_class_roster_service(sessions)
     app.state.student_roster_service = build_student_roster_service(sessions)
     app.state.assignment_service = build_assignment_service(sessions)
+    app.state.school_analytics_service = build_school_analytics_service(sessions)
     app.state.shared_device_service = build_shared_device_service(sessions)
     app.state.email_delivery = ResendEmailDelivery(EmailSettings())
     app.state.notification_email_worker = NotificationEmailWorker(

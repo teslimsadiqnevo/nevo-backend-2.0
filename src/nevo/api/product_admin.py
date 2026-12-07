@@ -13,7 +13,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from nevo.api.auth import PrincipalDependency
-from nevo.api.consent_summary import empty_consent_summary, student_consent_summaries
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.learning_support import refuse_last_holder_change
 from nevo.api.product_common import (
@@ -46,6 +45,7 @@ from nevo.api.response_models import (
 )
 from nevo.consent.errors import ConsentError
 from nevo.consent.service import DEFAULT_REQUESTED_CONSENT
+from nevo.consent.summary import empty_consent_summary, student_consent_summaries
 from nevo.db.models.account import Class, School, StudentClassEnrollment, User
 from nevo.db.models.auth import AuthAuditEvent, AuthSession
 from nevo.db.models.consent import ParentLink

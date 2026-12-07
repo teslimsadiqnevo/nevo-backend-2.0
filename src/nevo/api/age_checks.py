@@ -6,22 +6,14 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from pydantic import ConfigDict, Field, field_validator
-from sqlalchemy import select
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.product_common import require_school_actor
 from nevo.api.response_models import CamelResponse
-from nevo.consent.age_assurance import (
-    apply_check,
-    blocking_reasons,
-    capture_band,
-    notify_linked_parents,
-    notify_unresolved_recheck,
-)
-from nevo.db.models.account import User
-from nevo.db.models.consent import ParentLink
-from nevo.db.models.consent_assurance import AgeCheck, AgeCheckEdit
+from nevo.consent import age_checks as repo
+from nevo.consent.age_assurance import blocking_reasons, notify_linked_parents
+from nevo.db.models.consent_assurance import AgeCheck
 from nevo.domain.consent.vocabulary import AgeCheckState
 
 router = APIRouter(prefix="/api/v1/age-checks", tags=["consent"])
@@ -134,34 +126,26 @@ async def list_age_checks(
     principal: PrincipalDependency, session: DatabaseSession, state: AgeCheckState | None = None
 ):
     actor = await require_school_actor(session, principal, roles=SCHOOL_ROLES)
-    query = select(AgeCheck).where(AgeCheck.school_id == actor.school_id)
-    if state is not None:
-        query = query.where(AgeCheck.state == state)
-    checks = list(await session.scalars(query.order_by(AgeCheck.created_at.desc())))
+    checks = await repo.list_for_school(session, actor.school_id, state)
     return [
-        _view(check, await session.get(User, check.student_id), await _parent_name(session, check))
+        _view(
+            check,
+            await repo.student_by_id(session, check.student_id),
+            await _parent_name(session, check),
+        )
         for check in checks
     ]
 
 
 async def _parent_name(session, check):
-    return await session.scalar(
-        select(ParentLink.parent_name)
-        .where(ParentLink.student_id == check.student_id, ParentLink.school_id == check.school_id)
-        .order_by(ParentLink.created_at)
-        .limit(1)
-    )
+    return await repo.parent_name_for(session, check.student_id, check.school_id)
 
 
 async def _check(session, check_id):
-    student_id = await session.scalar(select(AgeCheck.student_id).where(AgeCheck.id == check_id))
-    if student_id is None:
+    found = await repo.load_check_and_student(session, check_id)
+    if found is None:
         raise HTTPException(404, detail={"code": "age_check_not_found"})
-    student = await session.get(User, student_id, with_for_update=True)
-    check = await session.get(AgeCheck, check_id, with_for_update=True)
-    if student is None or check is None:
-        raise HTTPException(404, detail={"code": "age_check_not_found"})
-    return check, student
+    return found
 
 
 def _open_check(check, now):
@@ -192,26 +176,17 @@ async def school_recheck(
         raise HTTPException(404, detail={"code": "age_check_not_found"})
     now = datetime.now(UTC)
     _open_check(check, now)
-    session.add(
-        AgeCheckEdit(
-            age_check_id=check.id,
-            student_id=check.student_id,
-            actor_user_id=actor.id,
-            actor_name=" ".join(part for part in (actor.first_name, actor.last_name) if part)
-            or actor.email
-            or str(actor.id),
-            previous_school_date_of_birth=check.school_date_of_birth,
-            new_school_date_of_birth=payload.date_of_birth,
-            changed_at=now,
-        )
+    await repo.record_school_recheck(
+        session,
+        check,
+        student,
+        actor_id=actor.id,
+        actor_name=" ".join(part for part in (actor.first_name, actor.last_name) if part)
+        or actor.email
+        or str(actor.id),
+        date_of_birth=payload.date_of_birth,
+        now=now,
     )
-    check.school_date_of_birth = payload.date_of_birth
-    check.school_rechecked_at, check.school_rechecked_by = now, actor.id
-    check.parent_reconfirmed_at = check.parent_reconfirmed_by = None
-    await capture_band(session, check, now.date())
-    await apply_check(session, check, student, now)
-    if check.blocks_access:
-        await notify_linked_parents(session, check, now)
     result = _view(check, student, await _parent_name(session, check))
     await session.commit()
     return result
@@ -224,20 +199,14 @@ async def school_recheck_history(
     session: DatabaseSession,
 ):
     actor = await require_school_actor(session, principal, roles=SCHOOL_ROLES)
-    check = await session.get(AgeCheck, age_check_id)
+    check = await repo.check_by_id(session, age_check_id)
     if check is None or check.school_id != actor.school_id:
         raise HTTPException(404, detail={"code": "age_check_not_found"})
-    rows = await session.scalars(
-        select(AgeCheckEdit)
-        .where(
-            AgeCheckEdit.age_check_id == age_check_id,
-        )
-        .order_by(AgeCheckEdit.changed_at, AgeCheckEdit.id)
-    )
+    rows = await repo.history_for(session, age_check_id)
     history = [AgeCheckEditResponse.model_validate(row, from_attributes=True) for row in rows]
     if check.resolved_at and check.agreed_date_of_birth:
         parent = (
-            await session.get(User, check.resolved_by_user_id)
+            await repo.user_by_id(session, check.resolved_by_user_id)
             if check.resolved_by_user_id
             else None
         )
@@ -290,16 +259,13 @@ async def resend_parent_age_check_notice(
 async def parent_age_checks(principal: PrincipalDependency, session: DatabaseSession):
     if principal.role != "parent_guardian":
         raise HTTPException(403, detail={"code": "parent_account_required"})
-    checks = list(
-        await session.scalars(
-            select(AgeCheck)
-            .join(ParentLink, ParentLink.student_id == AgeCheck.student_id)
-            .where(ParentLink.parent_id == principal.user_id)
-            .distinct()
-        )
-    )
+    checks = await repo.checks_for_parent(session, principal.user_id)
     return [
-        _view(check, await session.get(User, check.student_id), await _parent_name(session, check))
+        _view(
+            check,
+            await repo.student_by_id(session, check.student_id),
+            await _parent_name(session, check),
+        )
         for check in checks
     ]
 
@@ -316,22 +282,21 @@ async def parent_reconfirm(
     if principal.role != "parent_guardian":
         raise HTTPException(403, detail={"code": "parent_account_required"})
     check, student = await _check(session, age_check_id)
-    link = await session.scalar(
-        select(ParentLink.id).where(
-            ParentLink.student_id == check.student_id, ParentLink.parent_id == principal.user_id
-        )
-    )
+    link = await repo.parent_link_id(session, check.student_id, principal.user_id)
     if link is None:
         raise HTTPException(404, detail={"code": "age_check_not_found"})
     now = datetime.now(UTC)
     _open_check(check, now)
     if check.school_rechecked_at is None:
         raise HTTPException(409, detail={"code": "school_recheck_required"})
-    check.parent_date_of_birth = payload.date_of_birth
-    check.parent_reconfirmed_at, check.parent_reconfirmed_by = now, principal.user_id
-    await apply_check(session, check, student, now, parent_actor=principal.user_id)
-    if check.blocks_access:
-        await notify_unresolved_recheck(session, check, now)
+    await repo.record_parent_reconfirmation(
+        session,
+        check,
+        student,
+        parent_id=principal.user_id,
+        date_of_birth=payload.date_of_birth,
+        now=now,
+    )
     result = _view(check, student, await _parent_name(session, check))
     await session.commit()
     return result

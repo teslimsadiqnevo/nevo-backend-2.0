@@ -36,7 +36,6 @@ from nevo.api.ai_gateway import AiGatewayDependency, public_ai_error
 from nevo.api.auth import PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.consent import StudentLearningConsent
-from nevo.api.consent_summary import empty_consent_summary, student_consent_summaries
 from nevo.api.content import (
     ParseAcceptedResponse,
     get_content_parsing_service,
@@ -103,6 +102,7 @@ from nevo.api.response_models import (
 from nevo.api.response_models import (
     LessonModuleResponse as SharedLessonModuleResponse,
 )
+from nevo.consent.summary import empty_consent_summary, student_consent_summaries
 from nevo.content_parsing.activity import activity_for_delivery
 from nevo.content_parsing.chunks import reading_chunks, reading_groups
 from nevo.content_parsing.service import ContentParsingService

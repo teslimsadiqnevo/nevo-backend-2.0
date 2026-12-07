@@ -30,7 +30,7 @@ from decimal import Decimal
 from html import escape
 from typing import Literal
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.db.models.account import User
@@ -265,6 +265,43 @@ async def paired_with(session: AsyncSession, purchase: MePurchase) -> MePurchase
         .order_by(MePurchase.paid_at.desc())
         .limit(1)
     )
+
+
+async def purchase_by_reference(
+    session: AsyncSession, reference: str, learner_id
+) -> MePurchase | None:
+    return await session.scalar(
+        select(MePurchase).where(
+            MePurchase.reference == reference, MePurchase.learner_id == learner_id
+        )
+    )
+
+
+async def refresh_from_paystack(service, session: AsyncSession, purchase: MePurchase) -> bool:
+    """Bring a purchase up to date with Paystack. False if Paystack could not say."""
+
+    try:
+        await service.recheck_individual(purchase.reference)
+    except Exception:
+        logger.warning(
+            "Could not recheck /me payment %s with Paystack", purchase.reference, exc_info=True
+        )
+        return False
+    await session.refresh(purchase)
+    return True
+
+
+async def mark_double_payment_seen(session: AsyncSession, learner_id) -> None:
+    await session.execute(
+        update(MePurchase)
+        .where(
+            MePurchase.learner_id == learner_id,
+            MePurchase.double_paid_at.is_not(None),
+            MePurchase.double_paid_seen_at.is_(None),
+        )
+        .values(double_paid_seen_at=datetime.now(UTC))
+    )
+    await session.commit()
 
 
 async def still_waiting(

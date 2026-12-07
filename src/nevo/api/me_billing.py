@@ -17,13 +17,11 @@ never on the learner's word.
 
 from __future__ import annotations
 
-import logging
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel
-from sqlalchemy import select, update
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
@@ -31,13 +29,10 @@ from nevo.api.dependencies import DatabaseSession
 from nevo.api.response_models import CamelResponse
 from nevo.consent.guardian import upload_blocked_by_consent
 from nevo.core.config import get_settings
-from nevo.db.models.account import User
-from nevo.db.models.me import MePurchase
 from nevo.me import billing, tiers
+from nevo.me.learners import load_learner
 from nevo.payments.errors import PaymentError
 from nevo.payments.service import PaymentService
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1", tags=["me"])
 
@@ -156,7 +151,7 @@ async def me_checkout(
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, detail={"code": "payment_provider_unavailable"}
         )
-    learner = await session.get(User, principal.user_id)
+    learner = await load_learner(session, principal.user_id)
     if learner is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Not Found")
     if await upload_blocked_by_consent(session, learner):
@@ -164,7 +159,10 @@ async def me_checkout(
         raise HTTPException(status.HTTP_409_CONFLICT, detail={"code": "upload_consent_required"})
     if not payload.pay_again:
         for earlier in await billing.still_waiting(session, learner.id):
-            if await _ask_paystack(service, session, earlier) and earlier.status == "pending":
+            if (
+                await billing.refresh_from_paystack(service, session, earlier)
+                and earlier.status == "pending"
+            ):
                 raise HTTPException(
                     status.HTTP_409_CONFLICT,
                     detail={"code": "payment_pending", "reference": earlier.reference},
@@ -174,7 +172,7 @@ async def me_checkout(
             left is not None
             and left.status == "abandoned"
             and left.checkout_url
-            and await _ask_paystack(service, session, left)
+            and await billing.refresh_from_paystack(service, session, left)
             and left.status == "abandoned"
         ):
             raise HTTPException(
@@ -221,17 +219,13 @@ async def me_checkout_status(
 
     if not get_settings().me_billing_enabled:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Not Found")
-    purchase = await session.scalar(
-        select(MePurchase).where(
-            MePurchase.reference == reference, MePurchase.learner_id == principal.user_id
-        )
-    )
+    purchase = await billing.purchase_by_reference(session, reference, principal.user_id)
     if purchase is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Not Found")
     if purchase.status in {"pending", "abandoned"}:
         service = getattr(request.app.state, "payment_service", None)
         if isinstance(service, PaymentService) and service.configured:
-            await _ask_paystack(service, session, purchase)
+            await billing.refresh_from_paystack(service, session, purchase)
     state = billing.learner_status(purchase)
     return MeCheckoutStatusResponse(
         reference=purchase.reference,
@@ -243,20 +237,6 @@ async def me_checkout_status(
             await billing.paired_with(session, purchase) is not None if state == "success" else None
         ),
     )
-
-
-async def _ask_paystack(service: PaymentService, session, purchase: MePurchase) -> bool:
-    """Bring a purchase up to date with Paystack. False if Paystack could not say."""
-
-    try:
-        await service.recheck_individual(purchase.reference)
-    except Exception:
-        logger.warning(
-            "Could not recheck /me payment %s with Paystack", purchase.reference, exc_info=True
-        )
-        return False
-    await session.refresh(purchase)
-    return True
 
 
 @router.get(
@@ -272,7 +252,7 @@ async def me_subscription(
     service = getattr(request.app.state, "payment_service", None)
     if waiting and isinstance(service, PaymentService) and service.configured:
         for purchase in waiting:
-            await _ask_paystack(service, session, purchase)
+            await billing.refresh_from_paystack(service, session, purchase)
     still = next((purchase for purchase in waiting if purchase.status == "pending"), None)
     current = await billing.subscription_for(session, principal.user_id)
     twice = await billing.unseen_double_payment(session, principal.user_id)
@@ -301,13 +281,4 @@ async def me_subscription(
 async def me_double_payment_seen(principal: PrincipalDependency, session: DatabaseSession) -> None:
     """The learner has read that both payments came through. Idempotent."""
 
-    await session.execute(
-        update(MePurchase)
-        .where(
-            MePurchase.learner_id == principal.user_id,
-            MePurchase.double_paid_at.is_not(None),
-            MePurchase.double_paid_seen_at.is_(None),
-        )
-        .values(double_paid_seen_at=datetime.now(UTC))
-    )
-    await session.commit()
+    await billing.mark_double_payment_seen(session, principal.user_id)

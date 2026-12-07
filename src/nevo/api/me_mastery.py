@@ -16,8 +16,8 @@ from pydantic import Field
 from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.response_models import CamelResponse
-from nevo.db.models.account import User
 from nevo.me import mastery
+from nevo.me.learners import load_learner
 from nevo.me.usage import current_tier
 
 router = APIRouter(prefix="/api/v1", tags=["me"])
@@ -58,8 +58,8 @@ class ProgressResponse(CamelResponse):
     events: list[LevelReachedResponse] | None = None
 
 
-async def _learner(session: DatabaseSession, principal) -> User:
-    user = await session.get(User, principal.user_id)
+async def _learner(session: DatabaseSession, principal):
+    user = await load_learner(session, principal.user_id)
     if user is None or user.role.value != "student":
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail={"code": "student_required"})
     return user

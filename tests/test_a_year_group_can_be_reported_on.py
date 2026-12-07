@@ -15,8 +15,9 @@ from __future__ import annotations
 
 import inspect
 
-from nevo.api import transformation_metrics as metrics
-from nevo.api.transformation_metrics import (
+from nevo.api import transformation_metrics as router
+from nevo.transformation_metrics import service as metrics
+from nevo.transformation_metrics.service import (
     REPORTING_FLOOR,
     WITHHELD_LABEL,
     TransformationMetrics,
@@ -45,7 +46,7 @@ def test_a_withheld_figure_says_too_few_to_report() -> None:
 
 
 def test_the_label_is_only_set_where_a_figure_is_withheld() -> None:
-    source = inspect.getsource(metrics._metrics)
+    source = inspect.getsource(metrics.metrics_for)
     suppressed_at = source.index("suppressed=True")
     unsuppressed_at = source.index("suppressed=False")
     label_at = source.index("withheld_label=WITHHELD_LABEL")
@@ -55,29 +56,30 @@ def test_the_label_is_only_set_where_a_figure_is_withheld() -> None:
 def test_the_floor_still_applies_at_this_grain() -> None:
     """A year group with one class of four is below it."""
     assert REPORTING_FLOOR == 5
-    source = inspect.getsource(metrics._metrics)
+    source = inspect.getsource(metrics.metrics_for)
     assert "len(learners) < REPORTING_FLOOR" in source
 
 
 def test_a_year_group_label_is_matched_without_punishing_spacing() -> None:
     '"JSS 1" and "jss 1 " are one year group to everybody but a comparison.'
-    source = inspect.getsource(metrics.year_group_metrics)
+    source = inspect.getsource(metrics.year_group_learner_ids)
     assert "casefold()" in source
     assert "func.btrim(Class.year_group)" in source
-    assert "year_group.split()" in source
+    assert "year_group.split()" in inspect.getsource(router.year_group_metrics)
 
 
 def test_it_cannot_read_another_schools_year_group() -> None:
-    source = inspect.getsource(metrics.year_group_metrics)
-    assert "require_school_actor" in source
-    assert "Class.school_id == actor.school_id" in source
+    router_source = inspect.getsource(router.year_group_metrics)
+    assert "require_school_actor" in router_source
+    assert "actor.school_id" in router_source
+    assert "Class.school_id == school_id" in inspect.getsource(metrics.year_group_learner_ids)
 
 
 def test_an_archived_class_is_not_counted_into_a_year_group() -> None:
-    source = inspect.getsource(metrics.year_group_metrics)
+    source = inspect.getsource(metrics.year_group_learner_ids)
     assert "Class.archived_at.is_(None)" in source
 
 
 def test_an_empty_label_is_not_a_year_group() -> None:
-    source = inspect.getsource(metrics.year_group_metrics)
+    source = inspect.getsource(router.year_group_metrics)
     assert "if not label:" in source

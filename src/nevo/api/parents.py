@@ -6,21 +6,16 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select, update
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.response_models import CamelResponse
-from nevo.content_parsing.concept_names import readable_concept_name
-from nevo.db.models.consent import ParentLink
-from nevo.db.models.frontend_support import Concept
-from nevo.db.models.mastery import StudentConceptLevelMastery, StudentConceptScheduling
-from nevo.db.models.out_of_school import OutOfSchoolLearning
 from nevo.domain.accounts.vocabulary import UserStatus
 from nevo.domain.consent.entities import ParentChildView
 from nevo.domain.parents.entities import GrowthNarrative, GrowthStatement
 from nevo.domain.parents.vocabulary import GrowthDimension, GrowthTrend
 from nevo.parents.errors import ChildNotLinkedError
+from nevo.parents.learning_evidence import learning_evidence_for
 from nevo.parents.service import ParentInsightService
 from nevo.parents.subject_progress import SubjectState, WindowState
 from nevo.parents.subject_reader import child_subject_progress as child_progress
@@ -191,79 +186,36 @@ async def parent_learning_evidence(
     mark_viewed: Annotated[bool, Query(alias="markViewed")] = True,
 ) -> ParentLearningEvidence:
     await service.require_linked_child(parent_id=parent_id, student_id=student_id)
-    link_matches = (ParentLink.parent_id == parent_id, ParentLink.student_id == student_id)
-    last_viewed_at = await session.scalar(
-        select(func.max(ParentLink.evidence_viewed_at)).where(*link_matches)
+    evidence = await learning_evidence_for(
+        session, parent_id=parent_id, student_id=student_id, mark_viewed=mark_viewed
     )
-    if mark_viewed:
-        # updated_at kept as it was: opening a screen is not a change to the
-        # link, and updated_at is what the school's guardian list reads.
-        await session.execute(
-            update(ParentLink)
-            .where(*link_matches)
-            .values(evidence_viewed_at=datetime.now(UTC), updated_at=ParentLink.updated_at)
-        )
-        await session.commit()
-    strengthened = (
-        await session.execute(
-            select(StudentConceptLevelMastery, Concept)
-            .join(Concept, Concept.id == StudentConceptLevelMastery.concept_id)
-            .where(
-                StudentConceptLevelMastery.student_id == student_id,
-                StudentConceptLevelMastery.strengthened_at.is_not(None),
-            )
-            .order_by(StudentConceptLevelMastery.strengthened_at.desc())
-            .limit(100)
-        )
-    ).all()
-    due = (
-        await session.execute(
-            select(StudentConceptScheduling, Concept)
-            .join(Concept, Concept.id == StudentConceptScheduling.concept_id)
-            .where(StudentConceptScheduling.student_id == student_id)
-            .order_by(StudentConceptScheduling.next_review_due)
-            .limit(100)
-        )
-    ).all()
-    outside = (
-        await session.execute(
-            select(OutOfSchoolLearning, Concept)
-            .join(Concept, Concept.id == OutOfSchoolLearning.concept_id)
-            .where(OutOfSchoolLearning.student_id == student_id)
-            .order_by(OutOfSchoolLearning.created_at.desc())
-            .limit(100)
-        )
-    ).all()
-    by_concept = {}
-    for row, concept in strengthened:
-        by_concept.setdefault(
-            concept.id,
-            StrengthenedConcept(
-                concept_id=concept.id,
-                concept_name=readable_concept_name(concept.name),
-                recorded_at=row.strengthened_at,
-            ),
-        )
     return ParentLearningEvidence(
         student_id=student_id,
-        last_viewed_at=last_viewed_at,
-        strengthened_concepts=list(by_concept.values()),
+        last_viewed_at=evidence.last_viewed_at,
+        strengthened_concepts=[
+            StrengthenedConcept(
+                concept_id=item.concept_id,
+                concept_name=item.concept_name,
+                recorded_at=item.recorded_at,
+            )
+            for item in evidence.strengthened_concepts
+        ],
         scheduled_returns=[
             ScheduledConceptReturn(
-                concept_id=concept.id,
-                concept_name=readable_concept_name(concept.name),
-                due_at=row.next_review_due,
+                concept_id=item.concept_id,
+                concept_name=item.concept_name,
+                due_at=item.due_at,
             )
-            for row, concept in due
+            for item in evidence.scheduled_returns
         ],
         out_of_school_learning=[
             ReportedOutsideWork(
-                concept_id=concept.id,
-                concept_name=readable_concept_name(concept.name),
-                activity_kind=row.activity_kind,
-                recorded_at=row.created_at,
+                concept_id=item.concept_id,
+                concept_name=item.concept_name,
+                activity_kind=item.activity_kind,
+                recorded_at=item.recorded_at,
             )
-            for row, concept in outside
+            for item in evidence.out_of_school_learning
         ],
     )
 

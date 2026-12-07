@@ -429,6 +429,9 @@ class AuthService:
                 revoked_at=self._now(),
             )
 
+    async def create_password_reset_token(self, *, email: str) -> str | None:
+        return await self._users.create_password_reset_token(email)
+
     async def complete_password_reset(self, *, token_digest: str, new_password: str) -> None:
         completed = await self._users.complete_password_reset(
             token_digest=token_digest,

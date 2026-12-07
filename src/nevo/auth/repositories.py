@@ -1,3 +1,5 @@
+import hashlib
+import secrets
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -102,6 +104,21 @@ class SqlAlchemyUserRepository:
             await session.execute(
                 update(User).where(User.id == user_id).values(password_hash=password_hash)
             )
+
+    async def create_password_reset_token(self, email: str) -> str | None:
+        async with self._sessions.begin() as session:
+            user = await session.scalar(select(User).where(func.lower(User.email) == email))
+            if user is None:
+                return None
+            token = secrets.token_urlsafe(32)
+            session.add(
+                PasswordResetToken(
+                    user_id=user.id,
+                    token_digest=hashlib.sha256(token.encode()).hexdigest(),
+                    expires_at=datetime.now(UTC) + timedelta(hours=1),
+                )
+            )
+            return token
 
     async def complete_password_reset(
         self,

@@ -33,7 +33,7 @@ from nevo.access import accessible_lessons_page, accessible_lessons_query
 from nevo.ai_gateway.errors import AiGatewayError
 from nevo.ai_gateway.safety import POLICY_VERSION
 from nevo.api.ai_gateway import AiGatewayDependency, public_ai_error
-from nevo.api.auth import PrincipalDependency
+from nevo.api.auth import AuthServiceDependency, PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.consent import StudentLearningConsent
 from nevo.api.content import (
@@ -3532,27 +3532,18 @@ async def recommendations_alias(
 )
 async def request_password_reset(
     payload: ForgotPasswordRequest,
-    session: DatabaseSession,
+    auth_service: AuthServiceDependency,
     request: Request,
 ) -> ResetReceipt:
     mailer = getattr(request.app.state, "email_delivery", None)
     if not isinstance(mailer, ResendEmailDelivery) or not mailer.configured:
         raise HTTPException(status_code=503, detail="Password reset email is unavailable")
-    user = await session.scalar(select(User).where(func.lower(User.email) == payload.email.lower()))
-    if user is not None:
-        token = secrets.token_urlsafe(32)
-        session.add(
-            PasswordResetToken(
-                user_id=user.id,
-                token_digest=hashlib.sha256(token.encode()).hexdigest(),
-                expires_at=datetime.now(UTC) + timedelta(hours=1),
-            )
-        )
-        await session.commit()
+    token = await auth_service.create_password_reset_token(email=payload.email.lower())
+    if token is not None:
         try:
             reset_url = password_reset_url(mailer.frontend_base_url, token=token)
             await mailer.send(
-                to=str(user.email),
+                to=str(payload.email),
                 subject="Reset your Nevo password",
                 text=(
                     "A password reset was requested for your Nevo account.\n\n"

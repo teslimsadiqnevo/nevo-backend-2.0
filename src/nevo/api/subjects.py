@@ -148,7 +148,9 @@ async def spelling_questions(
     except subjects_service.SchoolContextRequired as error:
         raise _school_context_required() from error
     return [
-        SpellingQuestion(id=row.id, kept_name=row.kept_name, other_name=row.other_name, question=row.question)
+        SpellingQuestion(
+            id=row.id, kept_name=row.kept_name, other_name=row.other_name, question=row.question
+        )
         for row in rows
     ]
 
@@ -289,7 +291,9 @@ async def set_teacher_subjects(
     try:
         rows = await subjects_service.set_teacher_subjects(session, actor, teacher_id, payload)
     except subjects_service.TeacherNotFound as error:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Teacher not found") from error
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Teacher not found"
+        ) from error
     except subjects_service.SubjectInUseByAssignment as error:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -325,7 +329,9 @@ async def get_teacher_subjects(
     try:
         await subjects_service.teacher_for_school(session, actor.school_id, teacher_id)
     except subjects_service.TeacherNotFound as error:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Teacher not found") from error
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Teacher not found"
+        ) from error
     rows = await subjects_service.teacher_subjects(session, teacher_id)
     names, _ = await subjects_service.names_and_usage(session, rows)
     return [
@@ -356,7 +362,9 @@ async def add_teacher_subject(
     try:
         await subjects_service.add_teacher_subject(session, actor, teacher_id, payload.name)
     except subjects_service.TeacherNotFound as error:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Teacher not found") from error
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Teacher not found"
+        ) from error
     return await get_teacher_subjects(teacher_id, principal, session)
 
 

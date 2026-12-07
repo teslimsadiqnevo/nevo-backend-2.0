@@ -15,15 +15,16 @@ from nevo.api.dependencies import DatabaseSession
 from nevo.api.product_common import require_school_actor
 from nevo.api.response_models import CamelResponse
 from nevo.db.models.account import User
-from nevo.db.models.permission import LearningSupportGrant
 from nevo.learning_support import grants as grants_service
 from nevo.learning_support.grants import (
     ADMIN_ROLES,
-    fallback_school_admin,  # noqa: F401 - re-exported for callers
-    holders as _holders,  # noqa: F401 - re-exported for callers (frontend_unblockers)
-    holds_learning_support,  # noqa: F401 - re-exported for callers
+    fallback_school_admin,
+    holds_learning_support,
     refuse_last_holder_change,  # noqa: F401 - re-exported for callers
     refuse_losing_the_last_admin_holder,  # noqa: F401 - re-exported for callers
+)
+from nevo.learning_support.grants import (
+    holders as _holders,  # noqa: F401 - re-exported for callers (frontend_unblockers)
 )
 
 router = APIRouter(prefix="/api/v1/learning-support", tags=["permissions"])

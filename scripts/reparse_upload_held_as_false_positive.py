@@ -160,6 +160,7 @@ async def main() -> None:
         from uuid import uuid4
 
         from nevo.content_parsing.entities import ContentParseRequest
+
         from nevo.content_parsing.upload_worker import _upload_structure
         from nevo.domain.intelligence.vocabulary import LessonSourceType, UploadStage
 

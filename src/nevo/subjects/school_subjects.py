@@ -162,7 +162,9 @@ async def answer_spelling_question(
 
 
 async def canonical_list(session: AsyncSession) -> list[CanonicalSubject]:
-    return list(await session.scalars(select(CanonicalSubject).order_by(CanonicalSubject.display_name)))
+    return list(
+        await session.scalars(select(CanonicalSubject).order_by(CanonicalSubject.display_name))
+    )
 
 
 async def school_list(session: AsyncSession, school_id: UUID) -> list[SchoolSubject]:

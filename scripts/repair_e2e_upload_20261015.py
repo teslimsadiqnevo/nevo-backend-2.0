@@ -4,10 +4,10 @@ import argparse
 import asyncio
 from dataclasses import replace
 
+from nevo.content_parsing.entities import ParsedLessonSegment
 from sqlalchemy import String, cast, select
 
 from nevo.api.lesson_contracts import reading_chunks
-from nevo.content_parsing.entities import ParsedLessonSegment
 from nevo.content_parsing.service import _normalize_segment, _source_activity
 from nevo.core.config import get_settings
 from nevo.db.models.account import School

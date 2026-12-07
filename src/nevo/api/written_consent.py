@@ -89,7 +89,9 @@ async def download_consent_form(
         try:
             student = await written.student_for_consent(session, actor, student_id)
         except written.StudentNotFound as error:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found") from error
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Student not found"
+            ) from error
         student_name = " ".join(part for part in (student.first_name, student.last_name) if part)
     pdf = render_consent_form(
         school_name=school.name if school else "Your school",
@@ -138,7 +140,9 @@ async def record_written_consent(
     try:
         student = await written.student_for_consent(session, actor, student_id)
     except written.StudentNotFound as error:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found") from error
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Student not found"
+        ) from error
 
     if consent_holder_link_id is not None:
         holder = await session.scalar(
@@ -175,7 +179,8 @@ async def record_written_consent(
                 detail={
                     "code": "unsupported_evidence",
                     "message": (
-                        "Upload a photograph or a PDF of the signed form. A phone photograph is fine."
+                        "Upload a photograph or a PDF of the signed form. A phone photograph "
+                        "is fine."
                     ),
                 },
             ) from error

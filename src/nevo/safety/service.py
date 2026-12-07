@@ -9,7 +9,7 @@ from uuid import UUID
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from nevo.api.safety_retention import NOT_ACTIONABLE_ALONE, actionable_by_an_adult
+from nevo.api.safety_retention import NOT_ACTIONABLE_ALONE
 from nevo.db.models.account import Class, StudentClassEnrollment, User
 from nevo.db.models.safety import ContentSafetyEvent, SafetyReviewAccess
 
@@ -155,7 +155,9 @@ async def safety_event_names(
     """The student's and reviewer's display names for a safety-event row."""
     student = await session.get(User, row.student_id)
     reviewer = await session.get(User, row.acknowledged_by) if row.acknowledged_by else None
-    student_name = " ".join(filter(None, (student.first_name, student.last_name))) if student else ""
+    student_name = (
+        " ".join(filter(None, (student.first_name, student.last_name))) if student else ""
+    )
     reviewer_name = (
         " ".join(filter(None, (reviewer.first_name, reviewer.last_name))) if reviewer else None
     )

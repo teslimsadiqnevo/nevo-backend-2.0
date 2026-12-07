@@ -7,10 +7,10 @@ import asyncio
 import json
 from uuid import UUID
 
+from nevo.ai_gateway.entities import AiGenerationRequest
 from sqlalchemy import select
 
 from nevo.ai_gateway.config import AiGatewaySettings
-from nevo.ai_gateway.entities import AiGenerationRequest
 from nevo.ai_gateway.safety import LessonSafetyContext
 from nevo.ai_gateway.wiring import build_ai_gateway
 from nevo.api.lesson_contracts import GuidedCheckStep

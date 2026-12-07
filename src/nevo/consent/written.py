@@ -136,7 +136,9 @@ def _storage() -> SupabaseStorage:
     )
 
 
-async def store_evidence(student_id: UUID, *, filename: str | None, content_type: str | None, raw: bytes) -> str | None:
+async def store_evidence(
+    student_id: UUID, *, filename: str | None, content_type: str | None, raw: bytes
+) -> str | None:
     """Keep the photograph of the form as the evidence behind the record."""
 
     if content_type not in ACCEPTED_EVIDENCE:

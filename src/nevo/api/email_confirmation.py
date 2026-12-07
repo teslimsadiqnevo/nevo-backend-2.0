@@ -12,10 +12,12 @@ nine at night and cannot find the email abandons entirely if the door is shut,
 so the door stays open and the writes do not.
 """
 
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from sqlalchemy import func, select
 
 from nevo.api.auth import OptionalPrincipalDependency, PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
@@ -32,9 +34,6 @@ from nevo.auth.email_confirmation import (  # noqa: F401 - re-exported for calle
     send_confirmation,
     who_is_asking,
 )
-from datetime import UTC, datetime
-from sqlalchemy import func, select
-
 from nevo.db.models.auth import EmailConfirmation
 
 router = APIRouter(prefix="/api/v1", tags=["auth"])

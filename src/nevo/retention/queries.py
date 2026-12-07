@@ -29,7 +29,9 @@ class RetentionCessation:
     purged_at: datetime | None
 
 
-async def end_purpose(session: AsyncSession, school_id: UUID, student_id: UUID) -> RetentionCessation:
+async def end_purpose(
+    session: AsyncSession, school_id: UUID, student_id: UUID
+) -> RetentionCessation:
     """Record cessation now; erasure cannot be undone after the purge."""
     student = await session.get(User, student_id, with_for_update=True)
     if student is None or student.school_id != school_id or student.role.value != "student":

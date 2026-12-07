@@ -27,10 +27,10 @@ from nevo.media_review.service import (
     _job,
     _lesson,
     _restore_unavailable_reason,
-    _view,  # noqa: F401 - re-exported for callers (lesson_review, product_learning)
+    _view,
     _withdraw,
-    media_summary,  # noqa: F401 - re-exported for callers (lesson_review, product_learning)
-    reviewable_media,  # noqa: F401 - re-exported for callers (lesson_review, product_learning)
+    media_summary,
+    reviewable_media,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["learning product"])

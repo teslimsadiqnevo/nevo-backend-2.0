@@ -29,6 +29,18 @@ class AssignmentRepository(Protocol):
         teacher_id: UUID,
     ) -> AssignmentCreateResult: ...
 
+    async def create_legacy(
+        self,
+        *,
+        lesson_id: UUID,
+        student_ids: list[UUID],
+        teacher_id: UUID,
+        class_id: UUID | None,
+        due_at: datetime | None,
+        available_from: datetime | None,
+        note: str | None,
+    ) -> list[UUID]: ...
+
     async def update(
         self,
         assignment_id: UUID,
@@ -73,6 +85,27 @@ class AssignmentService:
         teacher_id: UUID,
     ) -> AssignmentCreateResult:
         return await self._repository.create(request, teacher_id=teacher_id)
+
+    async def create_legacy(
+        self,
+        *,
+        lesson_id: UUID,
+        student_ids: list[UUID],
+        teacher_id: UUID,
+        class_id: UUID | None,
+        due_at: datetime | None,
+        available_from: datetime | None,
+        note: str | None,
+    ) -> list[UUID]:
+        return await self._repository.create_legacy(
+            lesson_id=lesson_id,
+            student_ids=student_ids,
+            teacher_id=teacher_id,
+            class_id=class_id,
+            due_at=due_at,
+            available_from=available_from,
+            note=note,
+        )
 
     async def update(
         self,

@@ -6,12 +6,12 @@ import inspect
 
 from nevo.api.auth import SessionResponse
 from nevo.api.lesson_contracts import CalculationVariant
-from nevo.api.product_auth import (
+from nevo.api.product_learning import ProgressWrite, save_lesson_progress
+from nevo.shared_devices.repositories import (
     SHARED_DEVICE_AVATARS,
     SHARED_DEVICE_COLOURWAYS,
     SHARED_DEVICE_SHAPES,
 )
-from nevo.api.product_learning import ProgressWrite, save_lesson_progress
 from nevo.api.response_models import (
     LessonProgressResponse,
     LessonSessionResponse,

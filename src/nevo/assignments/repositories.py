@@ -137,6 +137,55 @@ class SqlAlchemyAssignmentRepository:
             duplicate_count=len(existing) - len(inserted),
         )
 
+    async def create_legacy(
+        self,
+        *,
+        lesson_id: UUID,
+        student_ids: list[UUID],
+        teacher_id: UUID,
+        class_id: UUID | None,
+        due_at: datetime | None,
+        available_from: datetime | None,
+        note: str | None,
+    ) -> list[UUID]:
+        """The deprecated single-lesson POST /api/v1/lesson-assignments.
+
+        Unlike `create`, this reports only the rows this call actually
+        inserted - a retry does not get the ids of rows that already
+        existed from an earlier call. Kept distinct from `create` rather
+        than merged, since callers of the deprecated endpoint depend on
+        that narrower count.
+        """
+
+        if not student_ids:
+            return []
+        async with self._sessions.begin() as session:
+            inserted = (
+                await session.scalars(
+                    insert(LessonAssignment)
+                    .values(
+                        [
+                            {
+                                "lesson_id": lesson_id,
+                                "student_id": student_id,
+                                "teacher_id": teacher_id,
+                                "class_id": class_id,
+                                "assignment_type": "class" if class_id else "student",
+                                "due_at": due_at,
+                                "available_from": available_from,
+                                "note": note,
+                            }
+                            for student_id in student_ids
+                        ]
+                    )
+                    .on_conflict_do_nothing(
+                        index_elements=["lesson_id", "student_id", "available_from"],
+                    )
+                    .returning(LessonAssignment.id)
+                )
+            ).all()
+        return list(inserted)
+
     async def update(
         self,
         assignment_id: UUID,

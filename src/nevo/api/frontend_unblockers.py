@@ -32,6 +32,7 @@ from nevo.access import accessible_lessons_page, accessible_lessons_query
 from nevo.ai_gateway.errors import AiGatewayError
 from nevo.ai_gateway.safety import POLICY_VERSION
 from nevo.api.ai_gateway import AiGatewayDependency, public_ai_error
+from nevo.assignments.service import AssignmentService
 from nevo.api.auth import AuthServiceDependency, PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.consent import StudentLearningConsent
@@ -179,6 +180,22 @@ def get_school_analytics_service(request: Request) -> SchoolAnalyticsService:
 SchoolAnalyticsServiceDependency = Annotated[
     SchoolAnalyticsService, Depends(get_school_analytics_service)
 ]
+
+
+def get_assignment_service(request: Request) -> AssignmentService:
+    service = getattr(request.app.state, "assignment_service", None)
+    if not isinstance(service, AssignmentService):
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "service_unavailable",
+                "message": "Assignments are temporarily unavailable.",
+            },
+        )
+    return service
+
+
+AssignmentServiceDependency = Annotated[AssignmentService, Depends(get_assignment_service)]
 UploadedLessonFile = Annotated[UploadFile, File()]
 #: The one size limit for a lesson document, shared by every route that takes
 #: one. /api/content/upload had none at all and read whatever arrived straight
@@ -1883,6 +1900,7 @@ async def create_lesson_assignments(
     payload: LessonAssignmentRequest,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    assignment_service: AssignmentServiceDependency,
 ) -> LessonAssignmentResponse:
     user = await require_school_actor(
         session,
@@ -1907,35 +1925,15 @@ async def create_lesson_assignments(
         await require_student_access(session, principal, student_id)
     if not unique_student_ids:
         return LessonAssignmentResponse(assignmentIds=[], createdCount=0)
-    # Idempotent on (lesson, student, availableFrom), matching
-    # POST /api/v1/assignments: a retried request must not duplicate rows.
-    created = list(
-        (
-            await session.scalars(
-                insert(LessonAssignment)
-                .values(
-                    [
-                        {
-                            "lesson_id": payload.lesson_id,
-                            "student_id": student_id,
-                            "teacher_id": principal.user_id,
-                            "class_id": payload.class_id,
-                            "assignment_type": "class" if payload.class_id else "student",
-                            "due_at": payload.due_at,
-                            "available_from": payload.available_from,
-                            "note": payload.note,
-                        }
-                        for student_id in unique_student_ids
-                    ]
-                )
-                .on_conflict_do_nothing(
-                    index_elements=["lesson_id", "student_id", "available_from"],
-                )
-                .returning(LessonAssignment.id)
-            )
-        ).all()
+    created = await assignment_service.create_legacy(
+        lesson_id=payload.lesson_id,
+        student_ids=unique_student_ids,
+        teacher_id=principal.user_id,
+        class_id=payload.class_id,
+        due_at=payload.due_at,
+        available_from=payload.available_from,
+        note=payload.note,
     )
-    await session.commit()
     return LessonAssignmentResponse(assignmentIds=created, createdCount=len(created))
 
 

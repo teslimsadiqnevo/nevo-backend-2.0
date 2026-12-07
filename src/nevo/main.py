@@ -95,6 +95,7 @@ from nevo.content_parsing.upload_worker import UploadParsingWorker
 from nevo.content_parsing.wiring import build_content_parsing_service
 from nevo.core.config import get_settings
 from nevo.db.session import create_engine, create_session_factory
+from nevo.e2e_fixtures.wiring import build_e2e_fixtures_service
 from nevo.exports.wiring import build_iep_export_service
 from nevo.feedback.wiring import build_feedback_service
 from nevo.insights.wiring import build_insights_service
@@ -214,6 +215,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.school_analytics_service = build_school_analytics_service(sessions)
     app.state.student_support_request_service = build_student_support_request_service(sessions)
     app.state.shared_device_service = build_shared_device_service(sessions)
+    app.state.e2e_fixtures_service = build_e2e_fixtures_service(sessions)
     app.state.email_delivery = ResendEmailDelivery(EmailSettings())
     app.state.notification_email_worker = NotificationEmailWorker(
         sessions=sessions,

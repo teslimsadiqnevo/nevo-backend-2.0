@@ -6,7 +6,7 @@ from datetime import UTC, datetime, time, timedelta
 from io import BytesIO
 from time import perf_counter
 from typing import Annotated, Literal
-from uuid import NAMESPACE_DNS, UUID, uuid4, uuid5
+from uuid import UUID, uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from fastapi import (
@@ -105,9 +105,9 @@ from nevo.content_parsing.upload_reuse import (
 )
 from nevo.core.config import get_settings
 from nevo.db.models.account import Class, School, StudentClassEnrollment, User
-from nevo.db.models.attention_flag import AttentionFlag, InterventionRecommendation
+from nevo.db.models.attention_flag import AttentionFlag
 from nevo.db.models.content import Lesson, LessonSegment
-from nevo.db.models.frontend_support import Concept, LessonAssignment, Message
+from nevo.db.models.frontend_support import Concept, LessonAssignment
 from nevo.db.models.learner_profile import LearnerProfile
 from nevo.db.models.product import (
     LessonModule,
@@ -126,12 +126,17 @@ from nevo.domain.assignments.entities import AssignmentCreateRequest
 from nevo.domain.content_parsing.entities import SourcePage
 from nevo.domain.intelligence.vocabulary import (
     AssignmentStatus,
-    ContentParseStatus,
     LessonScope,
     LessonSourceType,
     UploadStage,
 )
 from nevo.domain.signal_events.vocabulary import LessonCompletionStatus, SignalEventType
+from nevo.e2e_fixtures.errors import (
+    E2eFixturesNoClassError,
+    E2eFixturesNotAvailableError,
+    E2eFixturesSeedMissingError,
+)
+from nevo.e2e_fixtures.service import E2eFixturesService
 from nevo.intelligence.comprehension import (
     BreakControlRequest,
     BreakControlResponse,
@@ -180,6 +185,24 @@ def get_assignment_service(request: Request) -> AssignmentService:
 
 
 AssignmentServiceDependency = Annotated[AssignmentService, Depends(get_assignment_service)]
+
+
+def get_e2e_fixtures_service(request: Request) -> E2eFixturesService:
+    service = getattr(request.app.state, "e2e_fixtures_service", None)
+    if not isinstance(service, E2eFixturesService):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "service_unavailable",
+                "message": "E2E fixtures are temporarily unavailable.",
+            },
+        )
+    return service
+
+
+E2eFixturesServiceDependency = Annotated[
+    E2eFixturesService, Depends(get_e2e_fixtures_service)
+]
 CONSENT_WITHDRAWN_RESPONSE = {
     403: {
         "description": (
@@ -435,14 +458,11 @@ class RetryPagesRequest(BaseModel):
     page_numbers: list[int] = Field(alias="pageNumbers", min_length=1, max_length=100)
 
 
-def _e2e_fixture_id(name: str) -> UUID:
-    return uuid5(NAMESPACE_DNS, f"nevo-e2e-write:{name}")
-
-
 async def _e2e_write_fixtures(
     *,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    e2e_fixtures: E2eFixturesServiceDependency,
     reset: bool,
 ) -> E2eWriteFixturesResponse:
     actor = await require_school_actor(
@@ -450,77 +470,25 @@ async def _e2e_write_fixtures(
         principal,
         roles={UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN},
     )
-    school = await session.get(School, actor.school_id)
-    if school is None or not school.name.casefold().startswith("e2e test academy"):
-        raise HTTPException(status_code=404, detail="E2E fixtures are not available")
-    student = await session.scalar(
-        select(User).where(
-            User.school_id == school.id,
-            User.login_identifier == "NV-E2E000",
-        )
-    )
-    if student is None:
-        raise HTTPException(status_code=409, detail="Run the E2E fixture seed first")
-    class_id = await session.scalar(
-        select(StudentClassEnrollment.class_id)
-        .where(StudentClassEnrollment.student_id == student.id)
-        .order_by(StudentClassEnrollment.class_id)
-    )
-    if class_id is None:
-        raise HTTPException(status_code=409, detail="The E2E learner has no class")
-
-    ids = {
-        "assignment": _e2e_fixture_id("assignment:cancel"),
-        "assignable_lesson": _e2e_fixture_id("lesson:new-assignment"),
-        "review_lesson": _e2e_fixture_id("lesson:review"),
-        "review_segment": _e2e_fixture_id("segment:review"),
-        "thread": _e2e_fixture_id("message-thread"),
-        "flag": _e2e_fixture_id("attention-flag"),
-        "recommendation": _e2e_fixture_id("recommendation"),
-    }
-    required = (
-        await session.get(LessonAssignment, ids["assignment"]),
-        await session.get(Lesson, ids["assignable_lesson"]),
-        await session.get(Lesson, ids["review_lesson"]),
-        await session.get(LessonSegment, ids["review_segment"]),
-        await session.get(AttentionFlag, ids["flag"]),
-        await session.get(InterventionRecommendation, ids["recommendation"]),
-    )
-    if any(item is None for item in required):
-        raise HTTPException(status_code=409, detail="Run the E2E fixture seed first")
-    if reset:
-        assignment, _, review_lesson, review_segment, flag, recommendation = required
-        assignment.status = AssignmentStatus.ASSIGNED.value
-        assignment.cancellation_reason = None
-        assignment.recall_withdrawn = False
-        review_segment.needs_review = True
-        review_segment.review_reasons = ["e2e approval fixture"]
-        review_segment.approved_at = None
-        review_segment.approved_by = None
-        review_lesson.status = ContentParseStatus.COMPLETED_WITH_REVIEW
-        review_lesson.review_segment_count = 1
-        flag.acknowledged_at = None
-        flag.acknowledged_by = None
-        recommendation.lesson_id = _e2e_fixture_id("lesson:assignable")
-        await session.execute(delete(Message).where(Message.thread_id == ids["thread"]))
-        await session.execute(
-            delete(LessonAssignment).where(
-                LessonAssignment.lesson_id == ids["assignable_lesson"],
-                LessonAssignment.student_id == student.id,
-            )
-        )
-        await session.commit()
+    try:
+        snapshot = await e2e_fixtures.write_fixtures(school_id=actor.school_id, reset=reset)
+    except E2eFixturesNotAvailableError as exc:
+        raise HTTPException(status_code=404, detail=exc.public_message) from exc
+    except E2eFixturesNoClassError as exc:
+        raise HTTPException(status_code=409, detail=exc.public_message) from exc
+    except E2eFixturesSeedMissingError as exc:
+        raise HTTPException(status_code=409, detail=exc.public_message) from exc
     return E2eWriteFixturesResponse(
-        student_id=student.id,
-        class_id=class_id,
-        assignment_id=ids["assignment"],
-        assignable_lesson_id=ids["assignable_lesson"],
-        review_lesson_id=ids["review_lesson"],
-        review_segment_id=ids["review_segment"],
-        thread_id=ids["thread"],
-        flag_id=ids["flag"],
-        recommendation_id=ids["recommendation"],
-        reset=reset,
+        student_id=snapshot.student_id,
+        class_id=snapshot.class_id,
+        assignment_id=snapshot.assignment_id,
+        assignable_lesson_id=snapshot.assignable_lesson_id,
+        review_lesson_id=snapshot.review_lesson_id,
+        review_segment_id=snapshot.review_segment_id,
+        thread_id=snapshot.thread_id,
+        flag_id=snapshot.flag_id,
+        recommendation_id=snapshot.recommendation_id,
+        reset=snapshot.reset,
     )
 
 
@@ -528,16 +496,22 @@ async def _e2e_write_fixtures(
 async def e2e_write_fixtures(
     principal: PrincipalDependency,
     session: DatabaseSession,
+    e2e_fixtures: E2eFixturesServiceDependency,
 ) -> E2eWriteFixturesResponse:
-    return await _e2e_write_fixtures(principal=principal, session=session, reset=False)
+    return await _e2e_write_fixtures(
+        principal=principal, session=session, e2e_fixtures=e2e_fixtures, reset=False
+    )
 
 
 @router.post("/e2e/write-fixtures/reset", response_model=E2eWriteFixturesResponse)
 async def reset_e2e_write_fixtures(
     principal: PrincipalDependency,
     session: DatabaseSession,
+    e2e_fixtures: E2eFixturesServiceDependency,
 ) -> E2eWriteFixturesResponse:
-    return await _e2e_write_fixtures(principal=principal, session=session, reset=True)
+    return await _e2e_write_fixtures(
+        principal=principal, session=session, e2e_fixtures=e2e_fixtures, reset=True
+    )
 
 
 async def _class_names_by_lesson(

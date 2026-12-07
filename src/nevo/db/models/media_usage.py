@@ -28,7 +28,17 @@ media_usage_events = sa.Table(
     sa.Column("currency", sa.String(3)),
     sa.Column("estimated_cost", sa.Numeric(24, 10)),
     sa.Column("error_type", sa.String(100)),
+    #: The lesson the media was made for. A lesson, never a learner: media is
+    #: made once per lesson and shared. Without it the largest cost, images,
+    #: could not be counted toward any lesson's cost. Lydia, 7 Dec. No foreign
+    #: key, like ai_gateway_calls.upload_id: a deleted lesson's spend stays spent.
+    sa.Column("lesson_id", sa.Uuid),
     sa.Index("ix_media_usage_time", "occurred_at"),
     sa.Index("ix_media_usage_run", "run_id"),
     sa.Index("ix_media_usage_charge", "charge_key"),
+    sa.Index(
+        "ix_media_usage_lesson",
+        "lesson_id",
+        postgresql_where=sa.text("lesson_id IS NOT NULL"),
+    ),
 )

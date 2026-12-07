@@ -39,7 +39,7 @@ Per student, per term, everything at published per-token prices applied to logge
 
 ## What has to happen before the number exists
 
-1. **Images carry a lesson.** This is a backend change: the image and audio services already know the lesson when they start a generation, and they don't record it. Without this the figure leaves out the largest cost.
+1. **Images carry a lesson.** Done 7 December (migration 0172): every image and audio record made from then on names its lesson, and `scripts/report_learner_lesson_cost.py` adds a lesson's media to its preparation cost. Earlier records stay unattributed.
 2. **Audio gets a price.** YarnGPT calls are logged with no cost.
 3. **One real term**, or at least a few weeks of a real class, with the above in place. Then the method gives a measured figure with a spread.
 

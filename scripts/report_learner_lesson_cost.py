@@ -9,20 +9,12 @@ those calls carry a lesson and no learner. Serving calls - re-teaches,
 guidance, checks - carry both. This report puts the two together under her
 rule.
 
-WHAT THIS CANNOT YET INCLUDE, and it is the largest part.
-
-Images cost about 17 cents each and more in total than every text call we
-have ever made. They are recorded in media_usage_events with a run id that
-is a fresh UUID per image, created by the tracked_generation decorator - it
-reaches no lesson, no segment and no upload. So media spend cannot be
-attributed to a lesson at all, and the figures below are text only.
-
-That is a fourth fix, not one of the three that were asked for, and it is
-the one that matters most: a per-learner cost that omits images omits the
-bill. The report says so on every run rather than leaving a reader to
-assume the number is complete. Fixing it means carrying a lesson id on the
-media Run, which both the audio and the visuals service already know when
-they open one.
+Media - images and audio - is preparation too: made once per lesson and
+shared, so it is split the same way. Media records carry their lesson from
+7 December (migration 0172). Before that they reach no lesson, and they are
+the larger part of the bill, so a lesson prepared before then reports its text
+only and says so. Audio has no published rate in the ledger; its calls are
+counted as unpriced rather than as free.
 
 Historic rows carry no lesson either way: lesson_id arrived on
 ai_gateway_calls on 20 November and was deliberately not backfilled, since
@@ -107,19 +99,36 @@ async def main(*, lesson_id: UUID, route: str, learner_id: UUID | None) -> None:
                         "select medium, "
                         "coalesce(sum(estimated_cost), 0) as cost, "
                         "count(*) filter (where estimated_cost is null) as unpriced "
-                        "from media_usage_events group by 1 order by 2 desc"
-                    )
+                        "from media_usage_events where lesson_id = :lesson "
+                        "group by 1 order by 2 desc"
+                    ),
+                    {"lesson": lesson_id},
                 )
             ).all()
 
-        prep_cost = Decimal(prep[1])
+        text_cost = Decimal(prep[1])
+        media_cost = sum((Decimal(row[1]) for row in media), Decimal(0))
+        unpriced = sum(int(row[2]) for row in media)
+        prep_cost = text_cost + media_cost
         serve_cost = Decimal(serving[1])
 
         print(f"lesson   {lesson_id}")
         print(f"route    {route}")
         print(f"learner  {learner_id or '(all learners on this lesson)'}")
         print()
-        print(f"preparation: {prep[0]} call(s), ${prep_cost:.4f} in total")
+        print(f"preparation, text:  {prep[0]} call(s), ${text_cost:.4f}")
+        for medium, cost, missing in media:
+            line = f"preparation, {medium}: ${Decimal(cost):.4f} priced"
+            if missing:
+                line += f", {missing} call(s) with no published rate"
+            print(line)
+        if not media:
+            print(
+                "preparation, media: none recorded against this lesson. A lesson\n"
+                "  prepared before 7 December has unattributed media, so this\n"
+                "  figure is its text only."
+            )
+        print(f"preparation total:  ${prep_cost:.4f}")
 
         if route == INDIVIDUAL:
             share = prep_cost
@@ -135,21 +144,9 @@ async def main(*, lesson_id: UUID, route: str, learner_id: UUID | None) -> None:
         print()
         print(f"serving:     {serving[0]} call(s), ${serve_cost:.4f}")
         print()
-        print(f"TEXT TOTAL for this learner: ${share + serve_cost:.6f}")
-
-        print()
-        print("NOT INCLUDED - media, which is the larger part:")
-        for medium, cost, unpriced in media:
-            line = f"  {medium}: ${Decimal(cost):.4f} priced"
-            if unpriced:
-                line += f", {unpriced} call(s) with no published rate"
-            print(line)
-        print(
-            "  Media carries no lesson id, so none of this can be attributed to\n"
-            "  one lesson or one learner. Images cost more in total than every\n"
-            "  text call ever made, so the figure above is not the answer to\n"
-            "  'what did this lesson cost' - it is the text part of it."
-        )
+        print(f"TOTAL for this learner: ${share + serve_cost:.6f}")
+        if unpriced:
+            print(f"  plus {unpriced} media call(s) with no published rate, not in the total")
     finally:
         await engine.dispose()
 

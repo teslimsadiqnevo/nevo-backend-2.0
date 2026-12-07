@@ -16,6 +16,7 @@ from nevo.ops.media_usage import (
     current_run,
     estimate,
     events,
+    for_lesson,
     provider_request,
     report,
     tracked_generation,
@@ -100,6 +101,38 @@ async def test_cache_and_failed_storage_are_durable_run_outcomes(media_ledger):
     assert rows[1]["error_type"] == "ValueError"
     assert "secret" not in str(rows)
     assert current_run.get() is None
+
+
+async def test_records_made_for_a_lesson_name_it_and_others_name_none(media_ledger):
+    """Lydia, 7 Dec: images are the largest cost, so they must reach a lesson."""
+    lesson = uuid4()
+
+    def handler(request):
+        return httpx.Response(200, json={"usage": {"input_tokens": 1, "output_tokens": 1}})
+
+    @tracked_generation("image")
+    async def draw():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            await provider_request(
+                client,
+                "POST",
+                "https://provider/images",
+                provider="openai",
+                model="gpt-image-2",
+                operation="image_generation",
+            )
+        return {"storagePath": "images/a.png"}
+
+    with for_lesson(lesson):
+        await draw()
+    await draw()
+    rows = list(media_ledger.rows.values())
+    assert [(r["kind"], r["lesson_id"]) for r in rows] == [
+        ("generation", lesson),
+        ("provider_call", lesson),
+        ("generation", None),
+        ("provider_call", None),
+    ]
 
 
 async def test_each_provider_attempt_persisted_before_network_and_prices_snapshotted(media_ledger):

@@ -2,7 +2,8 @@
 
 import asyncio
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -155,9 +156,27 @@ class Run:
     prices: dict[str, dict[str, Any]]
     attempts: dict[tuple[str, str, str], int] = field(default_factory=dict)
     cache_hit: bool = False
+    lesson_id: UUID | None = None
 
 
 current_run: ContextVar[Run | None] = ContextVar("media_usage_run", default=None)
+current_lesson: ContextVar[UUID | None] = ContextVar("media_usage_lesson", default=None)
+
+
+@contextmanager
+def for_lesson(lesson_id: UUID | None) -> Iterator[None]:
+    """Name the lesson on every media record made inside this block.
+
+    The generators take text, not a lesson, so the caller that knows the
+    lesson says so here instead of threading an id through every signature.
+    Lydia, 7 Dec: images are the largest AI cost and could not be counted
+    toward any lesson.
+    """
+    token = current_lesson.set(lesson_id)
+    try:
+        yield
+    finally:
+        current_lesson.reset(token)
 
 
 P = ParamSpec("P")
@@ -169,9 +188,20 @@ def tracked_generation(medium: str) -> Callable[[Generation[P]], Generation[P]]:
         @wraps(function)
         async def wrapped(*args: P.args, **kwargs: P.kwargs) -> dict[str, object]:
             ledger = default_ledger()
-            run = Run(uuid4(), medium, ledger, MediaUsageSettings().effective_prices())
+            run = Run(
+                uuid4(),
+                medium,
+                ledger,
+                MediaUsageSettings().effective_prices(),
+                lesson_id=current_lesson.get(),
+            )
             event_id = await ledger.start(
-                {"run_id": run.id, "kind": "generation", "medium": medium}
+                {
+                    "run_id": run.id,
+                    "kind": "generation",
+                    "medium": medium,
+                    "lesson_id": run.lesson_id,
+                }
             )
             token = current_run.set(run)
             try:
@@ -290,6 +320,7 @@ async def provider_request(
             "model": model,
             "operation": operation,
             "attempt": attempt,
+            "lesson_id": run.lesson_id,
         }
     )
     try:

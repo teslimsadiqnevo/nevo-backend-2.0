@@ -17,6 +17,7 @@ from nevo.db.models.content import Lesson, LessonSegment
 from nevo.db.models.deferred_media import DeferredLessonMedia, VisualSafetyRestamp
 from nevo.domain.content_parsing.entities import ParsedLessonSegment
 from nevo.domain.intelligence.vocabulary import ContentModality, LessonContentType
+from nevo.ops.media_usage import for_lesson
 from nevo.visuals.service import VisualEducationalReviewError, VisualGenerationError
 
 logger = logging.getLogger(__name__)
@@ -423,12 +424,14 @@ class DeferredMediaWorker:
                 lesson_id=str(lesson.id),
                 section_id=str(row.id),
             )
+            lesson_id = lesson.id
         heartbeat = asyncio.create_task(self._renew(identity, token))
         try:
             async with asyncio.timeout(15 * 60):
-                result = await self._generate(
-                    kind, segment_from_payload(payload), actor, lesson_context=lesson_context
-                )
+                with for_lesson(lesson_id):
+                    result = await self._generate(
+                        kind, segment_from_payload(payload), actor, lesson_context=lesson_context
+                    )
             await self._finish(identity, token, result=result)
         except asyncio.CancelledError:
             async with self.sessions.begin() as session:

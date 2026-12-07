@@ -8,7 +8,7 @@ state Lydia looks at in the dashboard is the same state the server seeds.
 Section 3, by axis, and where each is reached:
 
 Account     unverified, verified, under-18 outstanding / dormant / granted,
-            locked out after five wrong attempts.
+            locked out after three wrong attempts.
 Tier        free 3, standard 12, full 25, asked for more than full.
 Allowance   unused (free and paid), partly used, exhausted, just before a
             reset (calendar month on free, purchase anniversary on paid).
@@ -91,7 +91,7 @@ _all: list[tuple[str, Scenario]] = [
         "locked-out",
         Scenario(
             LearnerState("locked-out", locked_out=True),
-            "Five wrong passwords inside fifteen minutes.",
+            "Three wrong passwords: paused for three minutes.",
         ),
     ),
     (

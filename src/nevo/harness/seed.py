@@ -480,18 +480,22 @@ def _lockout(
     email: str,
     protect_identifier: Protect | None,
 ) -> None:
-    """Five wrong attempts inside fifteen minutes (auth.service)."""
+    """Three wrong attempts in the last minute, so the three-minute pause is on.
+
+    The rule is in nevo.auth.repositories: three in a row pause the account
+    for three minutes from the third.
+    """
 
     if protect_identifier is None:
         raise ValueError("seeding a lockout needs protect_identifier")
     identity = protect_identifier(f"email:{email}")
-    for minute in range(5):
+    for seconds in (30, 20, 10):
         session.add(
             AuthLoginAttempt(
                 identity_digest=identity,
                 ip_digest=protect_identifier(f"ip:seed-{state.name}"),
                 succeeded=False,
-                occurred_at=now - timedelta(minutes=5 - minute),
+                occurred_at=now - timedelta(seconds=seconds),
             )
         )
 

@@ -143,6 +143,7 @@ from nevo.sso.config import SsoSettings
 from nevo.sso.wiring import build_sso_service
 from nevo.storage.wiring import build_lesson_media_service
 from nevo.student_roster.wiring import build_student_roster_service
+from nevo.student_support_requests.wiring import build_student_support_request_service
 from nevo.teacher_assignments.wiring import build_teacher_assignment_service
 from nevo.teacher_directory.wiring import build_teacher_directory_service
 
@@ -211,6 +212,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.student_roster_service = build_student_roster_service(sessions)
     app.state.assignment_service = build_assignment_service(sessions)
     app.state.school_analytics_service = build_school_analytics_service(sessions)
+    app.state.student_support_request_service = build_student_support_request_service(sessions)
     app.state.shared_device_service = build_shared_device_service(sessions)
     app.state.email_delivery = ResendEmailDelivery(EmailSettings())
     app.state.notification_email_worker = NotificationEmailWorker(

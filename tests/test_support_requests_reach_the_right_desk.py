@@ -23,6 +23,7 @@ from nevo.domain.accounts.vocabulary import (
     notification_category,
 )
 from nevo.domain.permissions.vocabulary import PermissionScope
+from nevo.student_support_requests import repositories as support_request_repositories
 
 
 def test_a_help_request_is_not_muted_by_the_platform_switch() -> None:
@@ -51,14 +52,16 @@ def test_every_kind_still_has_a_category() -> None:
 
 
 def test_the_request_goes_to_the_admins_who_handle_the_roster() -> None:
-    helper = inspect.getsource(frontend_unblockers._admins_who_handle_the_roster)
+    helper = inspect.getsource(
+        support_request_repositories.SqlAlchemyStudentSupportRequestRepository._admins_who_handle_the_roster
+    )
     assert "PermissionScope.ROSTER" in helper
     assert "AdminScopeAssignment.revoked_at.is_(None)" in helper
     # Implicit as well as assigned, so a role that carries the scope by
     # definition is not left out.
     assert "IMPLICIT_SCOPES_BY_ROLE" in helper
     assert "_admins_who_handle_the_roster" in inspect.getsource(
-        frontend_unblockers.request_admin_support_for_student
+        support_request_repositories.SqlAlchemyStudentSupportRequestRepository.request_admin_support
     )
 
 
@@ -66,7 +69,9 @@ def test_a_school_that_has_not_split_its_scopes_still_gets_told() -> None:
     # Silence is worse than one notice reaching the wrong desk: a teacher is
     # waiting on a child's account, and a school that has not divided its
     # scopes up is the common case rather than a misconfiguration.
-    helper = inspect.getsource(frontend_unblockers._admins_who_handle_the_roster)
+    helper = inspect.getsource(
+        support_request_repositories.SqlAlchemyStudentSupportRequestRepository._admins_who_handle_the_roster
+    )
     assert "if holders:" in helper
     assert "return admins" in helper
 

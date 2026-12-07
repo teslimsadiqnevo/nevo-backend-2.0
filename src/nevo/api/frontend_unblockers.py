@@ -32,7 +32,6 @@ from nevo.access import accessible_lessons_page, accessible_lessons_query
 from nevo.ai_gateway.errors import AiGatewayError
 from nevo.ai_gateway.safety import POLICY_VERSION
 from nevo.api.ai_gateway import AiGatewayDependency, public_ai_error
-from nevo.assignments.service import AssignmentService
 from nevo.api.auth import AuthServiceDependency, PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.consent import StudentLearningConsent
@@ -102,6 +101,7 @@ from nevo.api.response_models import (
 from nevo.api.response_models import (
     LessonModuleResponse as SharedLessonModuleResponse,
 )
+from nevo.assignments.service import AssignmentService
 from nevo.consent.summary import empty_consent_summary, student_consent_summaries
 from nevo.content_parsing.activity import activity_for_delivery
 from nevo.content_parsing.chunks import reading_chunks, reading_groups
@@ -125,7 +125,6 @@ from nevo.db.models.frontend_support import (
     Notification,
 )
 from nevo.db.models.learner_profile import LearnerProfile
-from nevo.db.models.permission import Admin, AdminScopeAssignment
 from nevo.db.models.probe import ProbeItem
 from nevo.db.models.product import LessonModule, LessonProgress, NotificationPreference
 from nevo.db.models.signal_event import LessonSession, SignalEvent
@@ -146,7 +145,7 @@ from nevo.domain.intelligence.vocabulary import (
     LessonSourceType,
 )
 from nevo.domain.permissions.entities import PermissionSnapshot
-from nevo.domain.permissions.vocabulary import IMPLICIT_SCOPES_BY_ROLE, PermissionScope
+from nevo.domain.permissions.vocabulary import PermissionScope
 from nevo.domain.signal_events.vocabulary import (
     LearnerObservationPattern,
     LessonCompletionStatus,
@@ -160,6 +159,11 @@ from nevo.permissions.errors import PermissionError as NevoPermissionError
 from nevo.personal_settings.errors import LearningStyleNotStoredError
 from nevo.school_analytics.service import SchoolAnalyticsService
 from nevo.storage.media import LessonMediaService
+from nevo.student_support_requests.errors import (
+    DeactivatedStudentNotFoundError,
+    NoAdminAvailableError,
+)
+from nevo.student_support_requests.service import StudentSupportRequestService
 
 logger = logging.getLogger(__name__)
 
@@ -179,6 +183,18 @@ def get_school_analytics_service(request: Request) -> SchoolAnalyticsService:
 
 SchoolAnalyticsServiceDependency = Annotated[
     SchoolAnalyticsService, Depends(get_school_analytics_service)
+]
+
+
+def get_student_support_request_service(request: Request) -> StudentSupportRequestService:
+    service = getattr(request.app.state, "student_support_request_service", None)
+    if not isinstance(service, StudentSupportRequestService):
+        raise HTTPException(status_code=503, detail="Support requests are temporarily unavailable")
+    return service
+
+
+StudentSupportRequestServiceDependency = Annotated[
+    StudentSupportRequestService, Depends(get_student_support_request_service)
 ]
 
 
@@ -1141,62 +1157,6 @@ async def class_students(
     ]
 
 
-async def _admins_who_handle_the_roster(
-    session: DatabaseSession,
-    *,
-    school_id: UUID,
-) -> list[User]:
-    """The administrators a learner-account request should reach.
-
-    It went to every administrator in the school, so a request about one
-    locked-out child arrived for the finance lead and the IT contact alike.
-    A deactivated account is roster work, so it goes to whoever holds that
-    scope - assigned, or implied by their role.
-
-    If nobody holds it, every active administrator is told rather than
-    nobody: a teacher waiting on a child's account is worse served by
-    silence than by one notice reaching the wrong desk, and a school that
-    has not divided its scopes up yet is the common case rather than a
-    misconfiguration.
-    """
-
-    admins = list(
-        await session.scalars(
-            select(User).where(
-                User.school_id == school_id,
-                User.role.in_([UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN]),
-                User.status == UserStatus.ACTIVE,
-            )
-        )
-    )
-    if not admins:
-        return []
-    scoped_user_ids = set(
-        await session.scalars(
-            select(Admin.user_id)
-            .join(AdminScopeAssignment, AdminScopeAssignment.admin_id == Admin.id)
-            .where(
-                Admin.school_id == school_id,
-                AdminScopeAssignment.scope == PermissionScope.ROSTER,
-                AdminScopeAssignment.revoked_at.is_(None),
-            )
-        )
-    )
-    holders = [
-        admin
-        for admin in admins
-        if admin.id in scoped_user_ids
-        or PermissionScope.ROSTER in IMPLICIT_SCOPES_BY_ROLE.get(admin.role.value, frozenset())
-    ]
-    if holders:
-        return holders
-    logger.info(
-        "No roster-scope administrator at school %s; telling every administrator instead",
-        school_id,
-    )
-    return admins
-
-
 @router.post(
     "/api/v1/students/{student_id}/admin-support-request",
     response_model=AdminSupportRequestResponse,
@@ -1205,80 +1165,25 @@ async def _admins_who_handle_the_roster(
 async def request_admin_support_for_student(
     student_id: UUID,
     actor: TeacherScope,
-    session: DatabaseSession,
+    support_requests: StudentSupportRequestServiceDependency,
     payload: AdminSupportRequestBody | None = None,
 ) -> AdminSupportRequestResponse:
     """Notify school administrators about a deactivated learner account."""
-    student = await session.get(User, student_id)
-    if (
-        student is None
-        or student.school_id != actor.school_id
-        or student.role is not UserRole.STUDENT
-        or student.status is not UserStatus.DEACTIVATED
-    ):
-        raise HTTPException(status_code=404, detail="Deactivated student not found")
-    assigned = await session.scalar(
-        select(TeacherClassAssignment.id)
-        .join(
-            StudentClassEnrollment,
-            StudentClassEnrollment.class_id == TeacherClassAssignment.class_id,
+    try:
+        result = await support_requests.request_admin_support(
+            student_id=student_id,
+            teacher_id=actor.user_id,
+            school_id=actor.school_id,
+            note=payload.note if payload else None,
         )
-        .where(
-            TeacherClassAssignment.teacher_id == actor.user_id,
-            TeacherClassAssignment.removed_at.is_(None),
-            StudentClassEnrollment.student_id == student_id,
-        )
-    )
-    if assigned is None:
-        raise HTTPException(status_code=404, detail="Deactivated student not found")
-
-    admins = await _admins_who_handle_the_roster(session, school_id=actor.school_id)
-    if not admins:
-        raise HTTPException(status_code=409, detail="No active school administrator is available")
-    target = f"/admin/students/{student_id}"
-    existing = (
-        set(
-            await session.scalars(
-                select(Notification.recipient_id).where(
-                    Notification.recipient_id.in_([admin.id for admin in admins]),
-                    Notification.type
-                    == NotificationType.DEACTIVATED_STUDENT_SUPPORT_REQUESTED.value,
-                    Notification.navigates_to == target,
-                    Notification.read.is_(False),
-                    Notification.archived_at.is_(None),
-                )
-            )
-        )
-        if admins
-        else set()
-    )
-    pending = [admin for admin in admins if admin.id not in existing]
-    student_name = _display_name(student)
-    for admin in pending:
-        session.add(
-            Notification(
-                recipient_id=admin.id,
-                recipient_role=admin.role.value,
-                type=NotificationType.DEACTIVATED_STUDENT_SUPPORT_REQUESTED.value,
-                title="A teacher needs help with a learner account",
-                description=(
-                    f"{student_name}'s deactivated account needs an administrator's review."
-                    + (
-                        f" Teacher's note: {payload.note.strip()}"
-                        if payload and payload.note and payload.note.strip()
-                        else ""
-                    )
-                ),
-                navigates_to=target,
-                category=NotificationCategory.ACCOUNT.value,
-            )
-        )
-    if pending:
-        await session.commit()
+    except DeactivatedStudentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=exc.public_message) from exc
+    except NoAdminAvailableError as exc:
+        raise HTTPException(status_code=409, detail=exc.public_message) from exc
     return AdminSupportRequestResponse(
         student_id=student_id,
-        status="notified" if pending else "already_notified",
-        notified_admin_count=len(admins),
+        status=result.status,
+        notified_admin_count=result.notified_admin_count,
     )
 
 

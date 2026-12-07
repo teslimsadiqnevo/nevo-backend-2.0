@@ -42,6 +42,7 @@ from nevo.api.content import (
     get_lesson_media_service,
 )
 from nevo.api.dependencies import DatabaseSession
+from nevo.api.product_admin import PersonalSettingsServiceDependency
 from nevo.api.learning_support import (
     _holders,
     fallback_school_admin,
@@ -75,7 +76,6 @@ from nevo.api.permissions import (
 )
 from nevo.api.privacy import validate_signal_privacy
 from nevo.personal_settings.errors import LearningStyleNotStoredError
-from nevo.personal_settings.service import merge_preferences
 from nevo.api.product_common import (
     actor_user,
     can_access_student,
@@ -3584,11 +3584,14 @@ async def request_password_reset(
     ),
 )
 async def get_settings(
-    principal: PrincipalDependency, session: DatabaseSession
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+    settings_service: PersonalSettingsServiceDependency,
 ) -> SettingsResponse:
     user = await actor_user(session, principal)
-    preferences = {**dict(user.preferences), "avatarTone": user.avatar_tone}
-    return SettingsResponse(settings={"userId": str(user.id), "preferences": preferences})
+    snapshot = await settings_service.settings_for(user.id)
+    preferences = {**snapshot.preferences, "avatarTone": snapshot.avatar_tone}
+    return SettingsResponse(settings={"userId": str(snapshot.user_id), "preferences": preferences})
 
 
 @router.put(
@@ -3606,13 +3609,12 @@ async def update_settings(
     payload: UpdateSettingsRequest,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    settings_service: PersonalSettingsServiceDependency,
 ) -> SettingsResponse:
     user = await actor_user(session, principal)
     incoming = payload.model_extra or {}
-    if "avatarTone" in incoming:
-        user.avatar_tone = str(incoming["avatarTone"] or "").strip()[:40] or None
     try:
-        user.preferences = merge_preferences(user.preferences, incoming)
+        snapshot = await settings_service.update_settings(user.id, incoming)
     except LearningStyleNotStoredError:
         raise HTTPException(
             422,
@@ -3621,8 +3623,9 @@ async def update_settings(
                 "message": "Learning-format preferences are not stored on an account.",
             },
         ) from None
-    await session.commit()
-    return SettingsResponse(settings={"userId": str(user.id), "preferences": user.preferences})
+    return SettingsResponse(
+        settings={"userId": str(snapshot.user_id), "preferences": snapshot.preferences}
+    )
 
 
 def _display_name(user: User) -> str:

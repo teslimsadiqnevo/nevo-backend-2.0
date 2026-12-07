@@ -8,6 +8,7 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
+from tests.integration.admin_services import wire_admin_services
 from tests.integration.test_me_identity import URL
 from tests.integration.test_onboarding_activation_s53 import _client
 
@@ -106,6 +107,7 @@ def test_a_new_class_defaults_to_the_school_year_it_set(me):
     admin_id = _school_admin(sessions, academic_config={"current_academic_session": "2030/2031"})
     app = __import__("fastapi").FastAPI()
     app.include_router(router)
+    wire_admin_services(app, sessions)
 
     async def db():
         async with sessions() as session:
@@ -190,6 +192,7 @@ def test_the_students_list_names_each_guardian(me):
     child_id = asyncio.run(seed())
     app = __import__("fastapi").FastAPI()
     app.include_router(router)
+    wire_admin_services(app, sessions)
 
     async def db():
         async with sessions() as session:
@@ -241,6 +244,7 @@ def test_the_class_form_has_option_lists(me):
     asyncio.run(seed())
     app = __import__("fastapi").FastAPI()
     app.include_router(router)
+    wire_admin_services(app, sessions)
 
     async def db():
         async with sessions() as session:

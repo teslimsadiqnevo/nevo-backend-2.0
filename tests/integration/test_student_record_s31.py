@@ -8,6 +8,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from tests.integration.admin_services import wire_admin_services
 from tests.integration.test_me_identity import URL
 
 pytestmark = [
@@ -114,6 +115,7 @@ def test_the_student_record_carries_enrolment_removal_and_guardians(me):
     admin_id, child_id = asyncio.run(seed())
     app = FastAPI()
     app.include_router(router)
+    wire_admin_services(app, sessions)
 
     async def db():
         async with sessions() as session:

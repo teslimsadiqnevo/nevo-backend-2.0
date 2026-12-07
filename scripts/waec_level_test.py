@@ -26,12 +26,12 @@ from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
-from nevo.ai_gateway.entities import ProviderRequest
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from nevo.ai_gateway.claude import ClaudeRestProvider
 from nevo.content_parsing.levels import LEVEL_RULE
+from nevo.domain.ai_gateway.entities import ProviderRequest
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = ROOT / "evaluations" / "waec_level_cases.json"

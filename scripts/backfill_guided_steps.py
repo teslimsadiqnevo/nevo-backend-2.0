@@ -7,7 +7,6 @@ import asyncio
 import json
 from uuid import UUID
 
-from nevo.ai_gateway.entities import AiGenerationRequest
 from sqlalchemy import select
 
 from nevo.ai_gateway.config import AiGatewaySettings
@@ -19,6 +18,7 @@ from nevo.core.config import get_settings
 from nevo.db.models.ai_gateway import AiGatewayCall
 from nevo.db.models.content import Lesson, LessonSegment
 from nevo.db.session import create_engine, create_session_factory
+from nevo.domain.ai_gateway.entities import AiGenerationRequest
 from nevo.domain.ai_gateway.vocabulary import AiService
 
 PROMPT_NAME = "content_guided_steps_backfill.default"

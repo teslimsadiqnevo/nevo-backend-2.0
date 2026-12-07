@@ -7,6 +7,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from tests.integration.admin_services import wire_admin_services
 from tests.integration.test_me_identity import URL
 
 pytestmark = [
@@ -59,6 +60,7 @@ def test_a_teacher_read_names_the_first_name(me):
     admin_id, teacher_id = _school(sessions)
     app = FastAPI()
     app.include_router(router)
+    wire_admin_services(app, sessions)
 
     async def db():
         async with sessions() as session:

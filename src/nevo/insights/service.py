@@ -9,7 +9,7 @@ dataclasses the repository hands back.
 """
 
 from datetime import UTC, datetime, timedelta
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 from uuid import UUID
 
 from nevo.content_parsing.concept_names import readable_concept_name
@@ -90,7 +90,7 @@ class InsightsRepository(Protocol):
     async def class_insights_data(self, *, class_id: UUID) -> ClassInsightsData | None: ...
 
     async def student_adaptations(
-        self, *, student_id: UUID, adaptation_events: set, limit: int
+        self, *, student_id: UUID, adaptation_events: set[Any], limit: int
     ) -> tuple[AdaptationEventRow, ...]: ...
 
     async def conversation_evidence(
@@ -106,7 +106,7 @@ class InsightsRepository(Protocol):
     async def student_count(self, *, school_id: UUID) -> int: ...
 
     async def transformation_counts(
-        self, *, school_id: UUID, student_ids: frozenset[UUID] | None, adaptation_events: set
+        self, *, school_id: UUID, student_ids: frozenset[UUID] | None, adaptation_events: set[Any]
     ) -> tuple[int, int, int, int]: ...
 
     async def student_progress_data(

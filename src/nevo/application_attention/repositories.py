@@ -22,7 +22,9 @@ async def segment_by_id(session: AsyncSession, segment_id: UUID) -> LessonSegmen
     return await session.get(LessonSegment, segment_id)
 
 
-async def teacher_assigned_to_student(session: AsyncSession, teacher_id, student_id: UUID) -> bool:
+async def teacher_assigned_to_student(
+    session: AsyncSession, teacher_id: UUID, student_id: UUID
+) -> bool:
     assignment = await session.scalar(
         select(TeacherClassAssignment.id)
         .join(

@@ -15,7 +15,7 @@ from nevo.intelligence.away_time import transition
 async def record_transition(
     session: AsyncSession,
     *,
-    student_id,
+    student_id: UUID,
     session_id: UUID,
     segment_id: UUID,
     action: str,
@@ -46,7 +46,9 @@ async def record_transition(
     return sitting
 
 
-async def student_in_teachers_class(session: AsyncSession, teacher_id, student_id: UUID) -> bool:
+async def student_in_teachers_class(
+    session: AsyncSession, teacher_id: UUID, student_id: UUID
+) -> bool:
     return await repositories.teacher_assigned_to_student(session, teacher_id, student_id)
 
 

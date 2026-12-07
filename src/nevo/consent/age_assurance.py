@@ -1,8 +1,10 @@
 """DOB reconciliation: adults resolve discrepancies before learning can resume."""
 
 from datetime import UTC, date, datetime
+from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from nevo.db.models.account import Class, StudentClassEnrollment, User
@@ -30,7 +32,7 @@ def discrepancy_exceeds_two_years(first: date, second: date) -> bool:
     return later > anniversary
 
 
-async def age_check_blocks(session, student_id) -> bool:
+async def age_check_blocks(session: AsyncSession, student_id: UUID) -> bool:
     return bool(
         await session.scalar(
             select(AgeCheck.id).where(
@@ -40,7 +42,7 @@ async def age_check_blocks(session, student_id) -> bool:
     )
 
 
-async def capture_band(session, check, today):
+async def capture_band(session: AsyncSession, check, today):
     years = await session.scalars(
         select(Class.year_group)
         .join(StudentClassEnrollment, StudentClassEnrollment.class_id == Class.id)
@@ -77,7 +79,7 @@ def blocking_reasons(check):
     return reasons
 
 
-async def notify_school(session, check, now):
+async def notify_school(session: AsyncSession, check, now):
     """The deletion clock starts only when a durable school inbox notice exists."""
     if check.school_notified_at is not None:
         return
@@ -111,7 +113,7 @@ async def notify_school(session, check, now):
         check.school_notified_at = now
 
 
-async def notify_linked_parents(session, check, now):
+async def notify_linked_parents(session: AsyncSession, check, now):
     """The existing notification worker also emails each linked parent account."""
     parents = list(
         await session.scalars(
@@ -147,7 +149,7 @@ async def notify_linked_parents(session, check, now):
     return bool(parents)
 
 
-async def notify_unresolved_recheck(session, check, now):
+async def notify_unresolved_recheck(session: AsyncSession, check, now):
     """Tell both adults that their fresh dates still disagree; keep the hold open."""
     recipients = list(
         await session.scalars(
@@ -198,7 +200,7 @@ async def notify_unresolved_recheck(session, check, now):
         )
 
 
-async def notify_school_operative_date(session, check, now):
+async def notify_school_operative_date(session: AsyncSession, check, now):
     if check.school_date_of_birth == check.parent_date_of_birth:
         return
     recipients = list(
@@ -229,7 +231,7 @@ async def notify_school_operative_date(session, check, now):
         )
 
 
-async def apply_check(session, check, student, now, *, parent_actor=None):
+async def apply_check(session: AsyncSession, check, student, now, *, parent_actor=None):
     was_resolved = check.state == AgeCheckState.RESOLVED
     reasons = blocking_reasons(check)
     if check.school_date_of_birth is None or check.parent_date_of_birth is None:
@@ -296,7 +298,9 @@ async def apply_check(session, check, student, now, *, parent_actor=None):
     await session.refresh(student)
 
 
-async def record_parent_date(session, *, school_id, student_id, born, now):
+async def record_parent_date(
+    session: AsyncSession, *, school_id: UUID, student_id: UUID, born, now
+):
     student = await session.get(User, student_id, with_for_update=True)
     check = await session.scalar(
         select(AgeCheck).where(AgeCheck.student_id == student_id).with_for_update()
@@ -324,7 +328,7 @@ async def record_parent_date(session, *, school_id, student_id, born, now):
     return check.state
 
 
-async def reconcile_school_date(session, student_id, school_date_of_birth):
+async def reconcile_school_date(session: AsyncSession, student_id: UUID, school_date_of_birth):
     student = await session.get(User, student_id, with_for_update=True)
     check = await session.scalar(
         select(AgeCheck).where(AgeCheck.student_id == student_id).with_for_update()

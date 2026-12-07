@@ -7,7 +7,9 @@ given a name.
 """
 
 from collections import defaultdict
+from collections.abc import Collection
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, or_, select, update
@@ -22,19 +24,19 @@ from nevo.domain.intelligence.vocabulary import KeyPointReviewState
 
 
 async def get_lesson(
-    session: AsyncSession, lesson_id, *, for_update: bool = False
+    session: AsyncSession, lesson_id: UUID, *, for_update: bool = False
 ) -> Lesson | None:
     return await session.get(Lesson, lesson_id, with_for_update=for_update)
 
 
 async def get_segment(
-    session: AsyncSession, segment_id, *, for_update: bool = False
+    session: AsyncSession, segment_id: UUID, *, for_update: bool = False
 ) -> LessonSegment | None:
     return await session.get(LessonSegment, segment_id, with_for_update=for_update)
 
 
 async def get_segment_in_lesson(
-    session: AsyncSession, lesson_id, segment_id, *, for_update: bool = False
+    session: AsyncSession, lesson_id: UUID, segment_id: UUID, *, for_update: bool = False
 ) -> LessonSegment | None:
     """The segment, only if it belongs to this lesson (used where the id alone isn't checked)."""
 
@@ -48,7 +50,7 @@ async def get_segment_in_lesson(
 
 
 async def list_segments(
-    session: AsyncSession, lesson_id, *, for_update: bool = False
+    session: AsyncSession, lesson_id: UUID, *, for_update: bool = False
 ) -> list[LessonSegment]:
     query = (
         select(LessonSegment)
@@ -61,7 +63,7 @@ async def list_segments(
 
 
 async def list_segments_by_concept(
-    session: AsyncSession, lesson_id, concept_id
+    session: AsyncSession, lesson_id: UUID, concept_id: UUID
 ) -> list[LessonSegment]:
     return list(
         await session.scalars(
@@ -72,12 +74,12 @@ async def list_segments_by_concept(
     )
 
 
-async def get_key_point(session: AsyncSession, key_point_id) -> LessonKeyPoint | None:
+async def get_key_point(session: AsyncSession, key_point_id: UUID) -> LessonKeyPoint | None:
     return await session.get(LessonKeyPoint, key_point_id)
 
 
 async def list_key_point_rows(
-    session: AsyncSession, lesson_id
+    session: AsyncSession, lesson_id: UUID
 ) -> list[tuple[LessonKeyPoint, str | None]]:
     rows = await session.execute(
         select(LessonKeyPoint, LessonSegment.title)
@@ -89,7 +91,7 @@ async def list_key_point_rows(
 
 
 async def list_key_points_for_segment(
-    session: AsyncSession, segment_id, *, ordered: bool = False
+    session: AsyncSession, segment_id: UUID, *, ordered: bool = False
 ) -> list[LessonKeyPoint]:
     query = select(LessonKeyPoint).where(LessonKeyPoint.segment_id == segment_id)
     if ordered:
@@ -97,30 +99,30 @@ async def list_key_points_for_segment(
     return list(await session.scalars(query))
 
 
-async def create_key_point(session: AsyncSession, **fields) -> LessonKeyPoint:
+async def create_key_point(session: AsyncSession, **fields: Any) -> LessonKeyPoint:
     point = LessonKeyPoint(**fields)
     session.add(point)
     return point
 
 
-async def get_concept(session: AsyncSession, concept_id) -> Concept | None:
+async def get_concept(session: AsyncSession, concept_id: UUID) -> Concept | None:
     return await session.get(Concept, concept_id)
 
 
-async def list_concepts_for_lesson(session: AsyncSession, lesson_id) -> list[Concept]:
+async def list_concepts_for_lesson(session: AsyncSession, lesson_id: UUID) -> list[Concept]:
     return list(await session.scalars(select(Concept).where(Concept.lesson_id == lesson_id)))
 
 
-async def get_ai_gateway_call(session: AsyncSession, call_id) -> AiGatewayCall | None:
+async def get_ai_gateway_call(session: AsyncSession, call_id: UUID) -> AiGatewayCall | None:
     return await session.get(AiGatewayCall, call_id)
 
 
-async def get_user(session: AsyncSession, user_id) -> User | None:
+async def get_user(session: AsyncSession, user_id: UUID) -> User | None:
     return await session.get(User, user_id)
 
 
 async def latest_signoff(
-    session: AsyncSession, lesson_id, kind: str, *, only_active: bool = True
+    session: AsyncSession, lesson_id: UUID, kind: str, *, only_active: bool = True
 ) -> LessonReviewSignoff | None:
     """The most recent sign-off of this kind, optionally ignoring invalidated ones."""
 
@@ -135,7 +137,7 @@ async def latest_signoff(
     )
 
 
-async def list_signoffs(session: AsyncSession, lesson_id) -> list[LessonReviewSignoff]:
+async def list_signoffs(session: AsyncSession, lesson_id: UUID) -> list[LessonReviewSignoff]:
     """Every sign-off this lesson has, most recent first, whatever its kind."""
 
     return list(
@@ -147,7 +149,7 @@ async def list_signoffs(session: AsyncSession, lesson_id) -> list[LessonReviewSi
     )
 
 
-async def invalidate_signoffs(session: AsyncSession, lesson_id, kind: str) -> None:
+async def invalidate_signoffs(session: AsyncSession, lesson_id: UUID, kind: str) -> None:
     await session.execute(
         update(LessonReviewSignoff)
         .where(
@@ -159,14 +161,14 @@ async def invalidate_signoffs(session: AsyncSession, lesson_id, kind: str) -> No
     )
 
 
-async def create_signoff(session: AsyncSession, **fields) -> LessonReviewSignoff:
+async def create_signoff(session: AsyncSession, **fields: Any) -> LessonReviewSignoff:
     record = LessonReviewSignoff(**fields)
     session.add(record)
     return record
 
 
 async def class_practical_rows(
-    session: AsyncSession, class_id: UUID, school_id
+    session: AsyncSession, class_id: UUID, school_id: UUID
 ) -> list[tuple[Lesson, LessonSegment]]:
     """Every (lesson, section) of a class's open lessons, in lesson/section order."""
 
@@ -186,15 +188,17 @@ async def class_practical_rows(
     return list(rows.all())
 
 
-async def lessons_by_id(session: AsyncSession, lesson_ids) -> dict:
+async def lessons_by_id(session: AsyncSession, lesson_ids: Collection[UUID]) -> dict[UUID, Lesson]:
     return {
         lesson.id: lesson
         for lesson in await session.scalars(select(Lesson).where(Lesson.id.in_(lesson_ids)))
     }
 
 
-async def segments_by_lesson(session: AsyncSession, lesson_ids) -> defaultdict:
-    grouped = defaultdict(list)
+async def segments_by_lesson(
+    session: AsyncSession, lesson_ids: Collection[UUID]
+) -> defaultdict[UUID, list[LessonSegment]]:
+    grouped: defaultdict[UUID, list[LessonSegment]] = defaultdict(list)
     for segment in await session.scalars(
         select(LessonSegment)
         .where(LessonSegment.lesson_id.in_(lesson_ids))
@@ -204,8 +208,10 @@ async def segments_by_lesson(session: AsyncSession, lesson_ids) -> defaultdict:
     return grouped
 
 
-async def points_by_lesson(session: AsyncSession, lesson_ids) -> defaultdict:
-    grouped = defaultdict(list)
+async def points_by_lesson(
+    session: AsyncSession, lesson_ids: Collection[UUID]
+) -> defaultdict[UUID, list[LessonKeyPoint]]:
+    grouped: defaultdict[UUID, list[LessonKeyPoint]] = defaultdict(list)
     for point in await session.scalars(
         select(LessonKeyPoint)
         .join(LessonSegment, LessonSegment.id == LessonKeyPoint.segment_id)
@@ -216,10 +222,12 @@ async def points_by_lesson(session: AsyncSession, lesson_ids) -> defaultdict:
     return grouped
 
 
-async def signoffs_by_lesson(session: AsyncSession, lesson_ids) -> defaultdict:
+async def signoffs_by_lesson(
+    session: AsyncSession, lesson_ids: Collection[UUID]
+) -> defaultdict[UUID, dict[str, LessonReviewSignoff]]:
     """Every sign-off for a batch of lessons, grouped and kept to the latest per kind."""
 
-    grouped = defaultdict(dict)
+    grouped: defaultdict[UUID, dict[str, LessonReviewSignoff]] = defaultdict(dict)
     for record in await session.scalars(
         select(LessonReviewSignoff)
         .where(LessonReviewSignoff.lesson_id.in_(lesson_ids))
@@ -233,7 +241,9 @@ async def signoffs_by_lesson(session: AsyncSession, lesson_ids) -> defaultdict:
     return grouped
 
 
-async def count_outstanding_key_points(session: AsyncSession, lesson_ids) -> dict:
+async def count_outstanding_key_points(
+    session: AsyncSession, lesson_ids: Collection[UUID]
+) -> dict[UUID, int]:
     rows = await session.execute(
         select(LessonKeyPoint.lesson_id, func.count(LessonKeyPoint.id))
         .where(
@@ -242,4 +252,5 @@ async def count_outstanding_key_points(session: AsyncSession, lesson_ids) -> dic
         )
         .group_by(LessonKeyPoint.lesson_id)
     )
-    return dict(rows.all())
+    counts: dict[UUID, int] = dict(rows.tuples().all())
+    return counts

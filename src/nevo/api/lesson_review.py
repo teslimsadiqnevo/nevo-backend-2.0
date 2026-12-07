@@ -12,6 +12,7 @@ whole lesson to assign it. And what a teacher writes is kept beside what Nevo
 extracted rather than over it, so the screen can always show both.
 """
 
+from collections.abc import Collection
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -1071,7 +1072,7 @@ async def _current_checks_signoff(
     return record if record.content_hash in checks_signoff_hashes(material) else None
 
 
-async def _invalidate_signoffs(session, lesson_id, kind):
+async def _invalidate_signoffs(session: AsyncSession, lesson_id: UUID, kind):
     await repositories.invalidate_signoffs(session, lesson_id, kind)
     forget_approvals(session, lesson_id)
 
@@ -1194,7 +1195,7 @@ _APPROVALS_MEMO = "nevo_approvals_memo"
 _APPROVAL_INPUTS = (Lesson, LessonSegment, LessonReviewSignoff)
 
 
-def forget_approvals(session, lesson_id=None) -> None:
+def forget_approvals(session: Session | AsyncSession, lesson_id: UUID | None = None) -> None:
     """Drop memoised approvals after a sign-off or lesson content changes."""
     memo = session.info.get(_APPROVALS_MEMO)
     if not memo:
@@ -1207,7 +1208,7 @@ def forget_approvals(session, lesson_id=None) -> None:
 
 
 @event.listens_for(Session, "before_flush")
-def _forget_approvals_on_write(session, flush_context, instances) -> None:
+def _forget_approvals_on_write(session: Session, flush_context, instances) -> None:
     if not session.info.get(_APPROVALS_MEMO):
         return
     for item in (*session.new, *session.dirty, *session.deleted):
@@ -1216,7 +1217,7 @@ def _forget_approvals_on_write(session, flush_context, instances) -> None:
             return
 
 
-async def _signed_off_by_its_own_learner(session, lesson) -> bool:
+async def _signed_off_by_its_own_learner(session: AsyncSession, lesson) -> bool:
     """A /me learner's own lesson stands as signed off, with no teacher to sign.
 
     The learner is author and audience, and there is no teacher in /me. The
@@ -1242,7 +1243,7 @@ async def approved_check_ids(session: Any, lesson_id: Any) -> Any:
     return memo[key]
 
 
-async def _approved_check_ids(session, lesson_id):
+async def _approved_check_ids(session: AsyncSession, lesson_id: UUID):
     from nevo.api.lesson_contracts import checkpoint_payloads
 
     segments = await repositories.list_segments(session, lesson_id)
@@ -1301,7 +1302,7 @@ async def _approved_check_ids(session, lesson_id):
     return authored | {(item["segmentId"], item["questionId"]) for item in approved}
 
 
-async def approved_level_ids(session, lesson_id):
+async def approved_level_ids(session: AsyncSession, lesson_id: UUID):
     """Question ids whose mastery level a person wrote or the current checks sign-off covers.
 
     Keys match approved_check_ids: (owner id, question id), where the owner of an
@@ -1314,7 +1315,7 @@ async def approved_level_ids(session, lesson_id):
     return memo[key]
 
 
-async def _approved_level_ids(session, lesson_id):
+async def _approved_level_ids(session: AsyncSession, lesson_id: UUID):
     lesson = await repositories.get_lesson(session, lesson_id)
     if lesson is None:
         return set()
@@ -1399,7 +1400,7 @@ def _guided_steps_material(segments):
     return material, views, pending_count
 
 
-async def review_complete_map(session, lesson_ids):
+async def review_complete_map(session: AsyncSession, lesson_ids: Collection[UUID]):
     """Calculate library readiness in three reads, without loading review media.
 
     require_checks used to be a parameter, and the library's can_assign flag
@@ -1466,9 +1467,9 @@ async def review_complete_map(session, lesson_ids):
     return result
 
 
-async def _review_result(session, lesson):
-    from nevo.api.deferred_media import _view as media_view
-    from nevo.api.deferred_media import media_summary, reviewable_media
+async def _review_result(session: AsyncSession, lesson):
+    from nevo.media_review.service import _view as media_view
+    from nevo.media_review.service import media_summary, reviewable_media
 
     rows, segments, points, rewrites = await _review_material(session, lesson)
     guided_material, guided_views, pending_guided_count = _guided_steps_material(segments)

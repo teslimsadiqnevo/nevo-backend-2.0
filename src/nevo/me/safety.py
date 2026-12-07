@@ -20,7 +20,7 @@ named, because it was not theirs that was refused.
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from nevo.ai_gateway.safety import SERIOUS_CATEGORIES, SafetyBlocked
 
@@ -30,7 +30,7 @@ INDIVIDUAL = "individual"
 Treatment = Literal["hard", "flagged", "generated"]
 
 
-def for_individual(source_metadata: dict) -> bool:
+def for_individual(source_metadata: dict[str, Any]) -> bool:
     return source_metadata.get(AUDIENCE_KEY) == INDIVIDUAL
 
 

@@ -1,13 +1,14 @@
 from datetime import UTC, datetime
+from uuid import UUID
 
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.intelligence.accommodation_repositories import SqlAlchemyAccommodationPatternRepository
 from nevo.intelligence.accommodations import UdlAccommodationInferenceEngine
 
 
-async def lesson_delivery_config(session, student, lesson_id):
+async def lesson_delivery_config(session: AsyncSession, student, lesson_id: UUID):
     from nevo.db.models.signal_event import LessonSession
 
     sitting = await session.scalar(
@@ -28,7 +29,7 @@ async def lesson_delivery_config(session, student, lesson_id):
     )
 
 
-async def delivery_snapshot(session, student, lesson_session=None):
+async def delivery_snapshot(session: AsyncSession, student, lesson_session=None):
     """Freeze only session delivery, never an accommodation label on a user."""
     from nevo.api.response_models import EngineConfig
 

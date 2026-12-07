@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, Uuid, func, text
 from sqlalchemy.dialects.postgresql import JSONB
@@ -38,8 +39,8 @@ class ContentSafetyEvent(Base):
     )
     phase: Mapped[str] = mapped_column(String(100))
     action: Mapped[str] = mapped_column(String(20))
-    categories: Mapped[list] = mapped_column(JSONB)
-    findings: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    categories: Mapped[list[Any]] = mapped_column(JSONB)
+    findings: Mapped[list[Any] | None] = mapped_column(JSONB, nullable=True)
     #: One sentence from the checker that made this decision, for the weekly
     #: adjudication to read. Nullable: it is a sentence we asked for and may
     #: not get, and a missing one must never fail the check that produced it.
@@ -48,7 +49,7 @@ class ContentSafetyEvent(Base):
     prompt_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     chunk_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
     chunk_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    lesson_context: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    lesson_context: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     review_material: Mapped[str | None] = mapped_column(Text, nullable=True)
     material_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     review_label: Mapped[str | None] = mapped_column(String(32))

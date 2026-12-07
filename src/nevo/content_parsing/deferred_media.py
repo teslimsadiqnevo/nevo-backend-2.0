@@ -7,9 +7,10 @@ import logging
 from contextlib import suppress
 from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy import or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.ai_gateway.safety import POLICY_VERSION, LessonSafetyContext, SafetyBlocked
 from nevo.api.lesson_contracts import AudioVariant, VisualVariant, is_practice_question
@@ -94,7 +95,7 @@ def visual_failure(error: Exception) -> tuple[str, dict[str, object]]:
     return failure, {"reason": str(error)}
 
 
-def enqueue_media(session, row, source, actor_id):
+def enqueue_media(session: AsyncSession, row, source, actor_id: UUID):
     kinds = []
     if (
         ContentModality.VISUAL in source.available_modalities

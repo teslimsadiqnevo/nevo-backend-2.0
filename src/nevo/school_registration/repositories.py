@@ -114,7 +114,7 @@ class SqlAlchemySchoolRegistrationRepository:
             # The first email Nevo ever sends anyone. The account is the
             # highest permission in its tenant, and until this is answered it
             # can read the console and write nothing to it.
-            from nevo.api.email_confirmation import issue_confirmation
+            from nevo.auth.email_confirmation import issue_confirmation
 
             _, confirmation_token = await issue_confirmation(session, user)
             await session.commit()

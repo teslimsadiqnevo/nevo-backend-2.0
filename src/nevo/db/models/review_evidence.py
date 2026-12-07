@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint, Uuid, func
 from sqlalchemy.dialects.postgresql import JSONB
@@ -27,7 +28,7 @@ class ConceptReviewEvidence(Base):
         Uuid, ForeignKey("lesson_sessions.id", ondelete="CASCADE"), nullable=False
     )
     outcome: Mapped[str] = mapped_column(String(30), nullable=False)
-    schedule_snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    schedule_snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     recorded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

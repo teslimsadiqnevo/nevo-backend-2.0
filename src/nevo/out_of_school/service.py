@@ -14,8 +14,8 @@ from nevo.out_of_school.errors import ConceptNotFound, OutsideWorkEventConflict
 async def report_outside_work(
     session: AsyncSession,
     *,
-    student_id,
-    school_id,
+    student_id: UUID,
+    school_id: UUID,
     concept_id: UUID,
     activity_kind: str,
     client_event_id: UUID | None,

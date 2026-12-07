@@ -3,6 +3,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.content_parsing.concept_names import readable_concept_name
 from nevo.db.models.content import Lesson, LessonSegment
@@ -23,7 +24,7 @@ from nevo.intelligence.learning_runtime import MASTERY_THRESHOLD
 LEVEL_INDEPENDENT_PASSES = 2
 
 
-async def _eligible(session, student, subject=None, lesson_id=None):
+async def _eligible(session: AsyncSession, student, subject=None, lesson_id: UUID | None = None):
     """What next_work and due_concepts both choose from: assigned, available,
     unblocked content, and the concepts whose prerequisites are met."""
 
@@ -40,7 +41,7 @@ async def _eligible(session, student, subject=None, lesson_id=None):
             segments_query.order_by(LessonSegment.lesson_id, LessonSegment.sequence_order)
         )
     )
-    blocked: set = set()
+    blocked: set[Any] = set()
     if review_gate_applies(student):
         blocked = {
             row.lesson_id for row in segments if row.needs_review and row.approved_at is None
@@ -82,7 +83,9 @@ async def _eligible(session, student, subject=None, lesson_id=None):
     return now, segments, blocked, targets, concepts, states, mastered, eligible
 
 
-async def next_work(session, student, subject=None, lesson_id=None, trace=False):
+async def next_work(
+    session: AsyncSession, student, subject=None, lesson_id: UUID | None = None, trace=False
+):
     """Choose only assigned, available content with satisfied prerequisites.
 
     ``trace`` records the decision (nevo.harness.trace) when it is one: a
@@ -285,7 +288,7 @@ def _trace_pitch(
     )
 
 
-async def _due_item(session, student_id, concept_id, segments, levels):
+async def _due_item(session: AsyncSession, student_id: UUID, concept_id: UUID, segments, levels):
     from nevo.api.lesson_review import approved_check_ids, approved_level_ids
 
     order = ("knowledge", "application", "analysis")
@@ -364,7 +367,7 @@ async def _due_item(session, student_id, concept_id, segments, levels):
     return None
 
 
-async def due_concepts(session, student, subject=None):
+async def due_concepts(session: AsyncSession, student, subject=None):
     """Every concept due for a return now, across all subjects, soonest due first.
 
     S51. next_work picks one of these; this is the whole list, under the

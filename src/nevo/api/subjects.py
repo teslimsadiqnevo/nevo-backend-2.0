@@ -19,6 +19,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
@@ -116,7 +117,7 @@ def _school_context_required() -> HTTPException:
     )
 
 
-async def _responses(session, rows) -> list[SchoolSubjectResponse]:
+async def _responses(session: AsyncSession, rows) -> list[SchoolSubjectResponse]:
     names, used = await subjects_service.names_and_usage(session, rows)
     return [
         SchoolSubjectResponse(

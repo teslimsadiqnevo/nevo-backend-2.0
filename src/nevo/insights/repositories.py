@@ -7,6 +7,7 @@ that shares the caller's open transaction.
 """
 
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -596,7 +597,7 @@ class SqlAlchemyInsightsRepository:
             )
 
     async def transformation_counts(
-        self, *, school_id: UUID, student_ids: frozenset[UUID] | None, adaptation_events: set
+        self, *, school_id: UUID, student_ids: frozenset[UUID] | None, adaptation_events: set[Any]
     ) -> tuple[int, int, int, int]:
         """(lessons, parse_runs, lesson_sessions, adaptations)."""
 

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Any, Literal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -46,7 +46,7 @@ class ConceptLevel:
     reached: Level | None
     working_towards: Level | None
     #: All three, for a learner who asks: only the levels observed.
-    levels: dict = field(default_factory=dict)
+    levels: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

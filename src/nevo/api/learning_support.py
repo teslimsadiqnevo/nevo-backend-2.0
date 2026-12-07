@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, status
@@ -111,7 +112,7 @@ async def require_learning_support_if_admin(session: AsyncSession, user: User) -
         await require_learning_support(session, user)
 
 
-def _holder_view(rows: list[dict]) -> list[LearningSupportHolder]:
+def _holder_view(rows: list[dict[str, Any]]) -> list[LearningSupportHolder]:
     return [LearningSupportHolder(**row) for row in rows]
 
 

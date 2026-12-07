@@ -7,13 +7,13 @@ from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from nevo.api.learning_support_records import record_accommodation_changes
 from nevo.attention_flags.service import AttentionFlagDetectionService
 from nevo.db.models.account import ConsentRecord
 from nevo.db.models.product import PostLessonProcessing
 from nevo.domain.accounts.vocabulary import ConsentStatus
 from nevo.domain.consent.vocabulary import REQUIRED_LEARNING_CONSENT
 from nevo.intelligence.accommodation_service import AccommodationInferenceService
+from nevo.learner_profiles.accommodation_history import record_accommodation_changes
 from nevo.learner_profiles.profile_updates import PostLessonProfileUpdateService
 from nevo.notifications.digests import notify_modality_shifts
 

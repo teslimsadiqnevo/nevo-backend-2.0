@@ -23,6 +23,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.ai_gateway.errors import AiGatewayError
 from nevo.ai_gateway.safety import LessonSafetyContext
@@ -87,7 +88,7 @@ def money(value: object) -> str:
 
 
 async def lesson_for_review(
-    session,
+    session: AsyncSession,
     principal: PrincipalDependency,
     lesson_id: UUID,
 ) -> tuple[Lesson, User]:
@@ -99,7 +100,7 @@ async def lesson_for_review(
 
 
 async def point_for_review(
-    session,
+    session: AsyncSession,
     lesson: Lesson,
     key_point_id: UUID,
 ) -> LessonKeyPoint:
@@ -115,7 +116,7 @@ def resolve(point: LessonKeyPoint, *, state: KeyPointReviewState, actor: User) -
     point.resolved_by = actor.id
 
 
-async def write_through(session, point: LessonKeyPoint) -> None:
+async def write_through(session: AsyncSession, point: LessonKeyPoint) -> None:
     """Put the teacher's decision into the variant a child is served."""
 
     segment = await repositories.get_segment(session, point.segment_id)
@@ -126,7 +127,7 @@ async def write_through(session, point: LessonKeyPoint) -> None:
     segment.text_variant = {**(segment.text_variant or {}), "keyPoints": kept}
 
 
-async def review_material(session, lesson: Lesson):
+async def review_material(session: AsyncSession, lesson: Lesson):
     rows = await repositories.list_key_point_rows(session, lesson.id)
     segments = await repositories.list_segments(session, lesson.id)
     points = [
@@ -255,7 +256,7 @@ def transfer_set(lesson: Lesson, concept_id: UUID) -> list[dict[str, Any]]:
     ]
 
 
-async def outstanding_key_points(session, lesson_ids: list[UUID]) -> dict[UUID, int]:
+async def outstanding_key_points(session: AsyncSession, lesson_ids: list[UUID]) -> dict[UUID, int]:
     """How many points each lesson is still waiting on.
 
     Shared with the assignment gate, so "ready" means the same thing to the
@@ -278,7 +279,7 @@ async def outstanding_key_points(session, lesson_ids: list[UUID]) -> dict[UUID, 
 
 
 async def write_calculation_support(
-    session,
+    session: AsyncSession,
     gateway,
     lesson: Lesson,
     actor: User,
@@ -330,7 +331,7 @@ async def write_calculation_support(
 
 
 async def approve_class_practical(
-    session,
+    session: AsyncSession,
     gateway,
     lesson: Lesson,
     actor: User,
@@ -381,7 +382,7 @@ def _ai_request_context(actor: User):
 
 
 async def class_practicals_rows(
-    session,
+    session: AsyncSession,
     principal: PrincipalDependency,
     class_id: UUID,
 ) -> list[tuple[Lesson, LessonSegment]]:
@@ -399,7 +400,7 @@ async def class_practicals_rows(
 
 
 async def generate_calculation_parts(
-    session,
+    session: AsyncSession,
     gateway,
     lesson: Lesson,
     actor: User,
@@ -493,7 +494,9 @@ async def generate_calculation_parts(
     return generated, tokens_in, tokens_out, cost
 
 
-async def approve_calculation_parts(session, lesson: Lesson, actor: User, payload) -> None:
+async def approve_calculation_parts(
+    session: AsyncSession, lesson: Lesson, actor: User, payload
+) -> None:
     from nevo.api.lesson_review import _calculation_parts_material
 
     segments = await repositories.list_segments(session, lesson.id, for_update=True)
@@ -539,7 +542,9 @@ async def approve_calculation_parts(session, lesson: Lesson, actor: User, payloa
     await session.commit()
 
 
-async def approve_all_guided_steps(session, lesson: Lesson, actor: User, payload) -> None:
+async def approve_all_guided_steps(
+    session: AsyncSession, lesson: Lesson, actor: User, payload
+) -> None:
     from nevo.api.lesson_review import _guided_steps_material
 
     segments = await repositories.list_segments(session, lesson.id, for_update=True)
@@ -609,7 +614,9 @@ async def approve_all_guided_steps(session, lesson: Lesson, actor: User, payload
     await session.commit()
 
 
-async def bulk_approve(session, lesson: Lesson, actor: User, payload, kind: str) -> None:
+async def bulk_approve(
+    session: AsyncSession, lesson: Lesson, actor: User, payload, kind: str
+) -> None:
     """Approve all key points, or all rewrites, in one professional sign-off."""
 
     rows, segments, points, rewrites = await review_material(session, lesson)
@@ -722,7 +729,9 @@ async def bulk_approve(session, lesson: Lesson, actor: User, payload, kind: str)
     await session.commit()
 
 
-async def accept_key_point(session, lesson: Lesson, actor: User, key_point_id: UUID) -> None:
+async def accept_key_point(
+    session: AsyncSession, lesson: Lesson, actor: User, key_point_id: UUID
+) -> None:
     """A teacher read the point and let it stand."""
 
     point = await point_for_review(session, lesson, key_point_id)

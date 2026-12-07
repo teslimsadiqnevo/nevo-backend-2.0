@@ -733,7 +733,7 @@ async def register_school(
 async def _send_email_confirmation(
     request: Request, to: str, admin_name: str | None, token: str
 ) -> None:
-    from nevo.api.email_confirmation import send_confirmation
+    from nevo.auth.email_confirmation import send_confirmation
 
     try:
         mailer = _mailer(request)

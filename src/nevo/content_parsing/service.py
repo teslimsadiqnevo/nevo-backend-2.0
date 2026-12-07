@@ -7,6 +7,7 @@ import time
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import replace
 from datetime import timedelta
+from typing import Any
 from uuid import UUID
 
 from nevo.ai_gateway.errors import AiGatewayError
@@ -1097,7 +1098,7 @@ class ContentParsingService:
         segment: ParsedLessonSegment,
         notes: list[dict[str, object]],
         *,
-        requested_by_user_id=None,
+        requested_by_user_id: UUID | None = None,
         lesson_safety_context=None,
     ) -> ParsedLessonSegment:
         generator = self._visual_generation
@@ -1432,7 +1433,7 @@ def _mark_source_authorship(payload: dict[str, object], source: str) -> None:
                 question.pop("masteryLevelAuthoredBy", None)
 
 
-def _drop_unusable_questions(payload: dict) -> list[str]:
+def _drop_unusable_questions(payload: dict[str, Any]) -> list[str]:
     """Remove questions no renderer can take, and say which they were.
 
     Returns the prompt of each one dropped, so the teacher is told what was

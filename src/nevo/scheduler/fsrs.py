@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from uuid import UUID
 
 from nevo.domain.scheduler.entities import ConceptSchedule
 
@@ -42,8 +43,8 @@ def next_review_due(*, reviewed_at: datetime, stability: float) -> datetime:
 
 def initial_schedule(
     *,
-    student_id,
-    concept_id,
+    student_id: UUID,
+    concept_id: UUID,
     recall_successful: bool,
     reviewed_at: datetime,
 ) -> ConceptSchedule:
@@ -109,8 +110,8 @@ def refresh_due_date(
 
 def _schedule(
     *,
-    student_id,
-    concept_id,
+    student_id: UUID,
+    concept_id: UUID,
     stability: float,
     difficulty: float,
     review_count: int,

@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Uuid, func, text
 from sqlalchemy.dialects.postgresql import JSONB
@@ -31,5 +32,5 @@ class LessonReviewSignoff(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
-    content_snapshot: Mapped[list] = mapped_column(JSONB, nullable=False)
+    content_snapshot: Mapped[list[Any]] = mapped_column(JSONB, nullable=False)
     invalidated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

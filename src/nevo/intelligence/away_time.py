@@ -1,6 +1,7 @@
 """Verified away intervals, scoped to one lesson sitting and section."""
 
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 #: The longest a child can be taken to be thinking about one answer. Past
 #: this the time counts as away, not thinking: a killed app sends no away
@@ -11,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 THINKING_TIME_CEILING = timedelta(minutes=10)
 
 
-def attention_state(sitting) -> dict:
+def attention_state(sitting) -> dict[str, Any]:
     return dict((sitting.delivery_state or {}).get("attention") or {})
 
 
@@ -65,7 +66,7 @@ def transition(
     at: datetime | None = None,
     client_away_duration_ms: int | None = None,
     client_visible_for_ms: int | None = None,
-) -> dict:
+) -> dict[str, Any]:
     now = at or datetime.now(UTC)
     delivery = dict(sitting.delivery_state or {})
     attention = dict(delivery.get("attention") or {})

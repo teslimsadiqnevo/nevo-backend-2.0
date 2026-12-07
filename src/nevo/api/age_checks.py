@@ -6,6 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from pydantic import ConfigDict, Field, field_validator
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
@@ -137,11 +138,11 @@ async def list_age_checks(
     ]
 
 
-async def _parent_name(session, check):
+async def _parent_name(session: AsyncSession, check):
     return await repo.parent_name_for(session, check.student_id, check.school_id)
 
 
-async def _check(session, check_id):
+async def _check(session: AsyncSession, check_id: UUID):
     found = await repo.load_check_and_student(session, check_id)
     if found is None:
         raise HTTPException(404, detail={"code": "age_check_not_found"})

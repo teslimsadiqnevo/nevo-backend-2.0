@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from uuid import NAMESPACE_URL, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 
 @dataclass(frozen=True)
@@ -12,7 +12,7 @@ class DeliveryModule:
     preview: str | None = None
 
 
-def delivery_modules(lesson_id, segments, modules):
+def delivery_modules(lesson_id: UUID, segments, modules):
     """Legacy lessons get the same complete module contract without data mutation."""
     available = {value for segment in segments for value in (str(segment.id), segment.segment_key)}
     used = [str(value) for module in modules for value in module.segment_ids]

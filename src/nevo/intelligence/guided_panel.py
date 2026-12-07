@@ -4,6 +4,7 @@ from uuid import NAMESPACE_DNS, uuid5
 
 from fastapi import HTTPException
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.api.lesson_contracts import explanation_reveals_answer
 from nevo.content_parsing.answers import answer_matches
@@ -22,7 +23,7 @@ def public_prompt(step, *, retry=False):
     return result
 
 
-async def answer_step(session, sitting, payload):
+async def answer_step(session: AsyncSession, sitting, payload):
     query = select(LessonQuestionAttempt).where(
         LessonQuestionAttempt.lesson_id == sitting.lesson_id,
         LessonQuestionAttempt.student_id == sitting.student_id,

@@ -11,7 +11,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
-from nevo.api.learning_support import refuse_last_holder_change
 from nevo.api.product_common import (
     actor_user,
     covered_by_a_current_invoice,
@@ -64,6 +63,7 @@ from nevo.domain.school_profile.entities import DpaAcceptanceRecord, SchoolProfi
 from nevo.domain.student_roster.entities import EnrollStudentRequest
 from nevo.domain.teacher_directory.entities import LearningSupportMetadata
 from nevo.feedback.service import FeedbackService
+from nevo.learning_support.grants import refuse_last_holder_change
 from nevo.notification_inbox.errors import NotificationNotFoundError
 from nevo.notification_inbox.service import NotificationInboxService
 from nevo.personal_settings.errors import LearningStyleNotStoredError

@@ -15,9 +15,11 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.ai_gateway.safety import POLICY_VERSION
 from nevo.api.product_common import require_school_actor
@@ -37,7 +39,7 @@ def reviewable_media():
     )
 
 
-async def media_summary(session, lesson_id):
+async def media_summary(session: AsyncSession, lesson_id: UUID):
     counts = {"image": MediaCounts(), "audio": MediaCounts()}
     rows = await session.execute(
         select(
@@ -74,7 +76,7 @@ async def media_summary(session, lesson_id):
     )
 
 
-async def _lesson(session, principal, lesson_id):
+async def _lesson(session: AsyncSession, principal, lesson_id: UUID):
     actor = await require_school_actor(
         session, principal, roles={"teacher", "senco_admin", "other_admin"}
     )
@@ -155,9 +157,9 @@ def _view(job, segment):
 
 
 async def _job(
-    session,
-    lesson_id,
-    media_id,
+    session: AsyncSession,
+    lesson_id: UUID,
+    media_id: UUID,
     *,
     require_current=True,
     allow_answer_revealing_retry=False,
@@ -185,7 +187,7 @@ async def _job(
     return job, segment
 
 
-async def _approve(session, actor, lesson_id, media_id):
+async def _approve(session: AsyncSession, actor, lesson_id: UUID, media_id: UUID):
     job, segment = await _job(session, lesson_id, media_id)
     if job.status == "approved":
         return _view(job, segment)

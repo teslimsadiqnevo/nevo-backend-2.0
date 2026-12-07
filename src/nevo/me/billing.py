@@ -29,6 +29,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from html import escape
 from typing import Literal
+from uuid import UUID
 
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -84,7 +85,9 @@ def add_one_month(moment: datetime) -> datetime:
     return moment.replace(year=year, month=month, day=day)
 
 
-async def active_purchases(session: AsyncSession, learner_id, now: datetime) -> list[MePurchase]:
+async def active_purchases(
+    session: AsyncSession, learner_id: UUID, now: datetime
+) -> list[MePurchase]:
     return list(
         await session.scalars(
             select(MePurchase).where(
@@ -97,7 +100,9 @@ async def active_purchases(session: AsyncSession, learner_id, now: datetime) -> 
     )
 
 
-async def current_purchase(session: AsyncSession, learner_id, now: datetime) -> MePurchase | None:
+async def current_purchase(
+    session: AsyncSession, learner_id: UUID, now: datetime
+) -> MePurchase | None:
     """The paid month in force now: the highest tier among those active."""
 
     active = await active_purchases(session, learner_id, now)
@@ -110,7 +115,7 @@ async def current_purchase(session: AsyncSession, learner_id, now: datetime) -> 
 
 
 async def subscription_for(
-    session: AsyncSession, learner_id, now: datetime | None = None
+    session: AsyncSession, learner_id: UUID, now: datetime | None = None
 ) -> Subscription:
     now = now or datetime.now(UTC)
     best = await current_purchase(session, learner_id, now)
@@ -219,7 +224,7 @@ def learner_status(purchase: MePurchase) -> LearnerStatus:
     return "failed"
 
 
-async def newest_unfinished(session: AsyncSession, learner_id) -> MePurchase | None:
+async def newest_unfinished(session: AsyncSession, learner_id: UUID) -> MePurchase | None:
     """The learner's latest checkout neither paid nor genuinely failed."""
 
     return await session.scalar(
@@ -233,7 +238,7 @@ async def newest_unfinished(session: AsyncSession, learner_id) -> MePurchase | N
     )
 
 
-async def unseen_double_payment(session: AsyncSession, learner_id) -> MePurchase | None:
+async def unseen_double_payment(session: AsyncSession, learner_id: UUID) -> MePurchase | None:
     """The latest double payment the learner has not been shown yet."""
 
     return await session.scalar(
@@ -268,7 +273,7 @@ async def paired_with(session: AsyncSession, purchase: MePurchase) -> MePurchase
 
 
 async def purchase_by_reference(
-    session: AsyncSession, reference: str, learner_id
+    session: AsyncSession, reference: str, learner_id: UUID
 ) -> MePurchase | None:
     return await session.scalar(
         select(MePurchase).where(
@@ -291,7 +296,7 @@ async def refresh_from_paystack(service, session: AsyncSession, purchase: MePurc
     return True
 
 
-async def mark_double_payment_seen(session: AsyncSession, learner_id) -> None:
+async def mark_double_payment_seen(session: AsyncSession, learner_id: UUID) -> None:
     await session.execute(
         update(MePurchase)
         .where(
@@ -305,7 +310,7 @@ async def mark_double_payment_seen(session: AsyncSession, learner_id) -> None:
 
 
 async def still_waiting(
-    session: AsyncSession, learner_id, now: datetime | None = None
+    session: AsyncSession, learner_id: UUID, now: datetime | None = None
 ) -> list[MePurchase]:
     """The learner's checkouts not yet settled either way, newest first.
 

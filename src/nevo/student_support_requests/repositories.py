@@ -111,7 +111,7 @@ class SqlAlchemyStudentSupportRequestRepository:
 
     async def _admins_who_handle_the_roster(
         self,
-        session,
+        session: AsyncSession,
         *,
         school_id: UUID,
     ) -> list[User]:

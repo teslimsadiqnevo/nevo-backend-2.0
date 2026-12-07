@@ -41,12 +41,7 @@ from nevo.api.content import (
     get_lesson_media_service,
 )
 from nevo.api.dependencies import DatabaseSession
-from nevo.api.learning_support import (
-    _holders,
-    fallback_school_admin,
-    holds_learning_support,
-    require_learning_support,
-)
+from nevo.api.learning_support import require_learning_support
 from nevo.api.lesson_contracts import (
     ComprehensionCheckpoint,
     calculation_for_delivery,
@@ -153,6 +148,8 @@ from nevo.domain.signal_events.vocabulary import (
 )
 from nevo.intelligence.baseline import build_baseline_profile, reduce_trials
 from nevo.learner_profile_summary.service import LearnerProfileSummaryService
+from nevo.learning_support.grants import fallback_school_admin, holds_learning_support
+from nevo.learning_support.grants import holders as _holders
 from nevo.notifications.branding import render_email
 from nevo.notifications.email import EmailDeliveryUnavailableError, ResendEmailDelivery
 from nevo.notifications.links import password_reset_url
@@ -1203,7 +1200,7 @@ async def request_admin_support_for_student(
 
 
 async def _student_observations(
-    session,
+    session: AsyncSession,
     *,
     student_ids: list[UUID],
     school_class: Class,
@@ -2163,7 +2160,7 @@ async def approve_segment(
         segment.approved_at = datetime.now(UTC)
         segment.approved_by = user.id
     variants = dict(segment.depth_variants or {})
-    from nevo.api.lesson_review import _lesson_safety_context
+    from nevo.lesson_review.service import _lesson_safety_context
 
     for key in ("simplified", "expanded"):
         if isinstance(variants.get(key), dict) and variants[key].get("body"):
@@ -2205,7 +2202,7 @@ async def approve_segment(
     )
 
 
-async def _approval_counts(session, lesson_id: UUID) -> tuple[int, int]:
+async def _approval_counts(session: AsyncSession, lesson_id: UUID) -> tuple[int, int]:
     """How many segments there are, and how many are approved."""
     total = int(
         await session.scalar(
@@ -3529,7 +3526,7 @@ def _display_name(user: User) -> str:
     return name or user.email or user.login_identifier or "Nevo user"
 
 
-async def _recent_picture(session, student_id: UUID) -> str:
+async def _recent_picture(session: AsyncSession, student_id: UUID) -> str:
     since = datetime.now(UTC) - timedelta(days=14)
     sessions = (
         await session.scalars(
@@ -3550,7 +3547,7 @@ async def _recent_picture(session, student_id: UUID) -> str:
     )
 
 
-async def _subjects_for_user(session, user: User) -> list[str]:
+async def _subjects_for_user(session: AsyncSession, user: User) -> list[str]:
     subjects = {
         str(item).strip() for item in user.preferences.get("subjects", []) if str(item).strip()
     }
@@ -3783,7 +3780,7 @@ def _extract_office_text(content: bytes) -> str:
 
 
 async def _thread_response(
-    session, thread: MessageThread, viewer_id: UUID
+    session: AsyncSession, thread: MessageThread, viewer_id: UUID
 ) -> MessageThreadResponse:
     title = "Conversation"
     recipient_id = None
@@ -3841,7 +3838,7 @@ async def _thread_response(
     )
 
 
-async def _routing_teacher_id(session, student_id: UUID) -> UUID | None:
+async def _routing_teacher_id(session: AsyncSession, student_id: UUID) -> UUID | None:
     return await session.scalar(
         select(TeacherClassAssignment.teacher_id)
         .join(
@@ -3859,7 +3856,7 @@ async def _routing_teacher_id(session, student_id: UUID) -> UUID | None:
     )
 
 
-async def _mark_thread_read(session, thread_id: UUID, user_id: UUID) -> None:
+async def _mark_thread_read(session: AsyncSession, thread_id: UUID, user_id: UUID) -> None:
     record = await session.scalar(
         select(MessageThreadRead).where(
             MessageThreadRead.thread_id == thread_id,
@@ -3878,7 +3875,9 @@ async def _mark_thread_read(session, thread_id: UUID, user_id: UUID) -> None:
         record.last_read_at = datetime.now(UTC)
 
 
-async def _require_thread_access(session, user_id: UUID, thread_id: UUID) -> MessageThread:
+async def _require_thread_access(
+    session: AsyncSession, user_id: UUID, thread_id: UUID
+) -> MessageThread:
     user = await session.get(User, user_id)
     thread = await session.get(MessageThread, thread_id)
     if thread is None:
@@ -3900,7 +3899,9 @@ async def _require_thread_access(session, user_id: UUID, thread_id: UUID) -> Mes
     return thread
 
 
-async def _notify_thread_message(session, thread: MessageThread, sender: User) -> None:
+async def _notify_thread_message(
+    session: AsyncSession, thread: MessageThread, sender: User
+) -> None:
     teachers = list(
         await session.scalars(
             select(User).where(
@@ -3943,7 +3944,7 @@ async def _notify_thread_message(session, thread: MessageThread, sender: User) -
 
 
 async def _find_or_create_thread(
-    session,
+    session: AsyncSession,
     user: User,
     payload: SendMessageRequest,
 ) -> MessageThread:

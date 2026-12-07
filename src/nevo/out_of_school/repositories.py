@@ -26,7 +26,7 @@ async def by_client_event_id(
 async def record(
     session: AsyncSession,
     *,
-    student_id,
+    student_id: UUID,
     concept_id: UUID,
     activity_kind: str,
     client_event_id: UUID | None,

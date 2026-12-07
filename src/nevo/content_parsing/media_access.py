@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from uuid import UUID
+
 from fastapi import HTTPException
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,7 +31,7 @@ async def _matching_segments(session: AsyncSession, lookup_path: str) -> list[Le
     )
 
 
-async def _pending_for_school(session: AsyncSession, school_id, lookup_path: str) -> bool:
+async def _pending_for_school(session: AsyncSession, school_id: UUID, lookup_path: str) -> bool:
     pending = await session.scalar(
         select(DeferredLessonMedia.id)
         .join(Lesson, Lesson.id == DeferredLessonMedia.lesson_id)

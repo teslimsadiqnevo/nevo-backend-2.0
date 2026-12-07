@@ -14,6 +14,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
@@ -124,7 +125,7 @@ async def _asked(session: DatabaseSession, *, student_id: UUID, subject_id: UUID
     return {row[0] for row in rows}
 
 
-async def _finish(session, student, result):
+async def _finish(session: AsyncSession, student, result):
     from datetime import UTC, datetime
 
     from nevo.intelligence.learning_runtime import ONBOARDING_MODULES, onboarding_modules

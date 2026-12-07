@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime, timedelta
 from html import escape
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,7 +40,7 @@ async def record(
     name: str | None = None,
     who: str | None = None,
     note: str | None = None,
-    learner_id=None,
+    learner_id: UUID | None = None,
     now: datetime | None = None,
     once_per_address: bool = False,
 ) -> MeContactRequest | None:

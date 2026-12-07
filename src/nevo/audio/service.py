@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import time
 from dataclasses import dataclass, field
+from typing import Any
 from weakref import WeakKeyDictionary
 
 import httpx
@@ -216,7 +217,7 @@ class AudioGenerationService:
         raise AudioGenerationError("YarnGPT has no default voice; configure a current voice ID")
 
     async def _request(
-        self, client: httpx.AsyncClient, method: str, url: str, gate: _AccountGate, **kwargs
+        self, client: httpx.AsyncClient, method: str, url: str, gate: _AccountGate, **kwargs: Any
     ) -> httpx.Response:
         for attempt in range(YARNGPT_ATTEMPTS):
             try:

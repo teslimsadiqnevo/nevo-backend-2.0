@@ -7,7 +7,7 @@ layer (and anything that tests it) never has to open a session.
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from nevo.domain.signal_events.vocabulary import LessonCompletionStatus, SignalEventType
@@ -36,7 +36,7 @@ class SignalEventRecord:
     student_id: UUID
     session_id: UUID | None
     event_type: SignalEventType
-    event_data: dict
+    event_data: dict[str, Any]
     timestamp: datetime
 
 
@@ -191,14 +191,14 @@ class StudentProgressData:
 @dataclass(frozen=True, slots=True)
 class EngineConfigSnapshot:
     configured: bool
-    engine_config: dict
+    engine_config: dict[str, Any]
     baseline_version: object
 
 
 @dataclass(frozen=True, slots=True)
 class SessionStateSnapshot:
     configured: bool
-    engine_config: dict
+    engine_config: dict[str, Any]
     accommodations: tuple[str, ...]
     baseline_version: object
     consent_status: str | None
@@ -234,7 +234,7 @@ class AttemptRecord:
     segment_id: UUID | None
     source: str
     attempt_number: int
-    question_snapshot: dict | None
+    question_snapshot: dict[str, Any] | None
     answer: object
     correct: bool | None
     server_verified: bool

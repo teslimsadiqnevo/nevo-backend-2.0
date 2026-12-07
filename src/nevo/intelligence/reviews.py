@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.db.models.account import User
 from nevo.db.models.frontend_support import Concept
@@ -17,7 +18,7 @@ from nevo.intelligence.learner_scope import concept_reachable
 from nevo.scheduler.fsrs import initial_schedule, update_schedule
 
 
-async def record_session_reviews(session, student_id, session_id):
+async def record_session_reviews(session: AsyncSession, student_id: UUID, session_id: UUID):
     # The same lock is held by answer/progress writes, including first-schedule creation.
     student = await session.get(User, student_id, with_for_update=True)
     sitting = await session.get(LessonSession, session_id)

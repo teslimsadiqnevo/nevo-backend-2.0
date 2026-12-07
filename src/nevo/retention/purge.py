@@ -4,6 +4,7 @@ import hashlib
 from collections import defaultdict
 
 from sqlalchemy import Text, delete, or_, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.db.base import Base
 
@@ -20,7 +21,7 @@ OWNERS = {
 EXCLUDED = {"users", "learner_purge_receipts"}
 
 
-async def delete_learner_records(session, student):
+async def delete_learner_records(session: AsyncSession, student):
     from nevo.db.models.account import User
     from nevo.db.models.ask_nevo import AskNevoInteraction, AskNevoMessage, AskNevoThread
     from nevo.db.models.frontend_support import Message, MessageThread, Notification

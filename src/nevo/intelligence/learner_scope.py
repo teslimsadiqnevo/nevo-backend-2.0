@@ -20,6 +20,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from sqlalchemy import Select, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from nevo.db.models.account import User
@@ -75,7 +76,7 @@ def owns_lesson(user: User, lesson: Lesson | None) -> bool:
     return lesson is not None and lesson.created_by_user_id == user.id and lesson.school_id is None
 
 
-async def concept_reachable(session, user: User, concept: Concept | None) -> bool:
+async def concept_reachable(session: AsyncSession, user: User, concept: Concept | None) -> bool:
     """Whether this learner's work can reach this concept.
 
     Never ``concept.school_id == user.school_id`` for an individual: two

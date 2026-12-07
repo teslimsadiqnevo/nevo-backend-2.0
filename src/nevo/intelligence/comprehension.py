@@ -2,10 +2,12 @@
 
 from datetime import UTC, datetime
 from typing import Any, Literal
+from uuid import UUID
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.lesson_contracts import checkpoint_payloads, depth_approved, student_modalities
@@ -134,7 +136,7 @@ def segment_questions(segment):
         ) from error
 
 
-async def gate_for_position(session, sitting, position=None, *, complete=False):
+async def gate_for_position(session: AsyncSession, sitting, position=None, *, complete=False):
     if not comprehension_gate_enabled():
         return ComprehensionGate(required=False, can_advance=True)
     rows = list(
@@ -213,7 +215,7 @@ async def require_gate(
         )
 
 
-async def require_next_question(session, sitting, segment, question_id):
+async def require_next_question(session: AsyncSession, sitting, segment, question_id: UUID):
     """When enabled, accept only the next authored check in the current section.
 
     A step-up the engine delivered (S46) is accepted out of turn: it is extra,
@@ -283,7 +285,7 @@ async def require_next_question(session, sitting, segment, question_id):
         )
 
 
-async def cursor_index(session, lesson_id, module_position, segment_position):
+async def cursor_index(session: AsyncSession, lesson_id: UUID, module_position, segment_position):
     """Validate and return the lesson-wide, zero-based section cursor."""
     rows = list(
         await session.scalars(
@@ -505,7 +507,7 @@ async def note_attempt(session: Any, sitting: Any, segment: Any, attempt: Any) -
     sitting.delivery_state = {**delivery, "reteaching": states}
 
 
-async def notify_teacher(session, sitting):
+async def notify_teacher(session: AsyncSession, sitting):
     student = await session.get(User, sitting.student_id)
     if student is None or student.school_id is None:
         # A /me learner has no teacher to tell. Said here rather than left to

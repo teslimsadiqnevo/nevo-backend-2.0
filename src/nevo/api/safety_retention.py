@@ -7,6 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import and_, func, not_, or_
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
@@ -156,7 +157,7 @@ class SafetyEventResponse(CamelResponse):
     class_names: list[str] = Field(default_factory=list)
 
 
-async def _safeguarding_actor(session, principal):
+async def _safeguarding_actor(session: AsyncSession, principal):
     actor = await require_school_actor(
         session, principal, roles={"teacher", "other_admin", "senco_admin"}
     )
@@ -164,7 +165,7 @@ async def _safeguarding_actor(session, principal):
     return actor
 
 
-async def _event(session, row: ContentSafetyEvent) -> SafetyEventResponse:
+async def _event(session: AsyncSession, row: ContentSafetyEvent) -> SafetyEventResponse:
     class_id, class_name, class_names = await safety_service.classes_for_student(
         session, row.student_id
     )

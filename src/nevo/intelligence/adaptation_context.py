@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 
 from fastapi import HTTPException
 from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.api.lesson_contracts import depth_approved, segment_modalities, student_modalities
 from nevo.api.product_common import actor_user
@@ -38,7 +39,7 @@ def repeated_near_miss(attempts):
         return False
 
 
-async def prepare_adaptation(session, principal, payload, signals):
+async def prepare_adaptation(session: AsyncSession, principal, payload, signals):
     """Use stored content and session history, not optional client guardrails."""
     actor = await actor_user(session, principal)
     if actor.role != "student":

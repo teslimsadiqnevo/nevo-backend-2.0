@@ -86,7 +86,13 @@ class AiGatewayService:
         return self._safety
 
     async def check_content(
-        self, text, *, requester_user_id, student_id=None, phase="source", lesson_context=None
+        self,
+        text,
+        *,
+        requester_user_id: UUID,
+        student_id: UUID | None = None,
+        phase="source",
+        lesson_context=None,
     ):
         context = await self._calls.resolve_context(
             requester_user_id=requester_user_id, student_id=student_id

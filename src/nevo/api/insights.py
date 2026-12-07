@@ -4,6 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
@@ -313,7 +314,13 @@ async def student_subject_progress(
 
 
 async def _scope_students(
-    scope, student_id, cohort_id, actor, principal, session, service: InsightsService
+    scope,
+    student_id: UUID,
+    cohort_id: UUID,
+    actor,
+    principal,
+    session: AsyncSession,
+    service: InsightsService,
 ) -> list[UUID] | None:
     if scope == "student":
         if student_id is None:

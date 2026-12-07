@@ -6,16 +6,18 @@ import hashlib
 import json
 import logging
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Any, Literal
+from uuid import UUID
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.ai_gateway.errors import AiGatewayError
 
 #: Strong refs to in-flight shadow comparisons, so they are not collected
 #: mid-call. Discarded by the done callback.
-_SHADOW_TASKS: set = set()
+_SHADOW_TASKS: set[Any] = set()
 
 logger = logging.getLogger(__name__)
 
@@ -136,7 +138,7 @@ class SafetyBlocked(AiGatewayError):
         categories: tuple[str, ...] = (),
         phase: str | None = None,
         *,
-        event_id=None,
+        event_id: UUID | None = None,
         disposition: str = "block",
     ) -> None:
         # Raised bare, this had an empty str(), so a blocked upload stored an
@@ -715,7 +717,7 @@ class ContentSafetyGuard:
         }
 
     @staticmethod
-    async def _tell_learning_support(session, row) -> None:
+    async def _tell_learning_support(session: AsyncSession, row) -> None:
         """S16: alert the school's holders. Never at the record's expense.
 
         In a savepoint: a notification that fails is lost alone, and the

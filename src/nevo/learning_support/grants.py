@@ -9,6 +9,7 @@ guarantee that the gate is enforced, so they are not moved.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -111,7 +112,7 @@ def name(user: User) -> str:
     )
 
 
-async def view(session: AsyncSession, grants: list[LearningSupportGrant]) -> list[dict]:
+async def view(session: AsyncSession, grants: list[LearningSupportGrant]) -> list[dict[str, Any]]:
     rows = []
     for grant in grants:
         person = await session.get(User, grant.holder_user_id)

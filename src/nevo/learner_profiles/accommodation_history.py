@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -117,7 +118,7 @@ async def active_accommodations_by_student(
     ]
 
 
-def every_week(since: datetime, now: datetime, counts: dict) -> list[WeeklyCountRow]:
+def every_week(since: datetime, now: datetime, counts: dict[str, Any]) -> list[WeeklyCountRow]:
     """Every week in the window, oldest first, with 0 where nothing happened.
 
     S15, 25 November: weeks with no adaptations were left out, so the chart

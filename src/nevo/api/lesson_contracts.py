@@ -16,6 +16,7 @@ from pydantic import (
     model_serializer,
     model_validator,
 )
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.ai_gateway.safety import POLICY_VERSION
 from nevo.content_parsing.chunks import reading_chunks as reading_chunks
@@ -174,7 +175,7 @@ def student_activity(segment):
     return activity_for_delivery(segment.interactive_variant, segment.body)
 
 
-def mini_step_question_id(segment_id, step_id, mini_id):
+def mini_step_question_id(segment_id: UUID, step_id: UUID, mini_id: UUID):
     return f"mini-{uuid5(NAMESPACE_URL, f'{segment_id}:{step_id}:{mini_id}').hex}"
 
 
@@ -189,7 +190,7 @@ def approved_calculation_support(step):
     return True
 
 
-def calculation_for_delivery(value, *, for_teacher=False, segment_id=None):
+def calculation_for_delivery(value, *, for_teacher=False, segment_id: UUID | None = None):
     if not isinstance(value, dict):
         return value
     result = dict(value)
@@ -545,7 +546,7 @@ class DepthVariantBody(BaseModel):
     )
 
 
-async def depth_reviewer_names(session, segments, school_id):
+async def depth_reviewer_names(session: AsyncSession, segments, school_id: UUID):
     """Resolve staff provenance in one school-scoped query, never trust saved names."""
     from sqlalchemy import select
 

@@ -37,7 +37,7 @@ from nevo.api.frontend_unblockers import (
     _source_type,
     _title_from_filename,
 )
-from nevo.api.learning_support import holds_learning_support, require_learning_support_if_admin
+from nevo.api.learning_support import require_learning_support_if_admin
 from nevo.api.lesson_contracts import (
     approved_calculation_support,
     calculation_for_delivery,
@@ -163,6 +163,7 @@ from nevo.intelligence.learning_runtime import (
 )
 from nevo.intelligence.session_delivery import delivery_snapshot
 from nevo.learner_profiles.post_lesson_worker import enqueue_post_lesson
+from nevo.learning_support.grants import holds_learning_support
 from nevo.me.usage import UploadRefused, require_upload_allowed
 from nevo.notifications.me_copy import COULD_NOT_PREPARE
 from nevo.sso.service import SsoService
@@ -4011,7 +4012,7 @@ async def upload_status(
         if lesson_id
         else []
     )
-    from nevo.api.deferred_media import media_summary
+    from nevo.media_review.service import media_summary
 
     return {
         "id": str(job.id),

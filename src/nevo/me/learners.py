@@ -14,11 +14,11 @@ from nevo.db.models.account import User
 from nevo.db.models.content import Lesson
 
 
-async def load_learner(session: AsyncSession, user_id) -> User | None:
+async def load_learner(session: AsyncSession, user_id: UUID) -> User | None:
     return await session.get(User, user_id)
 
 
-async def own_lesson(session: AsyncSession, user_id, lesson_id: UUID) -> User | None:
+async def own_lesson(session: AsyncSession, user_id: UUID, lesson_id: UUID) -> User | None:
     """The learner, if this lesson is theirs and personal (not a school's)."""
 
     learner = await session.get(User, user_id)

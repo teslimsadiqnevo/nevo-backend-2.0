@@ -23,11 +23,11 @@ from fastapi import APIRouter, Response
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
-from nevo.api.onboarding import STUDENT_COLUMNS, TEACHER_COLUMNS
 from nevo.api.product_common import require_school_actor
 from nevo.db.models.account import User
 from nevo.domain.accounts.vocabulary import UserRole
 from nevo.import_templates.service import example_class_names, example_subjects
+from nevo.onboarding.service import STUDENT_COLUMNS, TEACHER_COLUMNS
 
 router = APIRouter(prefix="/api/v1", tags=["onboarding"])
 

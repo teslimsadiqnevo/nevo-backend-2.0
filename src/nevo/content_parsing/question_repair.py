@@ -2,6 +2,7 @@
 
 import json
 from copy import deepcopy
+from uuid import UUID
 
 from nevo.api.lesson_contracts import UnclassifiableQuestionError, checkpoint_payloads
 from nevo.domain.ai_gateway.entities import AiGenerationRequest
@@ -11,7 +12,7 @@ PROMPT_NAME = "content_question_repair.default"
 
 
 async def repair_questions(
-    payload, *, source, gateway, requester_user_id, lesson_safety_context=None
+    payload, *, source, gateway, requester_user_id: UUID, lesson_safety_context=None
 ):
     fixed = deepcopy(payload)
     containers = []

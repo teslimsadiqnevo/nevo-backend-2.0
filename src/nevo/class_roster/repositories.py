@@ -40,7 +40,7 @@ def _display_name(user: User) -> str:
 def _term_label(school: School | None) -> str | None:
     if school is None:
         return None
-    from nevo.api.onboarding import _current_term_label
+    from nevo.onboarding.service import _current_term_label
 
     return _current_term_label(school)
 

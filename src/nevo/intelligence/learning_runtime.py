@@ -3,6 +3,7 @@
 import hashlib
 from dataclasses import replace
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -32,13 +33,13 @@ ONBOARDING_MODULES = ("grid_span", "pattern_flanker", "sentence_dot", "domain_pr
 MASTERY_THRESHOLD = 0.7
 
 
-async def seed_completed_lesson_reviews(session, student_id, session_id):
+async def seed_completed_lesson_reviews(session: AsyncSession, student_id: UUID, session_id: UUID):
     from nevo.intelligence.reviews import record_session_reviews
 
     return await record_session_reviews(session, student_id, session_id)
 
 
-def onboarding_modules(profile: dict) -> set[str]:
+def onboarding_modules(profile: dict[str, Any]) -> set[str]:
     completed = set(profile.get("completed_modules") or ()) & set(ONBOARDING_MODULES)
     if profile.get("domain_probe_status") == "unavailable_at_onboarding":
         completed.add("domain_probe")
@@ -220,7 +221,7 @@ def require_onboarding(user: User) -> None:
         )
 
 
-def merge_baseline(previous: dict, current: dict, dimensions: set[str]) -> dict:
+def merge_baseline(previous: dict[str, Any], current: dict, dimensions: set[str]) -> dict:
     completed = onboarding_modules(previous)
     if "wmc" in dimensions:
         completed.add("grid_span")
@@ -271,7 +272,7 @@ async def ensure_prerequisites(
         )
 
 
-def minimum_reading_time(question: dict) -> int:
+def minimum_reading_time(question: dict[str, Any]) -> int:
     text = str(question.get("prompt") or question.get("question") or "")
     options = question.get("options") or []
     text += " " + " ".join(
@@ -522,7 +523,7 @@ async def apply_marked_attempt(
             )
 
 
-async def _scaffold_attempt(session, user, concept_id, attempt):
+async def _scaffold_attempt(session: AsyncSession, user, concept_id: UUID, attempt):
     student_id = user.id
     problem_id = hashlib.sha256(f"{attempt.session_id}:{attempt.question_id}".encode()).hexdigest()
     recorded = await session.scalar(

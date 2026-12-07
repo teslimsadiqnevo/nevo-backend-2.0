@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -66,7 +67,7 @@ class RetentionService:
             failed=failed,
         )
 
-    async def _purge(self, student_id, now):
+    async def _purge(self, student_id: UUID, now):
         if not self._receipt_key:
             raise RuntimeError("Retention audit key is unavailable")
         eligible = await self._repository.prepare_purge_job(student_id, now, self._receipt_key)

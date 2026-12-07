@@ -12,9 +12,9 @@ import inspect
 
 import pytest
 
+from nevo.main import app
 from nevo.transformation_metrics import service as transformation_metrics
 from nevo.transformation_metrics.service import REPORTING_FLOOR, _trend
-from nevo.main import app
 
 
 @pytest.fixture(scope="module")

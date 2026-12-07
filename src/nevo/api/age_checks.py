@@ -12,7 +12,7 @@ from nevo.api.dependencies import DatabaseSession
 from nevo.api.product_common import require_school_actor
 from nevo.api.response_models import CamelResponse
 from nevo.consent import age_checks as repo
-from nevo.consent.age_assurance import blocking_reasons
+from nevo.consent.age_assurance import blocking_reasons, notify_linked_parents
 from nevo.db.models.consent_assurance import AgeCheck
 from nevo.domain.consent.vocabulary import AgeCheckState
 

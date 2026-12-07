@@ -9,8 +9,8 @@ from fastapi import APIRouter, HTTPException, status
 from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.product_common import require_class_access, require_school_actor
-from nevo.transformation_metrics.service import TransformationMetrics, metrics_for
 from nevo.transformation_metrics import service
+from nevo.transformation_metrics.service import TransformationMetrics, metrics_for
 
 router = APIRouter(prefix="/api/metrics/transformation", tags=["insights"])
 

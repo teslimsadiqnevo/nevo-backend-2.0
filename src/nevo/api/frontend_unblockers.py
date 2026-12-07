@@ -68,7 +68,6 @@ from nevo.api.pagination import (
     set_narrowed_header,
     set_page_headers,
 )
-from nevo.consent.summary import empty_consent_summary, student_consent_summaries
 from nevo.api.permissions import (
     PermissionServiceDependency,
     RequireScope,
@@ -103,6 +102,7 @@ from nevo.api.response_models import (
 from nevo.api.response_models import (
     LessonModuleResponse as SharedLessonModuleResponse,
 )
+from nevo.consent.summary import empty_consent_summary, student_consent_summaries
 from nevo.content_parsing.activity import activity_for_delivery
 from nevo.content_parsing.chunks import reading_chunks, reading_groups
 from nevo.content_parsing.service import ContentParsingService

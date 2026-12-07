@@ -26,11 +26,11 @@ from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
+from nevo.ai_gateway.entities import ProviderRequest
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from nevo.ai_gateway.claude import ClaudeRestProvider
-from nevo.ai_gateway.entities import ProviderRequest
 from nevo.content_parsing.levels import LEVEL_RULE
 
 ROOT = Path(__file__).resolve().parents[1]

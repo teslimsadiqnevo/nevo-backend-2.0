@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from nevo.domain.mastery.vocabulary import FailureAttribution
@@ -46,6 +47,17 @@ class MasteryUpdateResult:
     state: MasteryState
     attention_transfer: float
     recommended_modality_shift: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ConceptLevelMastery:
+    concept_id: UUID
+    level: str
+    probability: float
+    practice_count: int
+    independent_pass_count: int
+    supported_pass_count: int
+    last_updated: datetime
 
 
 @dataclass(frozen=True, slots=True)

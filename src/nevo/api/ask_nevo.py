@@ -10,7 +10,6 @@ from nevo.api.ai_gateway import public_ai_error
 from nevo.api.auth import PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.consent import StudentLearningConsent
-from nevo.api.dependencies import DatabaseSession
 from nevo.ask_nevo.errors import AskNevoDailyLimitError
 from nevo.ask_nevo.formatting import (
     AnswerBlockType,
@@ -19,7 +18,6 @@ from nevo.ask_nevo.formatting import (
     structure_answer,
 )
 from nevo.ask_nevo.service import AskNevoService
-from nevo.db.models.ask_nevo import AskNevoInteraction
 from nevo.domain.ask_nevo.entities import (
     AskNevoContextIds,
     AskNevoRequest,
@@ -470,13 +468,12 @@ async def record_helpfulness(
     payload: HelpfulnessRequest,
     principal: PrincipalDependency,
     service: AskNevoDependency,
-    session: DatabaseSession,
     consent: StudentLearningConsent = None,
 ) -> None:
-    interaction = await session.get(AskNevoInteraction, interaction_id)
-    if interaction is None or interaction.actor_user_id != principal.user_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Interaction not found")
-    await service.record_helpfulness(
+    found = await service.record_helpfulness(
+        actor_user_id=principal.user_id,
         interaction_id=interaction_id,
         helpful=payload.helpful,
     )
+    if not found:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Interaction not found")

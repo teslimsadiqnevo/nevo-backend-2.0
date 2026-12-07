@@ -98,9 +98,10 @@ class AskNevoRepository(Protocol):
     async def record_helpfulness(
         self,
         *,
+        actor_user_id: UUID,
         interaction_id: UUID,
         helpful: bool,
-    ) -> None: ...
+    ) -> bool: ...
 
     async def recent_turns(
         self,
@@ -411,10 +412,12 @@ class AskNevoService:
     async def record_helpfulness(
         self,
         *,
+        actor_user_id: UUID,
         interaction_id: UUID,
         helpful: bool,
-    ) -> None:
-        await self._repository.record_helpfulness(
+    ) -> bool:
+        return await self._repository.record_helpfulness(
+            actor_user_id=actor_user_id,
             interaction_id=interaction_id,
             helpful=helpful,
         )

@@ -3,12 +3,12 @@
 import asyncio
 from uuid import UUID, uuid4
 
+from nevo.auth.entities import AuthPrincipal
 from pydantic import ValidationError
 from sqlalchemy import select
 
 from nevo.api.frontend_unblockers import lesson_detail
 from nevo.api.lesson_contracts import TextVariant, VisualVariant
-from nevo.auth.entities import AuthPrincipal
 from nevo.content_parsing.descriptions import clean_lesson_description
 from nevo.core.config import get_settings
 from nevo.db.models.account import School, User

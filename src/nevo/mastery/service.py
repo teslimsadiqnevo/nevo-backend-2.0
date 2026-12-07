@@ -3,6 +3,7 @@ from uuid import UUID
 
 from nevo.domain.mastery.entities import (
     BaselineMasterySeed,
+    ConceptLevelMastery,
     ConceptMasteryAggregate,
     MasteryState,
     MasteryUpdate,
@@ -41,6 +42,18 @@ class MasteryRepository(Protocol):
         self,
         school_id: UUID,
     ) -> tuple[ConceptMasteryAggregate, ...]: ...
+
+    async def student_level_mastery(
+        self,
+        student_id: UUID,
+    ) -> tuple[ConceptLevelMastery, ...]: ...
+
+    async def marked_attempt_concept_id(
+        self,
+        *,
+        answer_attempt_id: UUID,
+        student_id: UUID,
+    ) -> str | None: ...
 
 
 class MasteryService:
@@ -92,3 +105,20 @@ class MasteryService:
         school_id: UUID,
     ) -> tuple[ConceptMasteryAggregate, ...]:
         return await self._repository.school_mastery(school_id)
+
+    async def student_level_mastery(
+        self,
+        student_id: UUID,
+    ) -> tuple[ConceptLevelMastery, ...]:
+        return await self._repository.student_level_mastery(student_id)
+
+    async def marked_attempt_concept_id(
+        self,
+        *,
+        answer_attempt_id: UUID,
+        student_id: UUID,
+    ) -> str | None:
+        return await self._repository.marked_attempt_concept_id(
+            answer_attempt_id=answer_attempt_id,
+            student_id=student_id,
+        )

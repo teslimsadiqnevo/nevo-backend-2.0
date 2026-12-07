@@ -13,13 +13,13 @@ from uuid import UUID
 
 import asyncpg
 import httpx
+from nevo.content_parsing.entities import ContentParseRequest, ParsedLessonSegment
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from nevo.ai_gateway.config import AiGatewaySettings
 from nevo.ai_gateway.wiring import build_ai_gateway
 from nevo.api.frontend_unblockers import _extract_text
-from nevo.content_parsing.entities import ContentParseRequest, ParsedLessonSegment
 from nevo.content_parsing.repositories import SqlAlchemyContentParsingRepository
 from nevo.content_parsing.service import ContentParsingService
 from nevo.db.models.safety import ContentSafetyEvent

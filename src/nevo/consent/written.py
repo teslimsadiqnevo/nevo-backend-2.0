@@ -14,18 +14,14 @@ Nigeria, and that is exactly the line a school cannot be left to draft.
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass
-from datetime import UTC, date, datetime
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.api.product_common import can_access_student
-from nevo.db.models.account import ConsentRecord, User
+from nevo.db.models.account import User
 from nevo.db.models.consent import ParentLink
-from nevo.domain.accounts.vocabulary import ConsentMethod, ConsentStatus, ConsentType
-from nevo.domain.consent.vocabulary import ConsentConfirmationSource
 from nevo.intelligence.compliance_audit import render_simple_pdf
 from nevo.storage import StorageError, SupabaseStorage
 
@@ -101,14 +97,6 @@ class WrittenConsentError(Exception):
     """A written-consent request that cannot be recorded as asked."""
 
 
-class ConsentHolderNotLinked(WrittenConsentError):
-    pass
-
-
-class SignedInFuture(WrittenConsentError):
-    pass
-
-
 class UnsupportedEvidence(WrittenConsentError):
     pass
 
@@ -117,29 +105,8 @@ class EvidenceTooLarge(WrittenConsentError):
     pass
 
 
-class ConsentWithdrawn(WrittenConsentError):
-    def __init__(self, consent_type: ConsentType) -> None:
-        self.consent_type = consent_type
-        super().__init__(consent_type.value)
-
-
 class StudentNotFound(WrittenConsentError):
     pass
-
-
-@dataclass
-class RecordedWrittenConsent:
-    student_id: UUID
-    consent_types: list[ConsentType]
-    parent_name: str
-    parent_relationship: str
-    signed_on: date
-    notice_version: str
-    evidence_storage_path: str | None
-    uploaded_by: UUID
-    uploaded_at: datetime
-    parent_notified: bool
-    consent_holder_link_id: UUID | None
 
 
 async def student_for_consent(session: AsyncSession, actor: User, student_id: UUID) -> User:
@@ -225,96 +192,3 @@ async def _tell_the_parent(session: AsyncSession, student: User) -> bool:
         )
     )
     return True
-
-
-async def record_written_consent(
-    session: AsyncSession,
-    *,
-    actor: User,
-    student: User,
-    parent_name: str,
-    parent_relationship: str,
-    signed_on: date,
-    consent_types: list[ConsentType],
-    consent_holder_link_id: UUID | None,
-    notice_version: str,
-    storage_path: str | None,
-) -> RecordedWrittenConsent:
-    """Record a signed form, with the parent named as the person who consented.
-
-    The school is recorded as the uploader, not as the consenting party. Those
-    are different facts and the record now keeps them apart.
-    """
-
-    student_id = student.id
-    if consent_holder_link_id is not None:
-        holder = await session.scalar(
-            select(ParentLink).where(
-                ParentLink.id == consent_holder_link_id,
-                ParentLink.student_id == student_id,
-                ParentLink.school_id == actor.school_id,
-            )
-        )
-        if holder is None:
-            raise ConsentHolderNotLinked()
-    if signed_on > datetime.now(UTC).date():
-        raise SignedInFuture()
-    now = datetime.now(UTC)
-    deduped_types = list(dict.fromkeys(consent_types))
-    for consent_type in deduped_types:
-        record = await session.scalar(
-            select(ConsentRecord).where(
-                ConsentRecord.subject_user_id == student_id,
-                ConsentRecord.consent_type == consent_type,
-            )
-        )
-        if record is None:
-            record = ConsentRecord(subject_user_id=student_id, consent_type=consent_type)
-            session.add(record)
-        if record.status is ConsentStatus.WITHDRAWN:
-            # A withdrawal a school can overrule is not a withdrawal.
-            #
-            # This wrote CONFIRMED over whatever was there, so uploading a
-            # paper form lifted a suspension a parent had imposed - the one
-            # school-side action that could, and nothing recorded that it
-            # had happened. Suspension lifts on a fresh consent from that
-            # parent and on nothing else.
-            #
-            # A form genuinely signed after the withdrawal is such a consent,
-            # but we cannot tell that from a scan: the date is typed in by
-            # the uploader and the signature is not checked against the
-            # parent who withdrew. So this path refuses, and the parent
-            # re-consents from their own account instead.
-            raise ConsentWithdrawn(consent_type)
-        record.status = ConsentStatus.CONFIRMED
-        record.confirmation_source = ConsentConfirmationSource.SCHOOL
-        record.confirmed_by_admin_id = actor.id
-        record.confirmed_by_parent_id = None
-        record.confirmed_via = ConsentMethod.WRITTEN
-        record.confirmed_at = now
-        record.last_actor_user_id = actor.id
-        record.last_changed_at = now
-        record.last_channel = ConsentMethod.WRITTEN.value
-        # The part that was missing: who actually consented.
-        record.parent_name_on_form = parent_name.strip()
-        record.consent_holder_parent_link_id = consent_holder_link_id
-        record.parent_relationship = parent_relationship.strip()
-        record.signed_on = signed_on
-        record.notice_version = notice_version
-        record.evidence_storage_path = storage_path
-        record.uploaded_by_user_id = actor.id
-        record.uploaded_at = now
-    notified = await _tell_the_parent(session, student)
-    return RecordedWrittenConsent(
-        student_id=student_id,
-        consent_types=deduped_types,
-        parent_name=parent_name.strip(),
-        parent_relationship=parent_relationship.strip(),
-        signed_on=signed_on,
-        notice_version=notice_version,
-        evidence_storage_path=storage_path,
-        uploaded_by=actor.id,
-        uploaded_at=now,
-        parent_notified=notified,
-        consent_holder_link_id=consent_holder_link_id,
-    )

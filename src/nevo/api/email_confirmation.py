@@ -28,9 +28,14 @@ from nevo.auth.email_confirmation import (  # noqa: F401 - re-exported for calle
     CONFIRMATION_LIFETIME,
     RESEND_INTERVAL,
     issue_confirmation,
+    pending_state,
     send_confirmation,
+    who_is_asking,
 )
-from datetime import datetime
+from datetime import UTC, datetime
+from sqlalchemy import func, select
+
+from nevo.db.models.auth import EmailConfirmation
 
 router = APIRouter(prefix="/api/v1", tags=["auth"])
 
@@ -157,9 +162,8 @@ async def resend_confirmation(
 
     signed_in_user = await actor_user(session, principal) if principal is not None else None
     try:
-        state = await email_confirmation.resend(
+        user = await who_is_asking(
             session,
-            mailer(request),
             signed_in_user=signed_in_user,
             token=(payload.token if payload else None),
         )
@@ -174,19 +178,41 @@ async def resend_confirmation(
                 ),
             },
         ) from error
-    except email_confirmation.ConfirmationRecentlySent as error:
+    if user.email_confirmed_at is not None:
+        return _state(
+            email_confirmation.ConfirmationState(
+                status_="already_confirmed",
+                email=str(user.email),
+                expires_at=None,
+                message="Your email address is already confirmed.",
+            )
+        )
+    last_sent = await session.scalar(
+        select(func.max(EmailConfirmation.created_at)).where(EmailConfirmation.user_id == user.id)
+    )
+    now = datetime.now(UTC)
+    if last_sent is not None and now - last_sent < RESEND_INTERVAL:
+        wait = int((RESEND_INTERVAL - (now - last_sent)).total_seconds())
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail={
                 "code": "confirmation_recently_sent",
                 "message": (
-                    f"We sent one a moment ago. Try again in {error.wait_seconds} seconds, "
+                    f"We sent one a moment ago. Try again in {wait} seconds, "
                     "and check your spam folder meanwhile."
                 ),
-                "retryAfterSeconds": error.wait_seconds,
+                "retryAfterSeconds": wait,
             },
-        ) from error
-    return _state(state)
+        )
+    confirmation, token_ = await issue_confirmation(session, user, now=now)
+    await session.commit()
+    await send_confirmation(
+        mailer(request),
+        to=str(user.email),
+        token=token_,
+        admin_name=user.first_name,
+    )
+    return _state(pending_state(confirmation))
 
 
 @router.patch("/admin/email", response_model=EmailConfirmationState)

@@ -268,47 +268,6 @@ async def who_is_asking(
     return user
 
 
-async def resend(
-    session: AsyncSession,
-    mailer: ResendEmailDelivery,
-    *,
-    signed_in_user: User | None,
-    token: str | None,
-) -> ConfirmationState:
-    """Send the confirmation again, at most once every couple of minutes.
-
-    Two ways in. Signed in, it is the banner in the console. Signed out, it is
-    the expired-link screen, and the expired token is the credential - the
-    same argument that makes it one on /verify, and safer here, because the
-    only thing this does is post to the address already on the account.
-    """
-
-    user = await who_is_asking(session, signed_in_user=signed_in_user, token=token)
-    if user.email_confirmed_at is not None:
-        return ConfirmationState(
-            status_="already_confirmed",
-            email=str(user.email),
-            expires_at=None,
-            message="Your email address is already confirmed.",
-        )
-    last_sent = await session.scalar(
-        select(func.max(EmailConfirmation.created_at)).where(EmailConfirmation.user_id == user.id)
-    )
-    now = datetime.now(UTC)
-    if last_sent is not None and now - last_sent < RESEND_INTERVAL:
-        wait = int((RESEND_INTERVAL - (now - last_sent)).total_seconds())
-        raise ConfirmationRecentlySent(wait)
-    confirmation, token_ = await issue_confirmation(session, user, now=now)
-    await session.commit()
-    await send_confirmation(
-        mailer,
-        to=str(user.email),
-        token=token_,
-        admin_name=user.first_name,
-    )
-    return pending_state(confirmation)
-
-
 async def change_email(
     session: AsyncSession,
     mailer: ResendEmailDelivery,

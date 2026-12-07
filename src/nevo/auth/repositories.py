@@ -352,37 +352,77 @@ class SqlAlchemySessionRepository:
             )
 
 
+#: Teslim, 7 Dec: three wrong attempts on one account, then three minutes,
+#: then three fresh attempts. It was five in fifteen minutes, timed from the
+#: first failure, which read as a twelve-minute wait.
+ACCOUNT_ATTEMPTS = 3
+ACCOUNT_PAUSE = timedelta(minutes=3)
+#: The network limit only stops someone guessing across many accounts. It has
+#: to sit well above the account limit, because a whole school signs in from
+#: one address: at three, one child's typos would lock out the class.
+NETWORK_FAILURES = 30
+NETWORK_WINDOW = timedelta(minutes=15)
+
+
+def account_paused_until(
+    attempts: list[tuple[datetime, bool]],
+    *,
+    limit: int = ACCOUNT_ATTEMPTS,
+    pause: timedelta = ACCOUNT_PAUSE,
+) -> datetime | None:
+    """When one account's pause ends, from its attempts oldest first.
+
+    Every ``limit`` failures in a row start a pause of ``pause`` from the last
+    of them. A success clears the run, and so does a pause ending: after one,
+    the account has ``limit`` fresh attempts. None when not paused now or ever.
+    """
+
+    run = 0
+    paused_until: datetime | None = None
+    for occurred_at, succeeded in attempts:
+        if paused_until is not None and occurred_at < paused_until:
+            continue
+        if succeeded:
+            run = 0
+            continue
+        run += 1
+        if run >= limit:
+            paused_until = occurred_at + pause
+            run = 0
+    return paused_until
+
+
 class SqlAlchemyLoginRateLimiter:
-    def __init__(
-        self,
-        sessions: async_sessionmaker[AsyncSession],
-        *,
-        max_failures: int = 5,
-        window: timedelta = timedelta(minutes=15),
-    ) -> None:
+    def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self._sessions = sessions
-        self._max_failures = max_failures
-        self._window = window
 
     async def check(self, identity_digest: str, ip_digest: str) -> None:
-        cutoff = datetime.now(UTC) - self._window
-        statement = (
-            select(func.count(), func.min(AuthLoginAttempt.occurred_at))
-            .select_from(AuthLoginAttempt)
-            .where(
-                AuthLoginAttempt.succeeded.is_(False),
-                AuthLoginAttempt.occurred_at >= cutoff,
-                or_(
-                    AuthLoginAttempt.identity_digest == identity_digest,
-                    AuthLoginAttempt.ip_digest == ip_digest,
-                ),
-            )
-        )
+        now = datetime.now(UTC)
         async with self._sessions() as session:
-            row = (await session.execute(statement)).one()
-        failures, oldest = row
-        if failures is not None and failures >= self._max_failures and oldest is not None:
-            raise RateLimitExceededError(oldest + self._window)
+            attempts = (
+                await session.execute(
+                    select(AuthLoginAttempt.occurred_at, AuthLoginAttempt.succeeded)
+                    .where(
+                        AuthLoginAttempt.identity_digest == identity_digest,
+                        AuthLoginAttempt.occurred_at >= now - NETWORK_WINDOW,
+                    )
+                    .order_by(AuthLoginAttempt.occurred_at)
+                )
+            ).all()
+            network, oldest = (
+                await session.execute(
+                    select(func.count(), func.min(AuthLoginAttempt.occurred_at)).where(
+                        AuthLoginAttempt.ip_digest == ip_digest,
+                        AuthLoginAttempt.succeeded.is_(False),
+                        AuthLoginAttempt.occurred_at >= now - NETWORK_WINDOW,
+                    )
+                )
+            ).one()
+        paused_until = account_paused_until([(at, ok) for at, ok in attempts])
+        if paused_until is not None and paused_until > now:
+            raise RateLimitExceededError(paused_until)
+        if network >= NETWORK_FAILURES and oldest is not None:
+            raise RateLimitExceededError(oldest + NETWORK_WINDOW)
 
     async def record(
         self,

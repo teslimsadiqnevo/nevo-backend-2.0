@@ -16,16 +16,12 @@ ME_REGISTRATION_ENABLED is off (the default): they answer 404 as if absent.
 
 from __future__ import annotations
 
-import hashlib
-import secrets
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from typing import Annotated, Literal
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import BaseModel, EmailStr, Field, field_validator
-from sqlalchemy import func, select, update
-from sqlalchemy.exc import IntegrityError
 
 from nevo.api.account_scope import AccountType
 from nevo.api.auth import (
@@ -39,33 +35,14 @@ from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.product_auth import credential_hasher
 from nevo.api.response_models import CamelResponse
+from nevo.auth import individual
 from nevo.auth.errors import AuthError
-from nevo.consent import guardian
-from nevo.consent.written import NOTICE_VERSION
-from nevo.core.config import get_settings
 from nevo.db.models.account import User
-from nevo.db.models.auth import AuthLoginAttempt, EmailConfirmation
 from nevo.domain.accounts.age_bands import age_on
-from nevo.domain.accounts.vocabulary import AuthMethod, UserRole, UserStatus
-from nevo.notifications import me_copy
-from nevo.notifications.branding import render_email
-from nevo.notifications.email import EmailDeliveryUnavailableError, ResendEmailDelivery
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
-CODE_DIGITS = 6
-CODE_LIFETIME = timedelta(minutes=30)
-
-#: Wrong codes allowed per address in a window before verification pauses.
-#: Five in fifteen minutes puts a million-code space years out of reach.
-VERIFY_MAX_FAILURES = 5
-VERIFY_WINDOW = timedelta(minutes=15)
-
-#: The mail limiter: one code per interval, and a ceiling per day, per address.
-#: Registration and resend share it, so neither can post to somebody else's
-#: inbox faster than this.
-RESEND_INTERVAL = timedelta(minutes=2)
-RESENDS_PER_DAY = 5
+CODE_DIGITS = individual.CODE_DIGITS
 
 
 # --------------------------------------------------------------------------
@@ -156,31 +133,10 @@ class WhoAmI(CamelResponse):
 
 
 def _closed_unless_enabled() -> None:
+    from nevo.core.config import get_settings
+
     if not get_settings().me_registration_enabled:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
-
-
-def _normal(email: str) -> str:
-    return email.strip().casefold()
-
-
-def _digest(value: str) -> str:
-    return hashlib.sha256(value.encode()).hexdigest()
-
-
-def _code_digest(confirmation_id: UUID, code: str) -> str:
-    # Salted with the confirmation's own id: a six-digit code alone would
-    # collide across accounts on the unique token_digest column.
-    return _digest(f"me-verify:{confirmation_id}:{code}")
-
-
-def _verify_identity(email: str) -> str:
-    return _digest(f"me-verify-email:{email}")
-
-
-async def _consent(session: DatabaseSession, user: User) -> ConsentState:
-    view = await guardian.consent_view(session, user)
-    return ConsentState(required=view.required, state=view.state)
 
 
 def _too_many(retry_at: datetime) -> HTTPException:
@@ -196,88 +152,6 @@ def _too_many(retry_at: datetime) -> HTTPException:
     )
 
 
-async def _mail_pause(session: DatabaseSession, user_id: UUID, now: datetime) -> datetime | None:
-    """When the next code may be sent to this account, or None if now."""
-
-    row = (
-        await session.execute(
-            select(func.count(), func.max(EmailConfirmation.created_at)).where(
-                EmailConfirmation.user_id == user_id,
-                EmailConfirmation.created_at >= now - timedelta(days=1),
-            )
-        )
-    ).one()
-    count, latest = int(row[0] or 0), row[1]
-    if latest is not None and latest + RESEND_INTERVAL > now:
-        return latest + RESEND_INTERVAL
-    if count >= RESENDS_PER_DAY:
-        oldest = await session.scalar(
-            select(func.min(EmailConfirmation.created_at)).where(
-                EmailConfirmation.user_id == user_id,
-                EmailConfirmation.created_at >= now - timedelta(days=1),
-            )
-        )
-        return (oldest or now) + timedelta(days=1)
-    return None
-
-
-async def _issue_code(session: DatabaseSession, user: User, now: datetime) -> str:
-    await session.execute(
-        update(EmailConfirmation)
-        .where(
-            EmailConfirmation.user_id == user.id,
-            EmailConfirmation.confirmed_at.is_(None),
-            EmailConfirmation.superseded_at.is_(None),
-        )
-        .values(superseded_at=now)
-    )
-    code = f"{secrets.randbelow(10**CODE_DIGITS):0{CODE_DIGITS}d}"
-    confirmation_id = uuid4()
-    session.add(
-        EmailConfirmation(
-            id=confirmation_id,
-            user_id=user.id,
-            email=str(user.email),
-            token_digest=_code_digest(confirmation_id, code),
-            expires_at=now + CODE_LIFETIME,
-            created_at=now,
-        )
-    )
-    return code
-
-
-async def _send_code(request: Request, user: User, code: str) -> None:
-    mailer = getattr(request.app.state, "email_delivery", None)
-    if not isinstance(mailer, ResendEmailDelivery):
-        return
-    minutes = int(CODE_LIFETIME.total_seconds() // 60)
-    try:
-        await mailer.send(
-            to=str(user.email),
-            subject=me_copy.VERIFY_SUBJECT,
-            text=me_copy.verify_text(first_name=user.first_name, code=code, minutes=minutes),
-            html=render_email(
-                heading=me_copy.VERIFY_SUBJECT,
-                paragraphs=me_copy.verify_paragraphs(
-                    first_name=user.first_name, code=code, minutes=minutes
-                ),
-            ),
-        )
-    except EmailDeliveryUnavailableError:
-        # The account exists and a resend is one button away; registration
-        # is not failed over the email provider being down.
-        return
-
-
-async def _individual_by_email(session: DatabaseSession, email: str) -> User | None:
-    return await session.scalar(
-        select(User).where(
-            func.lower(User.email) == email,
-            User.account_type == AccountType.INDIVIDUAL.value,
-        )
-    )
-
-
 # --------------------------------------------------------------------------
 # Routes
 
@@ -288,47 +162,19 @@ async def register(
     request: Request,
     session: DatabaseSession,
 ) -> Accepted:
-    """Create an unverified individual account and email it a code.
-
-    The answer is the same 202 whether or not the address is already in use,
-    and the password is hashed either way so the timing does not say either.
-    An under-18 is registered, not refused (ruling A); their consent state is
-    outstanding until a guardian consents (Phase 1b).
-    """
+    """Create an unverified individual account and email it a code."""
 
     _closed_unless_enabled()
-    email = _normal(str(payload.email))
     password_hash = await credential_hasher().hash_password_async(payload.password)
-
-    taken = await session.scalar(select(User.id).where(func.lower(User.email) == email))
-    if taken is not None:
-        return Accepted()
-
-    now = datetime.now(UTC)
-    user = User(
-        school_id=None,
-        account_type=AccountType.INDIVIDUAL.value,
-        role=UserRole.STUDENT,
-        auth_method=AuthMethod.EMAIL_PASSWORD,
-        status=UserStatus.ACTIVE,
+    await individual.register(
+        session,
+        request,
         first_name=payload.first_name,
         last_name=payload.last_name,
-        email=email,
+        email=str(payload.email),
         password_hash=password_hash,
         date_of_birth=payload.date_of_birth,
-        terms_accepted_at=now,
-        terms_version=NOTICE_VERSION,
     )
-    session.add(user)
-    try:
-        await session.flush()
-    except IntegrityError:
-        # Lost a race to the same address. Same answer as any address in use.
-        await session.rollback()
-        return Accepted()
-    code = await _issue_code(session, user, now)
-    await session.commit()
-    await _send_code(request, user, code)
     return Accepted()
 
 
@@ -343,67 +189,21 @@ async def verify_individual_email(
     """Exchange the emailed code for a verified account and a session."""
 
     _closed_unless_enabled()
-    email = _normal(str(payload.email))
-    identity = _verify_identity(email)
-    ip_digest = _digest(f"ip:{client_ip(request)}")
-    now = datetime.now(UTC)
-
-    failures_row = (
-        await session.execute(
-            select(func.count(), func.min(AuthLoginAttempt.occurred_at)).where(
-                AuthLoginAttempt.identity_digest == identity,
-                AuthLoginAttempt.succeeded.is_(False),
-                AuthLoginAttempt.occurred_at >= now - VERIFY_WINDOW,
-            )
+    try:
+        user = await individual.verify_email(
+            session, email=str(payload.email), code=payload.code, ip=client_ip(request)
         )
-    ).one()
-    if int(failures_row[0] or 0) >= VERIFY_MAX_FAILURES and failures_row[1] is not None:
-        raise _too_many(failures_row[1] + VERIFY_WINDOW)
-
-    user = await _individual_by_email(session, email)
-    confirmation = None
-    if user is not None and user.email_confirmed_at is None:
-        confirmation = await session.scalar(
-            select(EmailConfirmation)
-            .where(
-                EmailConfirmation.user_id == user.id,
-                EmailConfirmation.confirmed_at.is_(None),
-                EmailConfirmation.superseded_at.is_(None),
-                EmailConfirmation.expires_at > now,
-            )
-            .order_by(EmailConfirmation.created_at.desc())
-            .limit(1)
-        )
-    matched = (
-        confirmation is not None
-        and user is not None
-        and secrets.compare_digest(
-            confirmation.token_digest,
-            _code_digest(confirmation.id, payload.code),
-        )
-    )
-    if not matched:
-        session.add(
-            AuthLoginAttempt(
-                identity_digest=identity,
-                ip_digest=ip_digest,
-                succeeded=False,
-                occurred_at=now,
-            )
-        )
-        await session.commit()
+    except individual.TooManyAttempts as error:
+        raise _too_many(error.retry_at) from error
+    except individual.VerificationCodeInvalid as error:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={
                 "code": "verification_code_invalid",
                 "message": "That code is not right or has run out. Ask for a new one.",
             },
-        )
+        ) from error
 
-    assert user is not None and confirmation is not None
-    confirmation.confirmed_at = now
-    user.email_confirmed_at = now
-    await session.commit()
     try:
         issued = await auth_service.issue_for_provisioned_user(user.id)
     except AuthError as error:
@@ -426,16 +226,7 @@ async def resend_verification(
     """
 
     _closed_unless_enabled()
-    email = _normal(str(payload.email))
-    user = await _individual_by_email(session, email)
-    if user is None or user.email_confirmed_at is not None:
-        return Accepted()
-    now = datetime.now(UTC)
-    if await _mail_pause(session, user.id, now) is not None:
-        return Accepted()
-    code = await _issue_code(session, user, now)
-    await session.commit()
-    await _send_code(request, user, code)
+    await individual.resend_verification(session, request, email=str(payload.email))
     return Accepted()
 
 
@@ -446,15 +237,19 @@ async def who_am_i(principal: PrincipalDependency, session: DatabaseSession) -> 
     user = await session.get(User, principal.user_id)
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
-    individual = user.account_type == AccountType.INDIVIDUAL.value
+    is_individual = user.account_type == AccountType.INDIVIDUAL.value
+    consent = None
+    if is_individual:
+        state = await individual.consent_state(session, user)
+        consent = ConsentState(required=state.required, state=state.state)
     return WhoAmI(
         user_id=user.id,
-        account_type="individual" if individual else "school",
+        account_type="individual" if is_individual else "school",
         role=user.role.value,
         email=user.email,
         email_verified=user.email_confirmed_at is not None,
         first_name=user.first_name,
         last_name=user.last_name,
-        school_id=None if individual else user.school_id,
-        consent=(await _consent(session, user)) if individual else None,
+        school_id=None if is_individual else user.school_id,
+        consent=consent,
     )

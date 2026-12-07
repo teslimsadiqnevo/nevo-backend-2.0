@@ -17,14 +17,11 @@ from scripts.backfill_depth_rewrites import missing_depths
 
 
 def test_account_settings_refuse_learning_style_storage():
-    from fastapi import HTTPException
+    from nevo.personal_settings.errors import LearningStyleNotStoredError
+    from nevo.personal_settings.service import merge_preferences
 
-    from nevo.api.product_admin import merge_preferences
-
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(LearningStyleNotStoredError):
         merge_preferences({}, {"nested": {"preferredModality": "visual"}})
-    assert error.value.status_code == 422
-    assert error.value.detail["code"] == "learning_style_not_stored"
     assert merge_preferences({}, {"avatarTone": "violet"}) == {"avatarTone": "violet"}
 
 

@@ -15,8 +15,8 @@ from __future__ import annotations
 
 import inspect
 
-from nevo.api import product_admin
 from nevo.api.response_models import StudentSummaryResponse, TeacherSummaryResponse
+from nevo.teacher_directory import repositories as teacher_directory_repositories
 
 
 def test_a_teacher_says_which_classes_they_hold() -> None:
@@ -27,23 +27,23 @@ def test_a_teacher_says_which_classes_they_hold() -> None:
 def test_it_is_one_grouped_query_for_the_page() -> None:
     """Not one per teacher. At ~280ms a round trip that is the difference
     between a roster that loads and one that does not."""
-    source = inspect.getsource(product_admin._class_names_by_teacher)
+    source = inspect.getsource(teacher_directory_repositories._class_names_by_teacher)
     assert "teacher_id.in_(teacher_ids)" in source
     assert "if not teacher_ids:" in source
-    listing = inspect.getsource(product_admin.list_teachers)
+    listing = inspect.getsource(teacher_directory_repositories.SqlAlchemyTeacherDirectoryRepository.list_teachers)
     assert listing.count("_class_names_by_teacher(") == 1
 
 
 def test_a_teacher_removed_from_a_class_is_not_shown_teaching_it() -> None:
     """The same filter the count uses, so the two agree by construction."""
-    source = inspect.getsource(product_admin._class_names_by_teacher)
+    source = inspect.getsource(teacher_directory_repositories._class_names_by_teacher)
     assert "removed_at.is_(None)" in source
-    listing = inspect.getsource(product_admin.list_teachers)
+    listing = inspect.getsource(teacher_directory_repositories.SqlAlchemyTeacherDirectoryRepository.list_teachers)
     assert "removed_at.is_(None)" in listing
 
 
 def test_an_archived_class_is_not_shown_as_taught() -> None:
-    source = inspect.getsource(product_admin._class_names_by_teacher)
+    source = inspect.getsource(teacher_directory_repositories._class_names_by_teacher)
     assert "archived_at.is_(None)" in source
 
 

@@ -188,9 +188,9 @@ def test_listing_classes_does_not_scale_queries_with_classes() -> None:
     """It ran two queries per class on a page every admin opens."""
     import inspect
 
-    from nevo.api import product_admin
+    from nevo.class_roster.repositories import SqlAlchemyClassRosterRepository
 
-    body = inspect.getsource(product_admin.list_classes)
+    body = inspect.getsource(SqlAlchemyClassRosterRepository.list_classes)
 
     assert "_student_counts" in body
     # SCRUM-194 replaced the derived subject list with the class's own, read
@@ -203,9 +203,9 @@ def test_listing_classes_does_not_scale_queries_with_classes() -> None:
 def test_saving_preferences_reads_existing_rows_once() -> None:
     import inspect
 
-    from nevo.api import product_admin
+    from nevo.notification_inbox.repositories import SqlAlchemyNotificationInboxRepository
 
-    body = inspect.getsource(product_admin.update_notification_preferences)
+    body = inspect.getsource(SqlAlchemyNotificationInboxRepository.save_preferences)
 
     assert "existing = {" in body
-    assert "existing.get(category)" in body
+    assert "existing.get(category.value)" in body

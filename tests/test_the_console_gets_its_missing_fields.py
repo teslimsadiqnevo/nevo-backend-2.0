@@ -17,6 +17,7 @@ from __future__ import annotations
 import inspect
 
 from nevo.api import product_admin, product_learning
+from nevo.class_roster.repositories import SqlAlchemyClassRosterRepository
 from nevo.api.response_models import (
     ClassSummaryResponse,
     LessonSummaryResponse,
@@ -32,14 +33,15 @@ def test_a_class_says_which_term_it_is() -> None:
 
 def test_the_term_is_fetched_once_for_the_whole_page() -> None:
     """Not once per class. This route already learned that at 81 queries."""
-    source = inspect.getsource(product_admin.list_classes)
-    assert source.count("_current_term_label(") == 1
-    # Outside the loop that builds each row. Matched on the statement, not
-    # on "for item in classes", which also appears in an earlier
-    # comprehension collecting the ids.
-    row_loop = "\n    for item in classes:"
+    source = inspect.getsource(SqlAlchemyClassRosterRepository.list_classes)
+    assert source.count("_term_label(") == 1
+    # Outside the comprehension that builds each row. Matched on the
+    # "for item in classes" that opens it, which also appears in an earlier
+    # statement collecting the ids - but only the comprehension's closes
+    # with "]" rather than ":".
+    row_loop = "for item in classes\n            ]"
     assert row_loop in source
-    assert source.index("_current_term_label(") < source.index(row_loop)
+    assert source.index("_term_label(") < source.index(row_loop)
 
 
 def test_the_detail_route_answers_with_the_same_fields_as_the_list() -> None:

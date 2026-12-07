@@ -16,13 +16,18 @@ from __future__ import annotations
 
 import inspect
 
-from nevo.api import onboarding, product_admin, product_auth
+from nevo.api import onboarding, product_admin
 from nevo.api.product_common import covered_by_a_current_invoice
+from nevo.pin_change import repositories as pin_change_repositories
 
 
 def test_all_three_routes_ask_the_same_question() -> None:
-    for module in (product_admin, onboarding, product_auth):
+    for module in (product_admin, onboarding):
         assert "covered_by_a_current_invoice" in inspect.getsource(module), module.__name__
+    # The third route - a child setting their own PIN from an invite -
+    # moved its activation check into nevo.pin_change when product_auth.py
+    # was split up; it no longer asks the question inline.
+    assert "covered_by_a_current_invoice" in inspect.getsource(pin_change_repositories)
 
 
 def test_the_rule_is_overdue_not_unpaid() -> None:

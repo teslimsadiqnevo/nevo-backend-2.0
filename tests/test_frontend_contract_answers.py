@@ -59,8 +59,11 @@ def test_sso_health_warns_before_the_credential_expires(spec: dict) -> None:
 
 def test_enrolling_a_student_cannot_collide_on_an_email_it_never_takes() -> None:
     from nevo.api.product_admin import StudentEnroll, enroll_student
+    from nevo.student_roster.repositories import SqlAlchemyStudentRosterRepository
 
-    source = inspect.getsource(enroll_student)
+    source = inspect.getsource(enroll_student) + inspect.getsource(
+        SqlAlchemyStudentRosterRepository.enroll_student
+    )
 
     # users.email is unique across the product, and an empty string sent for
     # two children used to collide on the second and come back as a server
@@ -71,7 +74,7 @@ def test_enrolling_a_student_cannot_collide_on_an_email_it_never_takes() -> None
     # The collision is still named rather than raised as a 500, because the
     # admission number is unique per school and can collide the same way.
     assert "IntegrityError" in source
-    assert "admission_number_in_use" in source
+    assert "AdmissionNumberInUseError" in source
 
 
 def test_an_unexpected_error_carries_something_to_trace_it_by() -> None:

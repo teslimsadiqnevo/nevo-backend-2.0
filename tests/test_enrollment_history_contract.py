@@ -14,8 +14,8 @@ from uuid import uuid4
 
 import pytest
 
-from nevo.api import product_admin
 from nevo.db.models.product import EnrollmentHistory
+from nevo.student_roster.repositories import SqlAlchemyStudentRosterRepository
 
 
 def test_the_history_row_an_enrolment_writes_can_be_built() -> None:
@@ -44,7 +44,7 @@ def test_no_handler_passes_a_column_the_model_does_not_have(handler: str) -> Non
     # The fault was invisible in review because the keyword looked plausible.
     # Anything the mapper does not know about raises at construction.
     known = set(EnrollmentHistory.__mapper__.attrs.keys())
-    source = inspect.getsource(getattr(product_admin, handler))
+    source = inspect.getsource(getattr(SqlAlchemyStudentRosterRepository, handler))
     block = source.split("EnrollmentHistory(", 1)[1].split(")", 1)[0]
     passed = {
         line.split("=", 1)[0].strip()

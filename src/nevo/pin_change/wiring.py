@@ -8,6 +8,4 @@ from nevo.pin_change.service import PinChangeService
 
 def build_pin_change_service(sessions: async_sessionmaker[AsyncSession]) -> PinChangeService:
     hasher = build_credential_hasher(AuthSettings())  # type: ignore[call-arg]
-    return PinChangeService(
-        repository=SqlAlchemyPinChangeRepository(sessions, hasher=hasher)
-    )
+    return PinChangeService(repository=SqlAlchemyPinChangeRepository(sessions, hasher=hasher))

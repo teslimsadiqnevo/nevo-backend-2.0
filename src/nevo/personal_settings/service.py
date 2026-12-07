@@ -32,6 +32,4 @@ class PersonalSettingsService:
         if "avatarTone" in incoming_preferences:
             avatar_tone = str(incoming_preferences["avatarTone"] or "").strip()[:40] or None
         merged = merge_preferences(current.preferences, incoming_preferences)
-        return await self._repository.save(
-            user_id, preferences=merged, avatar_tone=avatar_tone
-        )
+        return await self._repository.save(user_id, preferences=merged, avatar_tone=avatar_tone)

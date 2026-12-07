@@ -7,6 +7,4 @@ from nevo.notification_inbox.service import NotificationInboxService
 def build_notification_inbox_service(
     sessions: async_sessionmaker[AsyncSession],
 ) -> NotificationInboxService:
-    return NotificationInboxService(
-        repository=SqlAlchemyNotificationInboxRepository(sessions)
-    )
+    return NotificationInboxService(repository=SqlAlchemyNotificationInboxRepository(sessions))

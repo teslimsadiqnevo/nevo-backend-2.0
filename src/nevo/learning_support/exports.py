@@ -34,9 +34,7 @@ async def export_for_actor(session: AsyncSession, actor: User, export_id: UUID) 
     return export
 
 
-async def composition_annotations(
-    session: AsyncSession, export_id: UUID
-) -> list[ExportAnnotation]:
+async def composition_annotations(session: AsyncSession, export_id: UUID) -> list[ExportAnnotation]:
     rows = await session.scalars(
         select(ExportAnnotation)
         .where(ExportAnnotation.export_id == export_id)

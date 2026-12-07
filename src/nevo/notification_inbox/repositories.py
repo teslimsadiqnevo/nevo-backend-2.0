@@ -66,9 +66,7 @@ class SqlAlchemyNotificationInboxRepository:
         async with self._sessions() as session:
             records = (
                 await session.scalars(
-                    select(NotificationPreference).where(
-                        NotificationPreference.user_id == user_id
-                    )
+                    select(NotificationPreference).where(NotificationPreference.user_id == user_id)
                 )
             ).all()
             return [

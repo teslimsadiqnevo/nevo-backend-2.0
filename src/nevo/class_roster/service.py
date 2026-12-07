@@ -20,9 +20,7 @@ class ClassRosterService:
     async def class_options(self, school_id: UUID) -> ClassOptions:
         return await self._repository.class_options(school_id)
 
-    async def list_classes(
-        self, school_id: UUID, *, include_archived: bool
-    ) -> list[ClassSummary]:
+    async def list_classes(self, school_id: UUID, *, include_archived: bool) -> list[ClassSummary]:
         return await self._repository.list_classes(school_id, include_archived=include_archived)
 
     async def create_class(

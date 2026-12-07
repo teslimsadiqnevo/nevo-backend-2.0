@@ -275,9 +275,7 @@ async def revoke_learning_support(
     """Take the role away, recorded the same way it was given."""
 
     actor = await require_school_actor(session, principal, roles=ADMIN_ROLES)
-    grants, viewer_holds_it = await grants_service.revoke_learning_support(
-        session, actor, user_id
-    )
+    grants, viewer_holds_it = await grants_service.revoke_learning_support(session, actor, user_id)
     return LearningSupportHolders(
         holders=_holder_view(await grants_service.view(session, grants)),
         viewer_holds_it=viewer_holds_it,

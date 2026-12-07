@@ -90,12 +90,7 @@ async def map_segment_concept(
     segment = await session.get(LessonSegment, segment_id, with_for_update=True)
     lesson = await session.get(Lesson, segment.lesson_id) if segment else None
     concept = await session.get(Concept, concept_id)
-    if (
-        not lesson
-        or lesson.school_id != school_id
-        or not concept
-        or concept.school_id != school_id
-    ):
+    if not lesson or lesson.school_id != school_id or not concept or concept.school_id != school_id:
         raise HTTPException(404, detail="Segment or concept not found")
     segment.concept_id = concept.id
     segment.comprehension_checkpoints = [

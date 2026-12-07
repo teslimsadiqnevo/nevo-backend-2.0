@@ -94,6 +94,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1", tags=["product access"])
 
+
 def get_parent_login_codes(request: Request) -> ParentLoginCodes:
     codes = getattr(request.app.state, "parent_login_codes", None)
     if not isinstance(codes, ParentLoginCodes):
@@ -422,9 +423,7 @@ async def provision_shared_device_profiles(
             actor_id=actor.id,
         )
     except StudentsNotFoundError:
-        raise HTTPException(
-            status_code=404, detail="One or more students were not found"
-        ) from None
+        raise HTTPException(status_code=404, detail="One or more students were not found") from None
     except MissingLoginIdentifierError:
         raise HTTPException(
             status_code=409, detail="Every device profile needs a login identifier"

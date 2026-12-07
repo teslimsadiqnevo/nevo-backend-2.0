@@ -200,9 +200,7 @@ def get_e2e_fixtures_service(request: Request) -> E2eFixturesService:
     return service
 
 
-E2eFixturesServiceDependency = Annotated[
-    E2eFixturesService, Depends(get_e2e_fixtures_service)
-]
+E2eFixturesServiceDependency = Annotated[E2eFixturesService, Depends(get_e2e_fixtures_service)]
 CONSENT_WITHDRAWN_RESPONSE = {
     403: {
         "description": (

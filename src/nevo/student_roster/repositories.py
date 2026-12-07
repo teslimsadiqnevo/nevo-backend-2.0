@@ -262,9 +262,7 @@ class SqlAlchemyStudentRosterRepository:
             )
             session.add(student)
             await session.flush()
-            session.add(
-                StudentClassEnrollment(student_id=student.id, class_id=payload.class_id)
-            )
+            session.add(StudentClassEnrollment(student_id=student.id, class_id=payload.class_id))
             if payload.parent_email:
                 from nevo.domain.consent.vocabulary import ParentContactMethod
 
@@ -322,9 +320,7 @@ class SqlAlchemyStudentRosterRepository:
             await session.commit()
             return True
 
-    async def set_student_status(
-        self, school_id: UUID, student_id: UUID, *, active: bool
-    ) -> None:
+    async def set_student_status(self, school_id: UUID, student_id: UUID, *, active: bool) -> None:
         async with self._sessions() as session:
             student = await session.get(User, student_id)
             if (

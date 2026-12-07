@@ -105,9 +105,7 @@ class SqlAlchemyInsightsRepository:
                 TeacherClassAssignment.teacher_id == teacher_id,
                 TeacherClassAssignment.removed_at.is_(None),
             )
-            classes = (
-                await session.scalars(class_query.distinct().order_by(Class.name))
-            ).all()
+            classes = (await session.scalars(class_query.distinct().order_by(Class.name))).all()
             class_ids = [item.id for item in classes]
             enrollment_rows = (
                 await session.execute(
@@ -302,9 +300,7 @@ class SqlAlchemyInsightsRepository:
             opened_at = await session.scalar(
                 select(
                     func.min(
-                        func.coalesce(
-                            LessonAssignment.available_from, LessonAssignment.assigned_at
-                        )
+                        func.coalesce(LessonAssignment.available_from, LessonAssignment.assigned_at)
                     )
                 ).where(
                     LessonAssignment.lesson_id == lesson_id,
@@ -526,15 +522,12 @@ class SqlAlchemyInsightsRepository:
                     select(AskNevoInteraction)
                     .where(
                         AskNevoInteraction.created_at >= since,
-                        AskNevoInteraction.context_ids["studentId"].as_string()
-                        == str(student_id),
+                        AskNevoInteraction.context_ids["studentId"].as_string() == str(student_id),
                     )
                     .order_by(AskNevoInteraction.created_at.desc())
                 )
             ).all()
-        return tuple(
-            (item.question_category.value, item.response_helpful) for item in interactions
-        )
+        return tuple((item.question_category.value, item.response_helpful) for item in interactions)
 
     async def class_misconceptions(
         self, *, class_id: UUID, minimum_students: int
@@ -566,9 +559,7 @@ class SqlAlchemyInsightsRepository:
                         func.count(func.distinct(StudentConceptMastery.student_id))
                         >= minimum_students
                     )
-                    .order_by(
-                        func.count(func.distinct(StudentConceptMastery.student_id)).desc()
-                    )
+                    .order_by(func.count(func.distinct(StudentConceptMastery.student_id)).desc())
                 )
             ).all()
         return tuple(
@@ -633,9 +624,7 @@ class SqlAlchemyInsightsRepository:
             )
             if student_ids is not None:
                 session_query = session_query.where(LessonSession.student_id.in_(student_ids))
-                adaptation_query = adaptation_query.where(
-                    SignalEvent.student_id.in_(student_ids)
-                )
+                adaptation_query = adaptation_query.where(SignalEvent.student_id.in_(student_ids))
             lesson_sessions = await session.scalar(session_query) or 0
             adaptations = await session.scalar(adaptation_query) or 0
         return int(lessons), int(parse_runs), int(lesson_sessions), int(adaptations)
@@ -734,9 +723,7 @@ class SqlAlchemyInsightsRepository:
             )
             if session_id is not None:
                 query = query.where(LessonSession.id == session_id)
-            sitting = await session.scalar(
-                query.order_by(LessonSession.started_at.desc()).limit(1)
-            )
+            sitting = await session.scalar(query.order_by(LessonSession.started_at.desc()).limit(1))
             if session_id is not None and sitting is None:
                 return SessionStateResult(status="session_not_found")
             snapshot = await delivery_snapshot(session, student, sitting)
@@ -834,9 +821,7 @@ class SqlAlchemyInsightsRepository:
                 rows = list(
                     await session.scalars(
                         select(LessonMarkOverride)
-                        .where(
-                            LessonMarkOverride.attempt_id.in_([item.id for item in attempts])
-                        )
+                        .where(LessonMarkOverride.attempt_id.in_([item.id for item in attempts]))
                         .order_by(LessonMarkOverride.occurred_at)
                     )
                 )
@@ -855,9 +840,7 @@ class SqlAlchemyInsightsRepository:
                 for row in history:
                     teacher = teachers.get(row.teacher_id)
                     name = (
-                        " ".join(
-                            part for part in (teacher.first_name, teacher.last_name) if part
-                        )
+                        " ".join(part for part in (teacher.first_name, teacher.last_name) if part)
                         if teacher
                         else None
                     )

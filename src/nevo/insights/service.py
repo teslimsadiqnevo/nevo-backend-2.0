@@ -277,8 +277,7 @@ class InsightsService:
                 f"with {completed} completed."
             )
             ahead = (
-                "Several parts were replayed; revisiting those explanations together may help "
-                "next."
+                "Several parts were replayed; revisiting those explanations together may help next."
             )
         else:
             # The engine looked and found nothing needing attention. That is
@@ -302,9 +301,7 @@ class InsightsService:
             "generatedAt": datetime.now(UTC),
         }
 
-    async def student_adaptations(
-        self, *, student_id: UUID, limit: int
-    ) -> list[dict[str, object]]:
+    async def student_adaptations(self, *, student_id: UUID, limit: int) -> list[dict[str, object]]:
         rows = await self._repository.student_adaptations(
             student_id=student_id, adaptation_events=ADAPTATION_EVENTS, limit=limit
         )
@@ -396,12 +393,15 @@ class InsightsService:
         student_ids: list[UUID] | None,
     ) -> dict[str, object]:
         frozen_ids = frozenset(student_ids) if student_ids is not None else None
-        lessons, parse_runs, lesson_sessions, adaptations = (
-            await self._repository.transformation_counts(
-                school_id=school_id,
-                student_ids=frozen_ids,
-                adaptation_events=ADAPTATION_EVENTS,
-            )
+        (
+            lessons,
+            parse_runs,
+            lesson_sessions,
+            adaptations,
+        ) = await self._repository.transformation_counts(
+            school_id=school_id,
+            student_ids=frozen_ids,
+            adaptation_events=ADAPTATION_EVENTS,
         )
         student_count = (
             len(student_ids)
@@ -427,9 +427,7 @@ class InsightsService:
         lesson_rows = data.lessons
         if subject:
             lesson_rows = tuple(
-                row
-                for row in lesson_rows
-                if (row.subject or "").casefold() == subject.casefold()
+                row for row in lesson_rows if (row.subject or "").casefold() == subject.casefold()
             )
         probabilities = [item.mastery_probability_concept for item in data.mastery]
         mastery_average = sum(probabilities) / len(probabilities) if probabilities else None
@@ -527,9 +525,7 @@ class InsightsService:
             "configured": snapshot.configured,
             "engine_config": engine_config,
             "baseline_version": (
-                version
-                if isinstance(version := snapshot.baseline_version, int)
-                else None
+                version if isinstance(version := snapshot.baseline_version, int) else None
             ),
             "accommodations": active,
             "consent_state": consent_state,

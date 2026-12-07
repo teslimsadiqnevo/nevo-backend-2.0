@@ -98,11 +98,7 @@ class SqlAlchemyStudentSupportRequestRepository:
                         title="A teacher needs help with a learner account",
                         description=(
                             f"{student_name}'s deactivated account needs an administrator's review."
-                            + (
-                                f" Teacher's note: {note.strip()}"
-                                if note and note.strip()
-                                else ""
-                            )
+                            + (f" Teacher's note: {note.strip()}" if note and note.strip() else "")
                         ),
                         navigates_to=target,
                         category=NotificationCategory.ACCOUNT.value,

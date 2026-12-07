@@ -187,9 +187,7 @@ class SqlAlchemyTeacherDirectoryRepository:
             )
             subject_names = await display_names(session, [item.id for item in subject_rows])
             last_active_at = await session.scalar(
-                select(func.max(AuthSession.last_seen_at)).where(
-                    AuthSession.user_id == teacher.id
-                )
+                select(func.max(AuthSession.last_seen_at)).where(AuthSession.user_id == teacher.id)
             )
             support = await _learning_support_metadata(session, [teacher.id])
             return TeacherDetail(

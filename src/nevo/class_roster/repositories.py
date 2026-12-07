@@ -169,9 +169,7 @@ class SqlAlchemyClassRosterRepository:
                 default_academic_session=default,
             )
 
-    async def list_classes(
-        self, school_id: UUID, *, include_archived: bool
-    ) -> list[ClassSummary]:
+    async def list_classes(self, school_id: UUID, *, include_archived: bool) -> list[ClassSummary]:
         async with self._sessions() as session:
             query = select(Class).where(Class.school_id == school_id)
             if not include_archived:
@@ -266,8 +264,7 @@ class SqlAlchemyClassRosterRepository:
                             field="name",
                             value=item.name,
                             reason=(
-                                f"{existing.name} already exists for "
-                                f"{existing.academic_session}."
+                                f"{existing.name} already exists for {existing.academic_session}."
                             ),
                         )
                     )

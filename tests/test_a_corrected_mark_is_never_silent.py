@@ -89,9 +89,7 @@ def test_the_attempt_itself_carries_the_corrected_mark() -> None:
     source = inspect.getsource(SqlAlchemyInsightsRepository.correct_a_mark)
     assert "attempt.correct = correct" in source
     # And the previous value is captured before it is overwritten.
-    assert source.index("previous = attempt.correct") < source.index(
-        "attempt.correct = correct"
-    )
+    assert source.index("previous = attempt.correct") < source.index("attempt.correct = correct")
 
 
 def test_an_override_that_changes_nothing_is_refused() -> None:

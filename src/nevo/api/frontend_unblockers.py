@@ -175,6 +175,8 @@ ContentParsingDependency = Annotated[
     ContentParsingService,
     Depends(get_content_parsing_service),
 ]
+
+
 def get_school_analytics_service(request: Request) -> SchoolAnalyticsService:
     service = getattr(request.app.state, "school_analytics_service", None)
     if not isinstance(service, SchoolAnalyticsService):

@@ -96,9 +96,7 @@ class SqlAlchemySsoRepository:
     ) -> dict[SsoProvider, SsoImportConfigRecord]:
         async with self._sessions() as session:
             records = await session.scalars(
-                select(SchoolSsoConfiguration).where(
-                    SchoolSsoConfiguration.school_id == school_id
-                )
+                select(SchoolSsoConfiguration).where(SchoolSsoConfiguration.school_id == school_id)
             )
             return {
                 record.provider: SsoImportConfigRecord(

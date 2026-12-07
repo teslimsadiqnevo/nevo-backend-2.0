@@ -121,9 +121,7 @@ async def write_through(session, point: LessonKeyPoint) -> None:
     segment = await repositories.get_segment(session, point.segment_id)
     if segment is None:
         return
-    points = await repositories.list_key_points_for_segment(
-        session, point.segment_id, ordered=True
-    )
+    points = await repositories.list_key_points_for_segment(session, point.segment_id, ordered=True)
     kept = [item.text for item in points if item.review_state is not KeyPointReviewState.REMOVED]
     segment.text_variant = {**(segment.text_variant or {}), "keyPoints": kept}
 

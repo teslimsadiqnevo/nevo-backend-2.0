@@ -767,9 +767,7 @@ async def list_classes(
     include_archived: bool = Query(False, alias="includeArchived"),
 ) -> list[dict[str, object]]:
     user = await require_school_actor(session, principal)
-    classes = await class_roster.list_classes(
-        _school_of(user), include_archived=include_archived
-    )
+    classes = await class_roster.list_classes(_school_of(user), include_archived=include_archived)
     return [
         {
             "id": str(item.id),
@@ -845,13 +843,9 @@ async def create_classes(
         created_by_user_id=user.id,
     )
     return BulkClassResponse(
-        created=[
-            IdCodeResponse(id=item.id, code=item.code) for item in result.created
-        ],
+        created=[IdCodeResponse(id=item.id, code=item.code) for item in result.created],
         rejected=[
-            ClassRejection(
-                index=item.index, field=item.field, value=item.value, reason=item.reason
-            )
+            ClassRejection(index=item.index, field=item.field, value=item.value, reason=item.reason)
             for item in result.rejected
         ],
     )
@@ -1419,8 +1413,6 @@ async def clear_student_pin(
         "pinLength": 4,
         "alreadyCleared": result.already_cleared,
     }
-
-
 
 
 @router.get("/notifications/unread-exists")

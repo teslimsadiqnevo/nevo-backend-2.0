@@ -23,7 +23,7 @@ from nevo.db.models.product import LessonQuestionAttempt
 from nevo.db.models.signal_event import LessonSession
 from nevo.domain.intelligence.entities import ScaffoldConceptState, ScaffoldProblemAttempt
 from nevo.domain.mastery.entities import BaselineMasterySeed, MasteryState, MasteryUpdate
-from nevo.intelligence.learner_scope import concept_reachable, learner_concepts
+from nevo.intelligence.learner_scope import concept_reachable, is_individual, learner_concepts
 from nevo.intelligence.scaffolds import ProgressiveScaffoldFadingEngine, initial_scaffold_intensity
 from nevo.mastery.engine import HybridAktMasteryEngine, reading_seed_from_wpm
 from nevo.scheduler.fsrs import initial_schedule
@@ -117,6 +117,84 @@ async def refresh_onboarding(session: AsyncSession, user: User):
         user.baseline_profile = profile
         await session.flush()
     return subjects, available
+
+
+async def onboarding_readiness(session: AsyncSession, student: User, lesson_id: UUID | None):
+    """What the onboarding screen shows, and where a returning student resumes.
+
+    Returns the pieces api.learning_readiness.readiness needs to build its
+    response: completed/available subjects, the resolved lesson_id (None if
+    the requested or remembered one is no longer reachable), the matching
+    subject id if any, and the lesson's probe status.
+    """
+    from nevo.db.models.content import Lesson
+    from nevo.db.models.frontend_support import LessonAssignment
+
+    remembered_lesson = (student.baseline_profile or {}).get("onboarding_return_lesson_id")
+    using_remembered = lesson_id is None and bool(remembered_lesson)
+    if using_remembered:
+        try:
+            lesson_id = UUID(remembered_lesson)
+        except (TypeError, ValueError):
+            lesson_id = None
+    subjects, available = await refresh_onboarding(session, student)
+    preferred = None
+    lesson_status = None
+    if lesson_id is not None:
+        from nevo.subjects.resolution import normalise
+
+        lesson = await session.get(Lesson, lesson_id)
+        if is_individual(student):
+            # /me: a lesson is theirs by having uploaded it, never by assignment.
+            reachable = (
+                lesson is not None
+                and lesson.created_by_user_id == student.id
+                and lesson.school_id is None
+            )
+        else:
+            assignment = await session.scalar(
+                select(LessonAssignment.id).where(
+                    LessonAssignment.lesson_id == lesson_id,
+                    LessonAssignment.student_id == student.id,
+                    LessonAssignment.status != "cancelled",
+                )
+            )
+            reachable = (
+                lesson is not None
+                and lesson.school_id == student.school_id
+                and assignment is not None
+            )
+        if not reachable:
+            if not using_remembered:
+                raise HTTPException(404, detail={"code": "lesson_not_found"})
+            profile = dict(student.baseline_profile or {})
+            profile.pop("onboarding_return_lesson_id", None)
+            student.baseline_profile = profile
+            lesson_id = None
+        else:
+            preferred = next(
+                (
+                    subject.id
+                    for subject in subjects
+                    if normalise(subject.name) == normalise(lesson.subject or "")
+                ),
+                None,
+            )
+            lesson_status = (
+                "subject_unmapped"
+                if preferred is None
+                else "available"
+                if preferred in available
+                else "unavailable"
+            )
+            profile = dict(student.baseline_profile or {})
+            profile["onboarding_return_lesson_id"] = str(lesson_id)
+            student.baseline_profile = profile
+    elif using_remembered:
+        profile = dict(student.baseline_profile or {})
+        profile.pop("onboarding_return_lesson_id", None)
+        student.baseline_profile = profile
+    return subjects, available, lesson_id, preferred, lesson_status
 
 
 async def ensure_onboarding(session: AsyncSession, user: User) -> None:

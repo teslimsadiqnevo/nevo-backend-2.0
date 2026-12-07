@@ -14,7 +14,6 @@ the notice they were shown, and who uploaded the form.
 
 from __future__ import annotations
 
-import hashlib
 from datetime import UTC, date, datetime
 from typing import Annotated
 from uuid import UUID
@@ -33,10 +32,11 @@ from sqlalchemy import select
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
-from nevo.api.product_common import can_access_student, require_school_actor
+from nevo.api.product_common import require_school_actor
 from nevo.api.response_models import CamelResponse
+from nevo.consent import written
 from nevo.consent.written import NOTICE_VERSION, render_consent_form
-from nevo.db.models.account import ConsentRecord, School, User
+from nevo.db.models.account import ConsentRecord, School
 from nevo.db.models.consent import ParentLink
 from nevo.domain.accounts.vocabulary import (
     ConsentMethod,
@@ -44,16 +44,10 @@ from nevo.domain.accounts.vocabulary import (
     ConsentType,
 )
 from nevo.domain.consent.vocabulary import ConsentConfirmationSource
-from nevo.storage import StorageError, SupabaseStorage
 
 router = APIRouter(prefix="/api/v1", tags=["consent"])
 
 SCHOOL_ROLES = {"senco_admin", "other_admin", "teacher"}
-
-#: A phone photograph of a form, which is what a school office produces.
-ACCEPTED_EVIDENCE = {"image/jpeg", "image/png", "image/webp", "image/heic", "application/pdf"}
-
-MAX_EVIDENCE_BYTES = 10_000_000
 
 
 class WrittenConsentResponse(CamelResponse):
@@ -92,7 +86,12 @@ async def download_consent_form(
     school = await session.get(School, actor.school_id)
     student_name = None
     if student_id is not None:
-        student = await _student(session, actor, student_id)
+        try:
+            student = await written.student_for_consent(session, actor, student_id)
+        except written.StudentNotFound as error:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Student not found"
+            ) from error
         student_name = " ".join(part for part in (student.first_name, student.last_name) if part)
     pdf = render_consent_form(
         school_name=school.name if school else "Your school",
@@ -138,7 +137,13 @@ async def record_written_consent(
     """
 
     actor = await require_school_actor(session, principal, roles=SCHOOL_ROLES)
-    student = await _student(session, actor, student_id)
+    try:
+        student = await written.student_for_consent(session, actor, student_id)
+    except written.StudentNotFound as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Student not found"
+        ) from error
+
     if consent_holder_link_id is not None:
         holder = await session.scalar(
             select(ParentLink).where(
@@ -160,9 +165,37 @@ async def record_written_consent(
                 "message": "Check the date on the form: it is later than today.",
             },
         )
-    storage_path = await _store_evidence(student_id, form)
+
+    storage_path = None
+    if form is not None:
+        raw = await form.read()
+        try:
+            storage_path = await written.store_evidence(
+                student_id, filename=form.filename, content_type=form.content_type, raw=raw
+            )
+        except written.UnsupportedEvidence as error:
+            raise HTTPException(
+                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                detail={
+                    "code": "unsupported_evidence",
+                    "message": (
+                        "Upload a photograph or a PDF of the signed form. A phone photograph "
+                        "is fine."
+                    ),
+                },
+            ) from error
+        except written.EvidenceTooLarge as error:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail={
+                    "code": "evidence_too_large",
+                    "message": "That file is very large. A photograph of the page is enough.",
+                },
+            ) from error
+
     now = datetime.now(UTC)
-    for consent_type in dict.fromkeys(consent_types):
+    deduped_types = list(dict.fromkeys(consent_types))
+    for consent_type in deduped_types:
         record = await session.scalar(
             select(ConsentRecord).where(
                 ConsentRecord.subject_user_id == student_id,
@@ -216,11 +249,11 @@ async def record_written_consent(
         record.evidence_storage_path = storage_path
         record.uploaded_by_user_id = actor.id
         record.uploaded_at = now
-    notified = await _tell_the_parent(session, student)
+    notified = await written._tell_the_parent(session, student)
     await session.commit()
     return WrittenConsentResponse(
         student_id=student_id,
-        consent_types=list(dict.fromkeys(consent_types)),
+        consent_types=deduped_types,
         parent_name=parent_name.strip(),
         parent_relationship=parent_relationship.strip(),
         signed_on=signed_on,
@@ -232,110 +265,3 @@ async def record_written_consent(
         parent_notified=notified,
         consent_holder_link_id=consent_holder_link_id,
     )
-
-
-async def _student(session: DatabaseSession, actor: User, student_id: UUID) -> User:
-    """The child this form is about, if this person may see them at all."""
-
-    if not await can_access_student(session, actor, student_id):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found")
-    student = await session.get(User, student_id)
-    if student is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found")
-    return student
-
-
-async def _store_evidence(student_id: UUID, form: UploadFile | None) -> str | None:
-    """Keep the photograph of the form as the evidence behind the record."""
-
-    if form is None:
-        return None
-    if form.content_type not in ACCEPTED_EVIDENCE:
-        raise HTTPException(
-            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail={
-                "code": "unsupported_evidence",
-                "message": (
-                    "Upload a photograph or a PDF of the signed form. A phone photograph is fine."
-                ),
-            },
-        )
-    raw = await form.read()
-    if len(raw) > MAX_EVIDENCE_BYTES:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail={
-                "code": "evidence_too_large",
-                "message": "That file is very large. A photograph of the page is enough.",
-            },
-        )
-    storage = _storage()
-    if not storage.configured:
-        # The record is worth keeping even where the photograph cannot be:
-        # refusing would lose the consent as well as the evidence.
-        return None
-    suffix = (form.filename or "form").rsplit(".", 1)[-1][:8] or "jpg"
-    digest = hashlib.sha256(raw).hexdigest()
-    path = f"consent/written/{student_id}/{digest}.{suffix}"
-    try:
-        await storage.upload(path, raw, content_type=form.content_type)
-    except StorageError:
-        return None
-    return path
-
-
-def _storage() -> SupabaseStorage:
-    from nevo.audio.config import AudioSettings
-
-    settings = AudioSettings()
-    key = settings.supabase_service_role_key
-    return SupabaseStorage(
-        base_url=str(settings.supabase_url) if settings.supabase_url else None,
-        service_role_key=key.get_secret_value() if key else None,
-        bucket=settings.supabase_storage_bucket,
-        # Never public: this is a photograph of a signed form carrying a
-        # parent's name and signature.
-        public=False,
-        signed_url_ttl_seconds=settings.supabase_signed_url_ttl_seconds,
-    )
-
-
-async def _tell_the_parent(session: DatabaseSession, student: User) -> bool:
-    """Tell the parent what was recorded, and how to undo it.
-
-    Withdrawal has to be at least as easy as giving, and a parent who consented
-    on paper and never touches the platform otherwise has no route at all
-    unless they are sent one.
-    """
-
-    from nevo.db.models.consent import ParentLink
-    from nevo.db.models.frontend_support import Notification
-    from nevo.domain.accounts.vocabulary import (
-        NotificationCategory,
-        NotificationType,
-        UserRole,
-    )
-
-    link = await session.scalar(
-        select(ParentLink)
-        .where(ParentLink.student_id == student.id)
-        .order_by(ParentLink.created_at.desc())
-    )
-    if link is None or link.parent_id is None:
-        return False
-    session.add(
-        Notification(
-            recipient_id=link.parent_id,
-            recipient_role=UserRole.PARENT_GUARDIAN.value,
-            type=NotificationType.CONSENT_ACTION_REQUIRED.value,
-            title="Your consent form has been recorded",
-            description=(
-                f"Your school recorded the form you signed for {student.first_name}. "
-                "You can see what Nevo holds, and withdraw your consent, from "
-                "your parent dashboard."
-            ),
-            navigates_to="/parent",
-            category=NotificationCategory.CONSENT.value,
-        )
-    )
-    return True

@@ -13,7 +13,17 @@ Nigeria, and that is exactly the line a school cannot be left to draft.
 
 from __future__ import annotations
 
+import hashlib
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from nevo.api.product_common import can_access_student
+from nevo.db.models.account import User
+from nevo.db.models.consent import ParentLink
 from nevo.intelligence.compliance_audit import render_simple_pdf
+from nevo.storage import StorageError, SupabaseStorage
 
 #: The version of the privacy notice this form carries. Stored on every
 #: consent record taken against it, because "the parent consented" means
@@ -75,3 +85,112 @@ def render_consent_form(*, school_name: str, student_name: str | None = None) ->
     """The printable form, generated here so every school's is the same one."""
 
     return render_simple_pdf(consent_form_lines(school_name=school_name, student_name=student_name))
+
+
+#: A phone photograph of a form, which is what a school office produces.
+ACCEPTED_EVIDENCE = {"image/jpeg", "image/png", "image/webp", "image/heic", "application/pdf"}
+
+MAX_EVIDENCE_BYTES = 10_000_000
+
+
+class WrittenConsentError(Exception):
+    """A written-consent request that cannot be recorded as asked."""
+
+
+class UnsupportedEvidence(WrittenConsentError):
+    pass
+
+
+class EvidenceTooLarge(WrittenConsentError):
+    pass
+
+
+class StudentNotFound(WrittenConsentError):
+    pass
+
+
+async def student_for_consent(session: AsyncSession, actor: User, student_id: UUID) -> User:
+    """The child this form is about, if this person may see them at all."""
+
+    if not await can_access_student(session, actor, student_id):
+        raise StudentNotFound()
+    student = await session.get(User, student_id)
+    if student is None:
+        raise StudentNotFound()
+    return student
+
+
+def _storage() -> SupabaseStorage:
+    from nevo.audio.config import AudioSettings
+
+    settings = AudioSettings()
+    key = settings.supabase_service_role_key
+    return SupabaseStorage(
+        base_url=str(settings.supabase_url) if settings.supabase_url else None,
+        service_role_key=key.get_secret_value() if key else None,
+        bucket=settings.supabase_storage_bucket,
+        # Never public: this is a photograph of a signed form carrying a
+        # parent's name and signature.
+        public=False,
+        signed_url_ttl_seconds=settings.supabase_signed_url_ttl_seconds,
+    )
+
+
+async def store_evidence(
+    student_id: UUID, *, filename: str | None, content_type: str | None, raw: bytes
+) -> str | None:
+    """Keep the photograph of the form as the evidence behind the record."""
+
+    if content_type not in ACCEPTED_EVIDENCE:
+        raise UnsupportedEvidence()
+    if len(raw) > MAX_EVIDENCE_BYTES:
+        raise EvidenceTooLarge()
+    storage = _storage()
+    if not storage.configured:
+        # The record is worth keeping even where the photograph cannot be:
+        # refusing would lose the consent as well as the evidence.
+        return None
+    suffix = (filename or "form").rsplit(".", 1)[-1][:8] or "jpg"
+    digest = hashlib.sha256(raw).hexdigest()
+    path = f"consent/written/{student_id}/{digest}.{suffix}"
+    try:
+        await storage.upload(path, raw, content_type=content_type)
+    except StorageError:
+        return None
+    return path
+
+
+async def _tell_the_parent(session: AsyncSession, student: User) -> bool:
+    """Tell the parent what was recorded, and how to undo it.
+
+    Withdrawal has to be at least as easy as giving, and a parent who consented
+    on paper and never touches the platform otherwise has no route at all
+    unless they are sent one.
+    """
+
+    from nevo.db.models.frontend_support import Notification
+    from nevo.domain.accounts.vocabulary import NotificationCategory, NotificationType, UserRole
+
+    link = await session.scalar(
+        select(ParentLink)
+        .where(ParentLink.student_id == student.id)
+        .order_by(ParentLink.created_at.desc())
+    )
+    if link is None or link.parent_id is None:
+        return False
+    session.add(
+        Notification(
+            recipient_id=link.parent_id,
+            recipient_role=UserRole.PARENT_GUARDIAN.value,
+            type=NotificationType.CONSENT_ACTION_REQUIRED.value,
+            title="Your consent form has been recorded",
+            description=(
+                f"Your school recorded the form you signed for {student.first_name}. "
+                "You can see what Nevo holds, and withdraw your consent, from "
+                "your parent dashboard."
+            ),
+            navigates_to="/parent",
+            category=NotificationCategory.CONSENT.value,
+        )
+    )
+    return True

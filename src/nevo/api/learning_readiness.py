@@ -4,20 +4,17 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import Field
-from sqlalchemy import select
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.consent import StudentLearningConsent
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.product_common import actor_user, require_school_actor
 from nevo.api.response_models import CamelResponse
-from nevo.db.models.content import Lesson, LessonSegment
-from nevo.db.models.frontend_support import Concept
-from nevo.intelligence.learner_scope import is_individual
+from nevo.intelligence import curriculum as curriculum_service
 from nevo.intelligence.learning_runtime import (
     ONBOARDING_MODULES,
     onboarding_modules,
-    refresh_onboarding,
+    onboarding_readiness,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["intelligence"])
@@ -56,71 +53,9 @@ async def readiness(
     student = await actor_user(session, principal)
     if student.role != "student":
         raise HTTPException(403, detail="Student account required")
-    remembered_lesson = (student.baseline_profile or {}).get("onboarding_return_lesson_id")
-    using_remembered = lesson_id is None and bool(remembered_lesson)
-    if using_remembered:
-        try:
-            lesson_id = UUID(remembered_lesson)
-        except (TypeError, ValueError):
-            lesson_id = None
-    subjects, available = await refresh_onboarding(session, student)
-    preferred = None
-    lesson_status = None
-    if lesson_id is not None:
-        from nevo.db.models.frontend_support import LessonAssignment
-        from nevo.subjects.resolution import normalise
-
-        lesson = await session.get(Lesson, lesson_id)
-        if is_individual(student):
-            # /me: a lesson is theirs by having uploaded it, never by assignment.
-            reachable = (
-                lesson is not None
-                and lesson.created_by_user_id == student.id
-                and lesson.school_id is None
-            )
-        else:
-            assignment = await session.scalar(
-                select(LessonAssignment.id).where(
-                    LessonAssignment.lesson_id == lesson_id,
-                    LessonAssignment.student_id == student.id,
-                    LessonAssignment.status != "cancelled",
-                )
-            )
-            reachable = (
-                lesson is not None
-                and lesson.school_id == student.school_id
-                and assignment is not None
-            )
-        if not reachable:
-            if not using_remembered:
-                raise HTTPException(404, detail={"code": "lesson_not_found"})
-            profile = dict(student.baseline_profile or {})
-            profile.pop("onboarding_return_lesson_id", None)
-            student.baseline_profile = profile
-            lesson_id = None
-        else:
-            preferred = next(
-                (
-                    subject.id
-                    for subject in subjects
-                    if normalise(subject.name) == normalise(lesson.subject or "")
-                ),
-                None,
-            )
-            lesson_status = (
-                "subject_unmapped"
-                if preferred is None
-                else "available"
-                if preferred in available
-                else "unavailable"
-            )
-            profile = dict(student.baseline_profile or {})
-            profile["onboarding_return_lesson_id"] = str(lesson_id)
-            student.baseline_profile = profile
-    elif using_remembered:
-        profile = dict(student.baseline_profile or {})
-        profile.pop("onboarding_return_lesson_id", None)
-        student.baseline_profile = profile
+    subjects, available, lesson_id, preferred, lesson_status = await onboarding_readiness(
+        session, student, lesson_id
+    )
     completed = onboarding_modules(student.baseline_profile or {})
     unavailable = (student.baseline_profile or {}).get(
         "domain_probe_status"
@@ -189,56 +124,20 @@ async def curriculum_readiness(principal: PrincipalDependency, session: Database
     actor = await require_school_actor(
         session, principal, roles={"teacher", "senco_admin", "other_admin"}
     )
-    concepts = list(
-        await session.scalars(select(Concept).where(Concept.school_id == actor.school_id))
-    )
-    valid = {str(row.id) for row in concepts}
-    segments = list(
-        await session.scalars(
-            select(LessonSegment)
-            .join(Lesson, Lesson.id == LessonSegment.lesson_id)
-            .where(Lesson.school_id == actor.school_id)
-            .order_by(LessonSegment.lesson_id, LessonSegment.sequence_order)
-        )
-    )
-    findings = []
-    gaps = {}
-    for segment in segments:
-        checkpoints = segment.comprehension_checkpoints or []
-        calculation = segment.calculation_variant or {}
-        assessed = [*checkpoints, *([calculation] if calculation else [])]
-        for question in assessed:
-            key = str(question.get("conceptId") or segment.concept_id or "")
-            if key not in valid:
-                findings.append(
-                    CurriculumFinding(
-                        lesson_id=segment.lesson_id,
-                        segment_id=segment.id,
-                        code="assessed_concept_missing" if not key else "concept_not_in_school",
-                        message=(
-                            "Link this assessed activity to a concept in this school's curriculum."
-                        ),
-                    )
-                )
-        gaps[segment.lesson_id] = 0 if assessed else gaps.get(segment.lesson_id, 0) + 1
-        if gaps[segment.lesson_id] == 3:
-            findings.append(
-                CurriculumFinding(
-                    lesson_id=segment.lesson_id,
-                    segment_id=segment.id,
-                    code="check_coverage_gap",
-                    message=(
-                        "This lesson has three consecutive sections without "
-                        "an authored comprehension check."
-                    ),
-                )
-            )
-    linked = sum(bool(row.prerequisite_ids) for row in concepts)
+    result = await curriculum_service.curriculum_readiness(session, actor.school_id)
     return CurriculumReadiness(
-        concept_count=len(concepts),
-        concepts_with_prerequisites=linked,
-        prerequisite_review_required=bool(concepts) and linked == 0,
-        findings=findings,
+        concept_count=result.concept_count,
+        concepts_with_prerequisites=result.concepts_with_prerequisites,
+        prerequisite_review_required=result.prerequisite_review_required,
+        findings=[
+            CurriculumFinding(
+                lesson_id=finding.lesson_id,
+                segment_id=finding.segment_id,
+                code=finding.code,
+                message=finding.message,
+            )
+            for finding in result.findings
+        ],
     )
 
 
@@ -256,27 +155,9 @@ async def map_segment_concept(
     actor = await require_school_actor(
         session, principal, roles={"teacher", "senco_admin", "other_admin"}
     )
-    segment = await session.get(LessonSegment, segment_id, with_for_update=True)
-    lesson = await session.get(Lesson, segment.lesson_id) if segment else None
-    concept = await session.get(Concept, payload.concept_id)
-    if (
-        not lesson
-        or lesson.school_id != actor.school_id
-        or not concept
-        or concept.school_id != actor.school_id
-    ):
-        raise HTTPException(404, detail="Segment or concept not found")
-    segment.concept_id = concept.id
-    segment.comprehension_checkpoints = [
-        {**question, "conceptId": question.get("conceptId") or str(concept.id)}
-        for question in segment.comprehension_checkpoints or []
-    ]
-    if segment.calculation_variant:
-        segment.calculation_variant = {
-            **segment.calculation_variant,
-            "conceptId": segment.calculation_variant.get("conceptId") or str(concept.id),
-        }
-    await session.commit()
+    await curriculum_service.map_segment_concept(
+        session, actor.school_id, segment_id, payload.concept_id
+    )
     return payload
 
 
@@ -359,38 +240,13 @@ async def set_curriculum(
     actor = await require_school_actor(
         session, principal, roles={"teacher", "senco_admin", "other_admin"}
     )
-    concepts = {
-        row.id: row
-        for row in await session.scalars(
-            select(Concept).where(Concept.school_id == actor.school_id).with_for_update()
-        )
-    }
-    concept = concepts.get(concept_id)
-    if concept is None or any(value not in concepts for value in payload.prerequisite_ids):
-        raise HTTPException(404, detail="Concept not found")
-    graph = {
-        key: [UUID(value) for value in row.prerequisite_ids or []] for key, row in concepts.items()
-    }
-    graph[concept_id] = payload.prerequisite_ids
-
-    checked = set()
-
-    def visit(key, path):
-        if key in path:
-            raise HTTPException(
-                422,
-                detail={"code": "curriculum_cycle", "message": "An idea cannot depend on itself."},
-            )
-        if key in checked:
-            return
-        for parent in graph.get(key, []):
-            visit(parent, path | {key})
-        checked.add(key)
-
-    visit(concept_id, set())
-    concept.curriculum_position = payload.curriculum_position
-    concept.prerequisite_ids = list(dict.fromkeys(str(value) for value in payload.prerequisite_ids))
-    await session.commit()
+    concept = await curriculum_service.set_curriculum(
+        session,
+        actor.school_id,
+        concept_id,
+        curriculum_position=payload.curriculum_position,
+        prerequisite_ids=payload.prerequisite_ids,
+    )
     return CurriculumResponse(concept_id=concept.id, **payload.model_dump())
 
 
@@ -401,9 +257,7 @@ async def read_curriculum(
     actor = await require_school_actor(
         session, principal, roles={"teacher", "senco_admin", "other_admin"}
     )
-    concept = await session.get(Concept, concept_id)
-    if concept is None or concept.school_id != actor.school_id:
-        raise HTTPException(404, detail="Concept not found")
+    concept = await curriculum_service.read_curriculum(session, actor.school_id, concept_id)
     return CurriculumResponse(
         concept_id=concept.id,
         curriculum_position=concept.curriculum_position,

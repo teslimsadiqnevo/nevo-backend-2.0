@@ -14,33 +14,20 @@ loses nothing.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import Field
-from sqlalchemy import delete, select
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
-from nevo.api.product_common import can_be_class_teacher, require_school_actor
+from nevo.api.product_common import require_school_actor
 from nevo.api.response_models import CamelResponse
-from nevo.db.models.account import User
-from nevo.db.models.subject import (
-    CanonicalSubject,
-    ClassSubject,
-    SchoolSubject,
-    SubjectSpellingQuestion,
-    TeacherSubject,
-)
 from nevo.domain.accounts.vocabulary import UserRole
-from nevo.domain.subjects.vocabulary import (
-    SpellingAnswer,
-    SubjectOrigin,
-    SubjectReviewState,
-)
-from nevo.subjects.resolution import display_names, ensure, normalise, resolve
+from nevo.domain.subjects.vocabulary import SubjectOrigin, SubjectReviewState
+from nevo.subjects import school_subjects as subjects_service
+from nevo.subjects.resolution import normalise, resolve
 
 router = APIRouter(prefix="/api/v1", tags=["subjects"])
 
@@ -119,6 +106,31 @@ class SpellingAnswerRequest(CamelResponse):
     same: bool
 
 
+def _school_context_required() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail={
+            "code": "school_context_required",
+            "message": "This action belongs to a school account.",
+        },
+    )
+
+
+async def _responses(session, rows) -> list[SchoolSubjectResponse]:
+    names, used = await subjects_service.names_and_usage(session, rows)
+    return [
+        SchoolSubjectResponse(
+            id=row.id,
+            name=row.name,
+            display_name=names.get(row.id, row.name),
+            origin=row.origin,
+            review_state=row.review_state,
+            removable=row.id not in used,
+        )
+        for row in rows
+    ]
+
+
 @router.get("/subjects/spelling-questions", response_model=list[SpellingQuestion])
 async def spelling_questions(
     principal: PrincipalDependency,
@@ -131,26 +143,13 @@ async def spelling_questions(
     """
 
     actor = await require_school_actor(session, principal, roles=ADMIN_ROLES)
-    rows = list(
-        await session.scalars(
-            select(SubjectSpellingQuestion)
-            .where(
-                SubjectSpellingQuestion.school_id == _school_of(actor),
-                SubjectSpellingQuestion.answer == SpellingAnswer.UNANSWERED,
-            )
-            .order_by(SubjectSpellingQuestion.created_at)
-        )
-    )
-    kept = await _kept_names(session, rows)
+    try:
+        rows = await subjects_service.spelling_questions(session, subjects_service.school_of(actor))
+    except subjects_service.SchoolContextRequired as error:
+        raise _school_context_required() from error
     return [
         SpellingQuestion(
-            id=row.id,
-            kept_name=kept.get(row.kept_subject_id, row.other_label),
-            other_name=row.other_label,
-            question=(
-                f"{kept.get(row.kept_subject_id, row.other_label)} and "
-                f"{row.other_label} - same subject or different?"
-            ),
+            id=row.id, kept_name=row.kept_name, other_name=row.other_name, question=row.question
         )
         for row in rows
     ]
@@ -166,80 +165,27 @@ async def answer_spelling_question(
     principal: PrincipalDependency,
     session: DatabaseSession,
 ) -> list[SchoolSubjectResponse]:
-    """Settle one pair, and return the subjects it left behind.
-
-    "Same" lets the fold stand: one subject, the fuller spelling surviving.
-    "Different" splits the other spelling back out as the school's own row,
-    keeping both labels exactly as the school wrote them. Nothing already
-    recorded against the kept row moves, because records reference the row
-    and not the words.
-    """
+    """Settle one pair, and return the subjects it left behind."""
 
     actor = await require_school_actor(session, principal, roles=ADMIN_ROLES)
-    school_id = _school_of(actor)
-    question = await session.get(SubjectSpellingQuestion, question_id)
-    if question is None or question.school_id != school_id:
+    try:
+        rows = await subjects_service.answer_spelling_question(
+            session, actor, question_id, same=payload.same
+        )
+    except subjects_service.QuestionNotFound as error:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "question_not_found", "message": "No such question."},
-        )
-    if question.answer is not SpellingAnswer.UNANSWERED:
+        ) from error
+    except subjects_service.QuestionAlreadyAnswered as error:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={
                 "code": "question_already_answered",
                 "message": "Somebody has answered this already.",
             },
-        )
-    subjects = [question.kept_subject_id]
-    question.answer = SpellingAnswer.SAME if payload.same else SpellingAnswer.DIFFERENT
-    question.answered_at = datetime.now(UTC)
-    if not payload.same:
-        split = SchoolSubject(
-            school_id=school_id,
-            name=question.other_label,
-            normalised_name=question.normalised_other,
-            origin=SubjectOrigin.SCHOOL,
-            # The school's own words, kept as the school's own words. This is
-            # not a near-duplicate to be reviewed - they have just told us it
-            # is a subject in its own right.
-            review_state=SubjectReviewState.KEPT,
-            created_by_user_id=actor.id,
-        )
-        session.add(split)
-        await session.flush()
-        question.split_subject_id = split.id
-        subjects.append(split.id)
-    await session.commit()
-    rows = list(await session.scalars(select(SchoolSubject).where(SchoolSubject.id.in_(subjects))))
-    names = await display_names(session, [row.id for row in rows])
-    used = await _referenced(session, [row.id for row in rows])
-    return [
-        SchoolSubjectResponse(
-            id=row.id,
-            name=row.name,
-            display_name=names.get(row.id, row.name),
-            origin=row.origin,
-            review_state=row.review_state,
-            removable=row.id not in used,
-        )
-        for row in sorted(rows, key=lambda row: row.name)
-    ]
-
-
-async def _kept_names(
-    session: DatabaseSession, rows: list[SubjectSpellingQuestion]
-) -> dict[UUID, str]:
-    """The surviving spelling of each pair, in one query rather than one each."""
-
-    if not rows:
-        return {}
-    found = await session.execute(
-        select(SchoolSubject.id, SchoolSubject.name).where(
-            SchoolSubject.id.in_([row.kept_subject_id for row in rows])
-        )
-    )
-    return dict(found.all())  # type: ignore[arg-type]
+        ) from error
+    return await _responses(session, sorted(rows, key=lambda row: row.name))
 
 
 @router.get("/subjects/canonical", response_model=list[CanonicalSubjectResponse])
@@ -250,7 +196,7 @@ async def canonical_list(
     """Nevo's list, for a picker. The same in every school."""
 
     await require_school_actor(session, principal)
-    rows = await session.scalars(select(CanonicalSubject).order_by(CanonicalSubject.display_name))
+    rows = await subjects_service.canonical_list(session)
     return [
         CanonicalSubjectResponse(id=row.id, slug=row.slug, display_name=row.display_name)
         for row in rows
@@ -265,26 +211,8 @@ async def school_list(
     """This school's list: what it can put on a class or a teacher."""
 
     actor = await require_school_actor(session, principal)
-    rows = list(
-        await session.scalars(
-            select(SchoolSubject)
-            .where(SchoolSubject.school_id == actor.school_id)
-            .order_by(SchoolSubject.name)
-        )
-    )
-    names = await display_names(session, [row.id for row in rows])
-    used = await _referenced(session, [row.id for row in rows])
-    return [
-        SchoolSubjectResponse(
-            id=row.id,
-            name=row.name,
-            display_name=names.get(row.id, row.name),
-            origin=row.origin,
-            review_state=row.review_state,
-            removable=row.id not in used,
-        )
-        for row in rows
-    ]
+    rows = await subjects_service.school_list(session, actor.school_id)
+    return await _responses(session, rows)
 
 
 @router.post(
@@ -297,22 +225,14 @@ async def add_subject(
     principal: PrincipalDependency,
     session: DatabaseSession,
 ) -> SchoolSubjectResponse:
-    """Put a subject on this school's list.
-
-    A name matching one of Nevo's becomes that canonical subject for this
-    school. Anything else becomes the school's own, pending review, and
-    behaves identically everywhere else.
-    """
+    """Put a subject on this school's list."""
 
     actor = await require_school_actor(session, principal, roles=ADMIN_ROLES)
-    subject = await ensure(
-        session,
-        school_id=_school_of(actor),
-        typed=payload.name,
-        created_by_user_id=actor.id,
-    )
-    await session.commit()
-    names = await display_names(session, [subject.id])
+    try:
+        subject = await subjects_service.add_subject(session, actor, payload.name)
+    except subjects_service.SchoolContextRequired as error:
+        raise _school_context_required() from error
+    names, _ = await subjects_service.names_and_usage(session, [subject])
     return SchoolSubjectResponse(
         id=subject.id,
         name=subject.name,
@@ -338,7 +258,7 @@ async def resolve_subjects(
     """
 
     actor = await require_school_actor(session, principal, roles=ADMIN_ROLES)
-    school_id = _school_of(actor)
+    school_id = actor.school_id
     previews: list[ResolvePreview] = []
     for typed in name:
         found = await resolve(session, school_id=school_id, typed=typed)
@@ -365,72 +285,33 @@ async def set_teacher_subjects(
     principal: PrincipalDependency,
     session: DatabaseSession,
 ) -> list[SchoolSubjectResponse]:
-    """What this person teaches. Not where they teach it.
-
-    Replaces the list rather than adding to it, for the same reason a class's
-    does: a list somebody cannot remove from is not a list they control.
-    Removing a subject a teacher is still assigned to is refused, because that
-    would leave an assignment naming a subject its teacher does not hold.
-    """
+    """What this person teaches. Not where they teach it."""
 
     actor = await require_school_actor(session, principal, roles=ADMIN_ROLES)
-    school_id = _school_of(actor)
-    teacher = await session.get(User, teacher_id)
-    if (
-        teacher is None
-        or teacher.school_id != school_id
-        or not await can_be_class_teacher(session, teacher)
-    ):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Teacher not found")
-
-    wanted: set[UUID] = set()
-    for typed in payload:
-        subject = await ensure(
-            session, school_id=school_id, typed=typed, created_by_user_id=actor.id
-        )
-        wanted.add(subject.id)
-    held = {
-        row[0]
-        for row in await session.execute(
-            select(TeacherSubject.school_subject_id).where(TeacherSubject.teacher_id == teacher_id)
-        )
-    }
-    for subject_id in held - wanted:
-        if await _assigned_with(session, teacher_id=teacher_id, school_subject_id=subject_id):
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={
-                    "code": "subject_in_use_by_assignment",
-                    "message": (
-                        "This teacher is still assigned to a class for that subject. "
-                        "Remove the assignment first."
-                    ),
-                },
-            )
-        await session.execute(
-            delete(TeacherSubject).where(
-                TeacherSubject.teacher_id == teacher_id,
-                TeacherSubject.school_subject_id == subject_id,
-            )
-        )
-    for subject_id in wanted - held:
-        session.add(TeacherSubject(teacher_id=teacher_id, school_subject_id=subject_id))
-    await session.commit()
-
-    rows = list(
-        await session.scalars(
-            select(SchoolSubject)
-            .join(TeacherSubject, TeacherSubject.school_subject_id == SchoolSubject.id)
-            .where(TeacherSubject.teacher_id == teacher_id)
-            .order_by(SchoolSubject.name)
-        )
-    )
-    names = await display_names(session, [row.id for row in rows])
+    try:
+        rows = await subjects_service.set_teacher_subjects(session, actor, teacher_id, payload)
+    except subjects_service.TeacherNotFound as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Teacher not found"
+        ) from error
+    except subjects_service.SubjectInUseByAssignment as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "subject_in_use_by_assignment",
+                "message": (
+                    "This teacher is still assigned to a class for that subject. "
+                    "Remove the assignment first."
+                ),
+            },
+        ) from error
+    names = await subjects_service.names_and_usage(session, rows)
+    name_map = names[0]
     return [
         SchoolSubjectResponse(
             id=row.id,
             name=row.name,
-            display_name=names.get(row.id, row.name),
+            display_name=name_map.get(row.id, row.name),
             origin=row.origin,
             review_state=row.review_state,
         )
@@ -445,22 +326,14 @@ async def get_teacher_subjects(
     session: DatabaseSession,
 ) -> list[SchoolSubjectResponse]:
     actor = await require_school_actor(session, principal)
-    teacher = await session.get(User, teacher_id)
-    if (
-        teacher is None
-        or teacher.school_id != actor.school_id
-        or not await can_be_class_teacher(session, teacher)
-    ):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Teacher not found")
-    rows = list(
-        await session.scalars(
-            select(SchoolSubject)
-            .join(TeacherSubject, TeacherSubject.school_subject_id == SchoolSubject.id)
-            .where(TeacherSubject.teacher_id == teacher_id)
-            .order_by(SchoolSubject.name)
-        )
-    )
-    names = await display_names(session, [row.id for row in rows])
+    try:
+        await subjects_service.teacher_for_school(session, actor.school_id, teacher_id)
+    except subjects_service.TeacherNotFound as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Teacher not found"
+        ) from error
+    rows = await subjects_service.teacher_subjects(session, teacher_id)
+    names, _ = await subjects_service.names_and_usage(session, rows)
     return [
         SchoolSubjectResponse(
             id=row.id,
@@ -486,70 +359,13 @@ async def add_teacher_subject(
 ) -> list[SchoolSubjectResponse]:
     """Append one subject without replacing the teacher's existing list."""
     actor = await require_school_actor(session, principal, roles=ADMIN_ROLES)
-    teacher = await session.get(User, teacher_id)
-    if (
-        teacher is None
-        or teacher.school_id != actor.school_id
-        or not await can_be_class_teacher(session, teacher)
-    ):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Teacher not found")
-    subject = await ensure(
-        session,
-        school_id=_school_of(actor),
-        typed=payload.name,
-        created_by_user_id=actor.id,
-    )
-    existing = await session.scalar(
-        select(TeacherSubject).where(
-            TeacherSubject.teacher_id == teacher_id,
-            TeacherSubject.school_subject_id == subject.id,
-        )
-    )
-    if existing is None:
-        session.add(TeacherSubject(teacher_id=teacher_id, school_subject_id=subject.id))
-        await session.commit()
-    return await get_teacher_subjects(teacher_id, principal, session)
-
-
-async def _referenced(session: DatabaseSession, subject_ids: list[UUID]) -> set[UUID]:
-    """Subjects something already points at, so a screen does not offer to remove them."""
-
-    if not subject_ids:
-        return set()
-    used: set[UUID] = set()
-    for table in (ClassSubject, TeacherSubject):
-        rows = await session.execute(
-            select(table.school_subject_id).where(table.school_subject_id.in_(subject_ids))
-        )
-        used.update(row[0] for row in rows)
-    return used
-
-
-async def _assigned_with(
-    session: DatabaseSession, *, teacher_id: UUID, school_subject_id: UUID
-) -> bool:
-    from nevo.db.models.teacher_assignment import TeacherClassAssignment
-
-    found = await session.scalar(
-        select(TeacherClassAssignment.id).where(
-            TeacherClassAssignment.teacher_id == teacher_id,
-            TeacherClassAssignment.school_subject_id == school_subject_id,
-            TeacherClassAssignment.removed_at.is_(None),
-        )
-    )
-    return found is not None
-
-
-def _school_of(user: User) -> UUID:
-    if user.school_id is None:
+    try:
+        await subjects_service.add_teacher_subject(session, actor, teacher_id, payload.name)
+    except subjects_service.TeacherNotFound as error:
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "code": "school_context_required",
-                "message": "This action belongs to a school account.",
-            },
-        )
-    return user.school_id
+            status_code=status.HTTP_404_NOT_FOUND, detail="Teacher not found"
+        ) from error
+    return await get_teacher_subjects(teacher_id, principal, session)
 
 
 __all__ = ["normalise", "router"]

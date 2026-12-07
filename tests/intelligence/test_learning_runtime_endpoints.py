@@ -34,6 +34,7 @@ from nevo.db.models.mastery import (
 )
 from nevo.db.models.signal_event import LessonSession, SignalEvent
 from nevo.domain.auth.entities import AuthPrincipal
+from nevo.insights.wiring import build_insights_service
 from nevo.intelligence.learning_runtime import ONBOARDING_MODULES
 from nevo.intelligence.wiring import (
     build_accommodation_inference_service,
@@ -229,6 +230,7 @@ def runtime(monkeypatch):
     monkeypatch.setattr("nevo.api.product_auth.credential_hasher", lambda: hasher)
     app.state.adaptation_engine_service = build_adaptation_engine_service(sessions, object())
     app.state.accommodation_inference_service = build_accommodation_inference_service(sessions)
+    app.state.insights_service = build_insights_service(sessions)
     principal = AuthPrincipal(user_id=ids["student"], role="student", session_id=uuid4())
     app.dependency_overrides[authenticated_principal] = lambda: principal
     app.dependency_overrides[require_learning_consent_if_student] = lambda: None

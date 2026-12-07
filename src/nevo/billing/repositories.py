@@ -1,25 +1,43 @@
+import hashlib
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy import Select, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from nevo.billing.errors import BillingNotFoundError
+from nevo.billing.errors import (
+    BillingContactExistsError,
+    BillingContactNotFoundError,
+    BillingNotFoundError,
+    InvoiceAlreadyPaidError,
+    InvoiceNotFoundError,
+    SchoolNotFoundError,
+)
 from nevo.billing.service import quote_per_student
 from nevo.db.models.account import School, User
-from nevo.db.models.billing import BillingContact, BillingPaymentMethod, Invoice
+from nevo.db.models.billing import BillingContact, BillingPaymentMethod, Invoice, PaymentTransaction
 from nevo.domain.accounts.vocabulary import UserRole, UserStatus
 from nevo.domain.billing.entities import (
     BillingContactRecord,
     BillingContactUpdate,
+    InvoiceIdentity,
+    InvoicePdfRecord,
     InvoiceRecord,
     PaymentMethodRecord,
     PaymentMethodUpdate,
     SubscriptionRecord,
+    TransferReport,
     UpcomingCharge,
 )
-from nevo.domain.billing.vocabulary import InvoiceStatus, RateType
+from nevo.domain.billing.vocabulary import InvoiceStatus, PaymentTransactionStatus, RateType
+
+#: The provider name a payer's own claim to have sent a bank transfer is
+#: recorded under, before Nevo finance confirms it against a statement.
+#: Distinct from payments.repositories.MANUAL_PROVIDER ("manual_transfer"),
+#: which is the settled transaction a confirmation creates.
+TRANSFER_REPORT_PROVIDER = "bank_transfer_report"
 
 RENEWAL_NOTICE_DAYS = 60
 
@@ -234,6 +252,280 @@ class SqlAlchemyBillingRepository:
                 )
                 await session.refresh(record)
         return _contact_record(record)
+
+    async def billing_contacts(self, school_id: UUID) -> tuple[BillingContactRecord, ...]:
+        async with self._sessions() as session:
+            records = (
+                await session.scalars(
+                    select(BillingContact)
+                    .where(BillingContact.school_id == school_id)
+                    .order_by(BillingContact.created_at, BillingContact.id)
+                )
+            ).all()
+        return tuple(_contact_record(record) for record in records)
+
+    async def add_billing_contact(
+        self,
+        *,
+        school_id: UUID,
+        actor_user_id: UUID,
+        update_data: BillingContactUpdate,
+    ) -> BillingContactRecord:
+        async with self._sessions() as session:
+            school = await session.get(School, school_id, with_for_update=True)
+            if school is None:
+                raise SchoolNotFoundError
+            existing = await session.scalar(
+                select(BillingContact).where(
+                    BillingContact.school_id == school.id,
+                    BillingContact.email == update_data.email,
+                )
+            )
+            if existing is not None:
+                raise BillingContactExistsError
+            record = BillingContact(
+                id=uuid4(),
+                school_id=school.id,
+                email=update_data.email,
+                phone=update_data.phone,
+                address_line1=update_data.address_line1,
+                address_line2=update_data.address_line2,
+                city=update_data.city,
+                region=update_data.region,
+                postal_code=update_data.postal_code,
+                country=update_data.country,
+                updated_by_user_id=actor_user_id,
+            )
+            session.add(record)
+            await session.flush()
+            if school.billing_contact_id is None:
+                school.billing_contact_id = record.id
+            try:
+                await session.commit()
+            except IntegrityError as error:
+                await session.rollback()
+                raise BillingContactExistsError from error
+        return _contact_record(record)
+
+    async def edit_billing_contact(
+        self,
+        *,
+        contact_id: UUID,
+        school_id: UUID,
+        actor_user_id: UUID,
+        update_data: BillingContactUpdate,
+    ) -> BillingContactRecord:
+        async with self._sessions() as session:
+            record = await session.scalar(
+                select(BillingContact)
+                .where(
+                    BillingContact.id == contact_id,
+                    BillingContact.school_id == school_id,
+                )
+                .with_for_update()
+            )
+            if record is None:
+                raise BillingContactNotFoundError
+            duplicate = await session.scalar(
+                select(BillingContact.id).where(
+                    BillingContact.school_id == record.school_id,
+                    BillingContact.email == update_data.email,
+                    BillingContact.id != record.id,
+                )
+            )
+            if duplicate is not None:
+                raise BillingContactExistsError
+            for field in (
+                "email",
+                "phone",
+                "address_line1",
+                "address_line2",
+                "city",
+                "region",
+                "postal_code",
+                "country",
+            ):
+                setattr(record, field, getattr(update_data, field))
+            record.updated_by_user_id = actor_user_id
+            record.updated_at = datetime.now(UTC)
+            try:
+                await session.commit()
+            except IntegrityError as error:
+                await session.rollback()
+                raise BillingContactExistsError from error
+        return _contact_record(record)
+
+    async def set_primary_billing_contact(
+        self,
+        *,
+        contact_id: UUID,
+        school_id: UUID,
+    ) -> BillingContactRecord:
+        async with self._sessions() as session:
+            record = await session.scalar(
+                select(BillingContact).where(
+                    BillingContact.id == contact_id,
+                    BillingContact.school_id == school_id,
+                )
+            )
+            if record is None:
+                raise BillingContactNotFoundError
+            school = await session.get(School, record.school_id, with_for_update=True)
+            school.billing_contact_id = record.id
+            await session.commit()
+        return _contact_record(record)
+
+    async def invoice_pdf_record(
+        self,
+        *,
+        school_id: UUID,
+        invoice_number: str,
+    ) -> InvoicePdfRecord | None:
+        async with self._sessions() as session:
+            invoice = await session.scalar(
+                select(Invoice).where(
+                    Invoice.school_id == school_id,
+                    Invoice.invoice_number == invoice_number,
+                )
+            )
+            school = await session.get(School, school_id)
+        if invoice is None or school is None:
+            return None
+        return InvoicePdfRecord(
+            invoice_number=invoice.invoice_number,
+            school_name=school.name,
+            issued_at=invoice.issued_at,
+            due_at=invoice.due_at,
+            amount=invoice.amount,
+            status=invoice.status,
+            currency=invoice.currency,
+            period_label=invoice.period_label,
+            student_count=invoice.student_count,
+            per_student_rate=invoice.per_student_rate,
+            total_before_vat=invoice.total_before_vat,
+            vat_amount=invoice.vat_amount,
+            vat_rate=invoice.vat_rate,
+        )
+
+    async def invoice_identity(
+        self,
+        *,
+        school_id: UUID,
+        invoice_id: UUID,
+    ) -> InvoiceIdentity | None:
+        async with self._sessions() as session:
+            invoice = await session.scalar(
+                select(Invoice).where(
+                    Invoice.id == invoice_id,
+                    Invoice.school_id == school_id,
+                )
+            )
+        if invoice is None:
+            return None
+        return InvoiceIdentity(id=invoice.id, invoice_number=invoice.invoice_number)
+
+    async def report_manual_transfer(
+        self,
+        *,
+        school_id: UUID,
+        invoice_id: UUID,
+        bank_reference: str,
+        actor_user_id: UUID,
+    ) -> TransferReport:
+        async with self._sessions() as session:
+            invoice = await session.scalar(
+                select(Invoice).where(Invoice.id == invoice_id, Invoice.school_id == school_id)
+            )
+            if invoice is None:
+                raise InvoiceNotFoundError
+            if invoice.status is InvoiceStatus.PAID:
+                raise InvoiceAlreadyPaidError
+            existing = await session.scalar(
+                select(PaymentTransaction).where(
+                    PaymentTransaction.school_id == school_id,
+                    PaymentTransaction.invoice_id == invoice.id,
+                    PaymentTransaction.provider == TRANSFER_REPORT_PROVIDER,
+                    PaymentTransaction.provider_reference == bank_reference,
+                )
+            )
+            if existing is None:
+                digest = hashlib.sha256(
+                    f"{school_id}:{invoice.id}:{bank_reference}".encode()
+                ).hexdigest()[:24]
+                existing = PaymentTransaction(
+                    school_id=school_id,
+                    invoice_id=invoice.id,
+                    reference=f"transfer-report-{digest}",
+                    provider=TRANSFER_REPORT_PROVIDER,
+                    provider_reference=bank_reference,
+                    status=PaymentTransactionStatus.PENDING,
+                    amount=invoice.amount,
+                    amount_minor=int(invoice.amount * 100),
+                    currency=invoice.currency,
+                    initiated_by_user_id=actor_user_id,
+                )
+                session.add(existing)
+                try:
+                    await session.commit()
+                except IntegrityError:
+                    await session.rollback()
+                    existing = await session.scalar(
+                        select(PaymentTransaction).where(
+                            PaymentTransaction.reference == f"transfer-report-{digest}"
+                        )
+                    )
+                    if existing is None:
+                        raise
+        return TransferReport(
+            transaction_id=existing.id,
+            invoice_id=invoice.id,
+            bank_reference=bank_reference,
+            status=existing.status,
+        )
+
+    async def transfer_reports(self, school_id: UUID) -> tuple[TransferReport, ...]:
+        async with self._sessions() as session:
+            rows = list(
+                await session.scalars(
+                    select(PaymentTransaction)
+                    .where(
+                        PaymentTransaction.school_id == school_id,
+                        PaymentTransaction.provider == TRANSFER_REPORT_PROVIDER,
+                    )
+                    .order_by(PaymentTransaction.created_at.desc())
+                )
+            )
+        return tuple(
+            TransferReport(
+                transaction_id=row.id,
+                invoice_id=row.invoice_id,
+                bank_reference=row.provider_reference or "",
+                status=row.status,
+            )
+            for row in rows
+            if row.invoice_id is not None
+        )
+
+    async def confirm_transfer_report(
+        self,
+        *,
+        school_id: UUID,
+        invoice_id: UUID,
+        bank_reference: str,
+    ) -> None:
+        async with self._sessions() as session:
+            await session.execute(
+                update(PaymentTransaction)
+                .where(
+                    PaymentTransaction.school_id == school_id,
+                    PaymentTransaction.invoice_id == invoice_id,
+                    PaymentTransaction.provider == TRANSFER_REPORT_PROVIDER,
+                    PaymentTransaction.provider_reference == bank_reference,
+                    PaymentTransaction.status == PaymentTransactionStatus.PENDING,
+                )
+                .values(status=PaymentTransactionStatus.SUCCESS, paid_at=datetime.now(UTC))
+            )
+            await session.commit()
 
 
 async def _billing_contact(

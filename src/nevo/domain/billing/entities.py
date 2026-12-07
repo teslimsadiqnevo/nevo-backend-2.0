@@ -7,6 +7,7 @@ from nevo.domain.billing.vocabulary import (
     AccessWindow,
     InvoiceStatus,
     PaymentMethodType,
+    PaymentTransactionStatus,
     PricingCurrency,
     PricingPlan,
     RateType,
@@ -143,3 +144,40 @@ class BillingContactUpdate:
     region: str | None
     postal_code: str | None
     country: str
+
+
+@dataclass(frozen=True, slots=True)
+class InvoicePdfRecord:
+    """Everything the invoice PDF needs, read in one pass."""
+
+    invoice_number: str
+    school_name: str
+    issued_at: date
+    due_at: date
+    amount: Decimal
+    status: InvoiceStatus
+    currency: PricingCurrency
+    period_label: str | None
+    student_count: int | None
+    per_student_rate: Decimal | None
+    total_before_vat: Decimal | None
+    vat_amount: Decimal | None
+    vat_rate: Decimal | None
+
+
+@dataclass(frozen=True, slots=True)
+class InvoiceIdentity:
+    """Just enough to confirm an invoice exists and name it as a reference."""
+
+    id: UUID
+    invoice_number: str
+
+
+@dataclass(frozen=True, slots=True)
+class TransferReport:
+    """A payer's claim to have sent a bank transfer, confirmed or not."""
+
+    transaction_id: UUID
+    invoice_id: UUID
+    bank_reference: str
+    status: PaymentTransactionStatus

@@ -13,8 +13,8 @@ from __future__ import annotations
 
 import inspect
 
-from nevo.api import insights
 from nevo.domain.intelligence.vocabulary import ClassInsightState
+from nevo.insights import service as insights
 from nevo.main import app
 
 
@@ -47,14 +47,14 @@ def test_the_threshold_lives_in_the_engine() -> None:
 
 def test_every_state_has_copy_of_its_own() -> None:
     """Each branch writes both strings; the client renders and decides nothing."""
-    source = inspect.getsource(insights.class_insights_narrative)
+    source = inspect.getsource(insights.InsightsService.class_insights_narrative)
 
     for state in ClassInsightState:
         assert f"ClassInsightState.{state.name}" in source, state
 
 
 def test_a_settled_week_does_not_read_like_an_absent_one() -> None:
-    source = inspect.getsource(insights.class_insights_narrative)
+    source = inspect.getsource(insights.InsightsService.class_insights_narrative)
     settled = source[source.index("ClassInsightState.SETTLED") :]
 
     assert "nothing stood out" in settled

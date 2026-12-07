@@ -7,8 +7,8 @@ import pytest
 from fastapi import HTTPException
 
 from nevo.api import frontend_unblockers, product_learning
-from nevo.api.insights import _pulse_label
 from nevo.domain.accounts.vocabulary import UserRole
+from nevo.domain.intelligence.pulse import pulse_label as _pulse_label
 from nevo.main import app
 
 

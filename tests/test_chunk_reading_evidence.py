@@ -3,9 +3,9 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
-from nevo.api.insights import _chunk_rereads
 from nevo.content_parsing.chunks import reading_chunks
 from nevo.domain.signal_events.vocabulary import SignalEventType
+from nevo.insights.service import _chunk_rereads
 
 
 def test_chunks_follow_paragraphs_and_keep_exact_offsets():

@@ -12,21 +12,18 @@ whole lesson to assign it. And what a teacher writes is kept beside what Nevo
 extracted rather than over it, so the screen can always show both.
 """
 
-import hashlib
-import json
-from collections import defaultdict
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, field_validator, model_validator
-from sqlalchemy import event, func, or_, select, update
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from nevo.ai_gateway.errors import AiGatewayError
-from nevo.ai_gateway.safety import POLICY_VERSION, LessonSafetyContext
+from nevo.ai_gateway.safety import POLICY_VERSION
 from nevo.api.ai_gateway import AiGatewayDependency, public_ai_error
 from nevo.api.auth import PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
@@ -38,45 +35,42 @@ from nevo.api.lesson_contracts import (
     depth_approved,
     explanation_reveals_answer,
 )
-from nevo.api.product_common import require_class_access, require_school_actor
 from nevo.api.response_models import CamelResponse
 from nevo.content_parsing.concept_names import readable_concept_name
 from nevo.content_parsing.depth import DepthVariantError, _json_payload
 from nevo.content_parsing.media_contracts import LessonMediaResponse
-from nevo.db.models.account import StudentClassEnrollment, User
-from nevo.db.models.ai_gateway import AiGatewayCall
 from nevo.db.models.content import Lesson, LessonKeyPoint, LessonSegment
 from nevo.db.models.deferred_media import DeferredLessonMedia
-from nevo.db.models.frontend_support import Concept, LessonAssignment
 from nevo.db.models.lesson_signoff import LessonReviewSignoff
 from nevo.domain.ai_gateway.entities import AiGenerationRequest, AiRequestContext
 from nevo.domain.ai_gateway.vocabulary import AiService
 from nevo.domain.intelligence.vocabulary import KeyPointConfidence, KeyPointReviewState
+from nevo.lesson_review import repositories, service
+from nevo.lesson_review.service import (
+    RESOLVED_STATES,  # noqa: F401 - re-exported: tests import it from this module
+    _hash,
+    _lesson_safety_context,
+    money,
+    set_approved,
+)
+from nevo.lesson_review.service import check_transfer_set as _check_transfer_set
+from nevo.lesson_review.service import lesson_for_review as _lesson_for_review
+from nevo.lesson_review.service import point_for_review as _point_for_review
+from nevo.lesson_review.service import resolve as _resolve
+from nevo.lesson_review.service import review_material as _review_material
+from nevo.lesson_review.service import transfer_hash as _transfer_hash
+from nevo.lesson_review.service import transfer_question as _transfer_question
+from nevo.lesson_review.service import transfer_set as _transfer_set
+from nevo.lesson_review.service import write_through as _write_through
+from nevo.lesson_review.wiring import LessonForReview
 
 router = APIRouter(prefix="/api/v1", tags=["learning product"])
 
-REVIEW_ROLES = {"teacher", "senco_admin", "other_admin"}
-
-
-def _lesson_safety_context(lesson, segment, *, review_status: str) -> LessonSafetyContext:
-    return LessonSafetyContext(
-        subject=lesson.subject or "unspecified",
-        level=str((lesson.source_reference or {}).get("level") or "unspecified"),
-        curriculum=str((lesson.source_reference or {}).get("curriculum") or "unspecified"),
-        source_type=lesson.source_type.value,
-        uploader_provenance="authenticated_account",
-        review_status=review_status,
-        lesson_id=str(lesson.id),
-        section_id=str(segment.id),
-    )
-
-
-#: The states that mean a person has dealt with this point.
-RESOLVED_STATES = {
-    KeyPointReviewState.ACCEPTED,
-    KeyPointReviewState.AMENDED,
-    KeyPointReviewState.REMOVED,
-}
+#: outstanding_key_points moved into the service layer; re-exported here
+#: because other modules (and the tests) still import it as
+#: ``nevo.api.lesson_review.outstanding_key_points``. review_complete_map
+#: stays defined below, inline - see the note above _current_signoff.
+outstanding_key_points = service.outstanding_key_points
 
 
 class KeyPointResponse(CamelResponse):
@@ -220,7 +214,7 @@ async def write_guided_reask(
     gateway: AiGatewayDependency,
 ) -> LessonReviewResponse:
     lesson, actor = await _lesson_for_review(session, principal, lesson_id)
-    segment = await session.get(LessonSegment, segment_id, with_for_update=True)
+    segment = await repositories.get_segment(session, segment_id, for_update=True)
     if segment is None or segment.lesson_id != lesson.id:
         raise HTTPException(404, detail={"code": "lesson_section_not_found"})
     text = " ".join(payload.reask_prompt.split())
@@ -308,59 +302,20 @@ async def write_calculation_support(
     segment_id: UUID,
     step_id: str,
     payload: CalculationSupportWrite,
-    principal: PrincipalDependency,
+    lesson_actor: LessonForReview,
     session: DatabaseSession,
     gateway: AiGatewayDependency,
 ) -> CalculationSupportResponse:
-    lesson, actor = await _lesson_for_review(session, principal, lesson_id)
-    segment = await session.get(LessonSegment, segment_id, with_for_update=True)
-    if segment is None or segment.lesson_id != lesson.id:
-        raise HTTPException(404, detail={"code": "lesson_section_not_found"})
-    variant = dict(segment.calculation_variant or {})
-    steps = [dict(step) for step in variant.get("steps", [])]
-    target = next((step for step in steps if str(step.get("stepId")) == step_id), None)
-    if target is None:
-        raise HTTPException(404, detail={"code": "calculation_step_not_found"})
-    support_text = "\n".join(
-        [
-            payload.concept_explanation or "",
-            *(mini.prompt for mini in payload.mini_steps),
-            *(option.label for mini in payload.mini_steps for option in mini.options),
-            *(str(mini.answer) for mini in payload.mini_steps),
-            *(str(answer) for mini in payload.mini_steps for answer in mini.accepted_answers),
-        ]
+    lesson, actor = lesson_actor
+    segment, approved_at = await service.write_calculation_support(
+        session, gateway, lesson, actor, segment_id, step_id, payload
     )
-    try:
-        await gateway.safety_guard.check(
-            support_text,
-            phase="lesson_source",
-            lesson_context=_lesson_safety_context(
-                lesson, segment, review_status="teacher_edit_pending"
-            ),
-            context=AiRequestContext(
-                requester_user_id=actor.id,
-                school_id=actor.school_id,
-                student_id=None,
-            ),
-        )
-    except AiGatewayError as error:
-        raise public_ai_error(error, audience="teacher") from error
-    now = datetime.now(UTC)
-    target["conceptExplanation"] = payload.concept_explanation
-    target["miniSteps"] = [
-        mini.model_dump(by_alias=True, exclude_none=True) for mini in payload.mini_steps
-    ]
-    target["supportReviewStatus"] = "approved"
-    target["supportApprovedBy"] = str(actor.id)
-    target["supportApprovedAt"] = now.isoformat()
-    segment.calculation_variant = {**variant, "steps": steps}
-    await session.commit()
     return CalculationSupportResponse(
         lesson_id=lesson.id,
         segment_id=segment.id,
         step_id=step_id,
         approved_by=actor.id,
-        approved_at=now,
+        approved_at=approved_at,
     )
 
 
@@ -389,13 +344,8 @@ async def set_check_level(
     if payload.scope == "checkpoint":
         if payload.segment_id is None:
             raise HTTPException(422, detail={"code": "segment_id_required"})
-        owner = await session.scalar(
-            select(LessonSegment)
-            .where(
-                LessonSegment.id == payload.segment_id,
-                LessonSegment.lesson_id == lesson.id,
-            )
-            .with_for_update()
+        owner = await repositories.get_segment_in_lesson(
+            session, lesson.id, payload.segment_id, for_update=True
         )
         if owner is None:
             raise HTTPException(404, detail={"code": "lesson_segment_not_found"})
@@ -403,7 +353,7 @@ async def set_check_level(
     else:
         if payload.segment_id is not None:
             raise HTTPException(422, detail={"code": "assessment_has_no_segment"})
-        owner = await session.get(Lesson, lesson.id, with_for_update=True)
+        owner = await repositories.get_lesson(session, lesson.id, for_update=True)
         questions = list(owner.assessment or [])
     match = next(
         (index for index, item in enumerate(questions) if str(item.get("id")) == question_id), None
@@ -485,52 +435,15 @@ async def approve_class_practical(
     lesson_id: UUID,
     segment_id: UUID,
     payload: ClassPracticalWrite,
-    principal: PrincipalDependency,
+    lesson_actor: LessonForReview,
     session: DatabaseSession,
     gateway: AiGatewayDependency,
 ) -> ClassPracticalResponse:
-    lesson, actor = await _lesson_for_review(session, principal, lesson_id)
-    segment = await session.get(LessonSegment, segment_id, with_for_update=True)
-    if segment is None or segment.lesson_id != lesson.id:
-        raise HTTPException(404, detail={"code": "lesson_section_not_found"})
-    variant = dict(segment.interactive_variant or {})
-    if not variant.get("steps"):
-        raise HTTPException(409, detail={"code": "class_practical_requires_activity"})
-    # A bare mark saves: the details are optional (Lydia's L121, 2 Dec). A
-    # teacher working through a set of practicals needs to get through them,
-    # and refusing the save turned an optional record into a toll.
-    if payload.suitable and (payload.materials or payload.requirements):
-        try:
-            await gateway.safety_guard.check(
-                "\n".join([*payload.materials, *payload.requirements]),
-                phase="lesson_source",
-                lesson_context=_lesson_safety_context(
-                    lesson, segment, review_status="teacher_edit_pending"
-                ),
-                context=AiRequestContext(
-                    requester_user_id=actor.id,
-                    school_id=actor.school_id,
-                    student_id=None,
-                ),
-            )
-        except AiGatewayError as error:
-            raise public_ai_error(error, audience="teacher") from error
-    at = datetime.now(UTC)
-    record = {
-        "suitable": payload.suitable,
-        "materials": payload.materials if payload.suitable else [],
-        "requirements": payload.requirements if payload.suitable else [],
-        "safety": variant.get("safety") if payload.suitable else None,
-        "approvedBy": str(actor.id),
-        "approvedAt": at.isoformat(),
-    }
-    segment.interactive_variant = {**variant, "classPractical": record}
-    await session.commit()
-    return ClassPracticalResponse(
-        lesson_id=lesson.id,
-        segment_id=segment.id,
-        **record,
+    lesson, actor = lesson_actor
+    record = await service.approve_class_practical(
+        session, gateway, lesson, actor, segment_id, payload
     )
+    return ClassPracticalResponse(lesson_id=lesson.id, **record)
 
 
 class ClassPracticalEntry(CamelResponse):
@@ -574,23 +487,7 @@ async def class_practicals(
     the lessons it has open (assigned to the class, or to any child in it,
     and not cancelled).
     """
-    actor = await require_school_actor(session, principal, roles=REVIEW_ROLES)
-    await require_class_access(session, actor, class_id)
-    children = select(StudentClassEnrollment.student_id).where(
-        StudentClassEnrollment.class_id == class_id
-    )
-    lesson_ids = select(LessonAssignment.lesson_id).where(
-        or_(LessonAssignment.class_id == class_id, LessonAssignment.student_id.in_(children)),
-        LessonAssignment.status != "cancelled",
-    )
-    rows = (
-        await session.execute(
-            select(Lesson, LessonSegment)
-            .join(LessonSegment, LessonSegment.lesson_id == Lesson.id)
-            .where(Lesson.id.in_(lesson_ids), Lesson.school_id == actor.school_id)
-            .order_by(Lesson.created_at, Lesson.id, LessonSegment.sequence_order)
-        )
-    ).all()
+    rows = await service.class_practicals_rows(session, principal, class_id)
     practicals = []
     for lesson, segment in rows:
         record = (segment.interactive_variant or {}).get("classPractical")
@@ -616,84 +513,6 @@ async def class_practicals(
 TRANSFER_KINDS = ("application_a", "application_b", "comparison", "judgement")
 
 
-def _transfer_question(
-    row: dict[str, Any], lesson_id: UUID, concept: Concept, concept_name: str, segment_id: UUID
-) -> dict[str, Any]:
-    """One generated transfer row as a stored end-of-lesson question."""
-
-    kind = row["kind"]
-    level = "application" if kind.startswith("application") else "analysis"
-    question = {
-        "id": f"transfer-{lesson_id.hex[:12]}-{concept.id.hex[:12]}-{kind}",
-        "conceptId": str(concept.id),
-        "conceptName": concept_name,
-        "sourceSegmentId": str(segment_id),
-        "transferKind": kind,
-        "transferContext": str(row["context"]).strip(),
-        "prompt": row["prompt"],
-        "answerType": "single_choice",
-        "options": row["options"],
-        "answerKey": row["answerKey"],
-        "explanation": row.get("explanation"),
-        "authoredBy": "nevo",
-        "masteryLevel": level,
-        "masteryLevelAuthoredBy": "nevo",
-    }
-    normalized = checkpoint_payloads([question], segment_key="transfer", strict=True)[0]
-    if len(normalized["options"]) < 3:
-        raise ValueError("Transfer item needs at least three options")
-    return question
-
-
-def _check_transfer_set(questions: list[dict[str, Any]]) -> None:
-    """The pairing: two application contexts that really differ, no repeats."""
-
-    contexts = {
-        str(item["transferKind"]): str(item.get("transferContext") or "").strip()
-        for item in questions
-    }
-    first_context = set(contexts["application_a"].casefold().split())
-    second_context = set(contexts["application_b"].casefold().split())
-    overlap = len(first_context & second_context) / max(1, len(first_context | second_context))
-    if any(len(value) < 12 for value in contexts.values()) or overlap >= 0.8:
-        raise ValueError("Transfer contexts are missing or identical")
-    if len({str(item["prompt"]).casefold().strip() for item in questions}) != len(questions):
-        raise ValueError("Transfer items repeat a question")
-
-
-def _transfer_hash(item: dict[str, Any]) -> str:
-    """What a set approval stands behind: change any of it and it lapses."""
-
-    return hashlib.sha256(
-        json.dumps(
-            {
-                key: item.get(key)
-                for key in (
-                    "prompt",
-                    "options",
-                    "answerKey",
-                    "transferKind",
-                    "transferContext",
-                    "masteryLevel",
-                )
-            },
-            sort_keys=True,
-            default=str,
-        ).encode()
-    ).hexdigest()
-
-
-def set_approved(item: dict[str, Any]) -> bool:
-    """S40: a transfer item stood behind by a set approval that still holds."""
-
-    approval = item.get("setApproval")
-    return (
-        bool(item.get("transferKind"))
-        and isinstance(approval, dict)
-        and approval.get("contentHash") == _transfer_hash(item)
-    )
-
-
 @router.post(
     "/lessons/{lesson_id}/transfer-items/generate",
     response_model=TransferGenerationResponse,
@@ -707,7 +526,7 @@ async def generate_transfer_items(
 ):
     """Generate one bounded, review-required transfer set for a lesson concept."""
     lesson, actor = await _lesson_for_review(session, principal, lesson_id)
-    concept = await session.get(Concept, payload.concept_id)
+    concept = await repositories.get_concept(session, payload.concept_id)
     if concept is None or concept.school_id != lesson.school_id:
         raise HTTPException(404, detail={"code": "lesson_concept_not_found"})
     existing = [
@@ -717,16 +536,7 @@ async def generate_transfer_items(
     ]
     if existing:
         raise HTTPException(409, detail={"code": "transfer_items_exist"})
-    segments = list(
-        await session.scalars(
-            select(LessonSegment)
-            .where(
-                LessonSegment.lesson_id == lesson.id,
-                LessonSegment.concept_id == concept.id,
-            )
-            .order_by(LessonSegment.sequence_order)
-        )
-    )
+    segments = await repositories.list_segments_by_concept(session, lesson.id, concept.id)
     if not segments:
         raise HTTPException(409, detail={"code": "concept_has_no_source_section"})
     source = "\n\n".join(segment.body for segment in segments)[:12000]
@@ -770,7 +580,7 @@ async def generate_transfer_items(
         _check_transfer_set(questions)
     except (KeyError, TypeError, ValueError, DepthVariantError) as error:
         raise HTTPException(502, detail={"code": "transfer_generation_invalid_output"}) from error
-    lesson = await session.get(Lesson, lesson_id, with_for_update=True)
+    lesson = await repositories.get_lesson(session, lesson_id, for_update=True)
     if any(
         item.get("transferKind") and str(item.get("conceptId")) == str(concept.id)
         for item in lesson.assessment or []
@@ -779,7 +589,7 @@ async def generate_transfer_items(
     lesson.assessment = [*(lesson.assessment or []), *questions]
     await _invalidate_signoffs(session, lesson.id, "checks")
     await session.commit()
-    audit = await session.get(AiGatewayCall, result.call_id)
+    audit = await repositories.get_ai_gateway_call(session, result.call_id)
     return TransferGenerationResponse(
         lesson_id=lesson_id,
         concept_id=concept.id,
@@ -806,14 +616,6 @@ class TransferSetResponse(CamelResponse):
     approved: bool
     items: list[TransferSetItem]
     review: "LessonReviewResponse"
-
-
-def _transfer_set(lesson: Lesson, concept_id: UUID) -> list[dict[str, Any]]:
-    return [
-        item
-        for item in lesson.assessment or []
-        if item.get("transferKind") and str(item.get("conceptId")) == str(concept_id)
-    ]
 
 
 async def _transfer_set_response(
@@ -912,16 +714,10 @@ async def replace_transfer_item(
     lesson, actor = await _lesson_for_review(session, principal, lesson_id)
     items = _transfer_set(lesson, concept_id)
     current = next((item for item in items if item["transferKind"] == kind), None)
-    concept = await session.get(Concept, concept_id)
+    concept = await repositories.get_concept(session, concept_id)
     if current is None or concept is None:
         raise HTTPException(404, detail={"code": "transfer_item_not_found"})
-    segments = list(
-        await session.scalars(
-            select(LessonSegment)
-            .where(LessonSegment.lesson_id == lesson.id, LessonSegment.concept_id == concept.id)
-            .order_by(LessonSegment.sequence_order)
-        )
-    )
+    segments = await repositories.list_segments_by_concept(session, lesson.id, concept.id)
     if not segments:
         raise HTTPException(409, detail={"code": "concept_has_no_source_section"})
     source = "\n\n".join(segment.body for segment in segments)[:12000]
@@ -964,7 +760,7 @@ async def replace_transfer_item(
         )
     except (KeyError, ValueError) as error:
         raise HTTPException(502, detail={"code": "transfer_pairing_invalid"}) from error
-    lesson = await session.get(Lesson, lesson_id, with_for_update=True)
+    lesson = await repositories.get_lesson(session, lesson_id, for_update=True)
     lesson.assessment = [
         replacement
         if item.get("transferKind") == kind and str(item.get("conceptId")) == str(concept_id)
@@ -982,100 +778,14 @@ async def replace_transfer_item(
 )
 async def generate_calculation_parts(
     lesson_id: UUID,
-    principal: PrincipalDependency,
+    lesson_actor: LessonForReview,
     session: DatabaseSession,
     gateway: AiGatewayDependency,
 ):
-    lesson, actor = await _lesson_for_review(session, principal, lesson_id)
-    segments = list(
-        await session.scalars(
-            select(LessonSegment)
-            .where(
-                LessonSegment.lesson_id == lesson.id,
-            )
-            .order_by(LessonSegment.sequence_order)
-            .with_for_update()
-        )
+    lesson, actor = lesson_actor
+    generated, tokens_in, tokens_out, cost = await service.generate_calculation_parts(
+        session, gateway, lesson, actor
     )
-    tokens_in = tokens_out = generated = 0
-    cost = 0
-    for segment in segments:
-        variant = segment.calculation_variant or {}
-        eligible = [
-            step
-            for step in variant.get("steps", [])
-            if not step.get("parts") and not step.get("pendingParts")
-        ]
-        if not eligible:
-            continue
-        result = await gateway.generate(
-            AiGenerationRequest(
-                requester_user_id=actor.id,
-                lesson_safety_context=_lesson_safety_context(
-                    lesson, segment, review_status="generation_pending_review"
-                ),
-                service=AiService.LESSON_GENERATION,
-                prompt_name="calculation_parts.default",
-                variables={
-                    "source_text": segment.body[:8000],
-                    "steps_json": json.dumps(
-                        [
-                            {
-                                "stepId": step.get("stepId"),
-                                "prompt": step.get("prompt"),
-                                "answer": step.get("answer"),
-                                "hint": step.get("hint"),
-                            }
-                            for step in eligible
-                        ]
-                    ),
-                },
-                max_output_tokens=2048,
-                timeout_seconds=90,
-                json_output=True,
-            )
-        )
-        if result.fallback_used or result.stop_reason == "max_tokens":
-            raise HTTPException(503, detail={"code": "calculation_parts_generation_unavailable"})
-        try:
-            payload = _json_payload(result.text)
-            proposals = payload["steps"]
-            if not isinstance(proposals, list):
-                raise ValueError
-            by_id = {str(item["stepId"]): item["parts"] for item in proposals}
-            if len(by_id) != len(proposals):
-                raise ValueError
-            allowed = {str(step.get("stepId")) for step in eligible}
-            if not set(by_id).issubset(allowed):
-                raise ValueError
-            for parts in by_id.values():
-                if (
-                    not isinstance(parts, list)
-                    or len(parts) > 8
-                    or any(
-                        not isinstance(part, str) or not part.strip() or len(part) > 300
-                        for part in parts
-                    )
-                ):
-                    raise ValueError
-        except (ValueError, KeyError, TypeError, DepthVariantError):
-            raise HTTPException(502, detail={"code": "calculation_parts_invalid_output"}) from None
-        updated = []
-        for raw in variant["steps"]:
-            step = dict(raw)
-            parts = by_id.get(str(step.get("stepId")), [])
-            if len(parts) >= 2:
-                step["pendingParts"] = [part.strip() for part in parts]
-                step["partsReviewStatus"] = "pending_review"
-                generated += 1
-            updated.append(step)
-        segment.calculation_variant = {**variant, "steps": updated}
-        audit = await session.get(AiGatewayCall, result.call_id)
-        if audit:
-            cost += audit.estimated_cost_usd
-        tokens_in += result.input_tokens
-        tokens_out += result.output_tokens
-    await session.commit()
     return CalculationPartsGenerationResponse(
         lesson_id=lesson.id,
         generated_step_count=generated,
@@ -1093,61 +803,11 @@ async def generate_calculation_parts(
 async def approve_calculation_parts(
     lesson_id: UUID,
     payload: GuidedStepsBulkReviewRequest,
-    principal: PrincipalDependency,
+    lesson_actor: LessonForReview,
     session: DatabaseSession,
 ):
-    lesson, actor = await _lesson_for_review(session, principal, lesson_id)
-    segments = list(
-        await session.scalars(
-            select(LessonSegment)
-            .where(
-                LessonSegment.lesson_id == lesson.id,
-            )
-            .order_by(LessonSegment.sequence_order)
-            .with_for_update()
-        )
-    )
-    material, _ = _calculation_parts_material(segments)
-    digest = _hash(material)
-    if digest != payload.expected_content_hash:
-        raise HTTPException(409, detail={"code": "review_content_changed"})
-    pending = any(
-        step.get("pendingParts")
-        for segment in segments
-        for step in (segment.calculation_variant or {}).get("steps", [])
-    )
-    if not pending:
-        raise HTTPException(409, detail={"code": "no_calculation_parts_to_approve"})
-    now = datetime.now(UTC)
-    reviewer_name = " ".join(part for part in (actor.first_name, actor.last_name) if part)
-    session.add(
-        LessonReviewSignoff(
-            lesson_id=lesson.id,
-            kind="calculation_parts",
-            approved_by=actor.id,
-            approved_by_name=reviewer_name or actor.email or str(actor.id),
-            approved_at=now,
-            content_hash=digest,
-            content_snapshot=material,
-        )
-    )
-    for segment in segments:
-        variant = segment.calculation_variant or {}
-        if not variant:
-            continue
-        changed = False
-        steps = []
-        for raw in variant.get("steps", []):
-            step = dict(raw)
-            parts = step.pop("pendingParts", None)
-            if parts:
-                step["parts"] = parts
-                step["partsReviewStatus"] = "approved"
-                changed = True
-            steps.append(step)
-        if changed:
-            segment.calculation_variant = {**variant, "steps": steps}
-    await session.commit()
+    lesson, actor = lesson_actor
+    await service.approve_calculation_parts(session, lesson, actor, payload)
     return await _review_result(session, lesson)
 
 
@@ -1155,19 +815,6 @@ class KeyPointAmendment(BaseModel):
     model_config = CAMEL_CONFIG
 
     text: Annotated[str, Field(min_length=1, max_length=400)]
-
-
-async def _key_point_rows(
-    session: AsyncSession,
-    lesson_id: UUID,
-) -> list[tuple[LessonKeyPoint, str | None]]:
-    rows = await session.execute(
-        select(LessonKeyPoint, LessonSegment.title)
-        .join(LessonSegment, LessonSegment.id == LessonKeyPoint.segment_id)
-        .where(LessonKeyPoint.lesson_id == lesson_id)
-        .order_by(LessonSegment.sequence_order, LessonKeyPoint.position)
-    )
-    return [(point, title) for point, title in rows.all()]
 
 
 def _view(point: LessonKeyPoint, segment_title: str | None) -> KeyPointResponse:
@@ -1204,35 +851,6 @@ def _review(
     )
 
 
-async def _lesson_for_review(
-    session: AsyncSession,
-    principal: PrincipalDependency,
-    lesson_id: UUID,
-) -> tuple[Lesson, User]:
-    actor = await require_school_actor(session, principal, roles=REVIEW_ROLES)
-    lesson = await session.get(Lesson, lesson_id, with_for_update=True)
-    if lesson is None or lesson.school_id != actor.school_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lesson not found")
-    return lesson, actor
-
-
-async def _point_for_review(
-    session: AsyncSession,
-    lesson: Lesson,
-    key_point_id: UUID,
-) -> LessonKeyPoint:
-    point = await session.get(LessonKeyPoint, key_point_id)
-    if point is None or point.lesson_id != lesson.id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Key point not found")
-    return point
-
-
-def _resolve(point: LessonKeyPoint, *, state: KeyPointReviewState, actor: User) -> None:
-    point.review_state = state
-    point.resolved_at = datetime.now(UTC)
-    point.resolved_by = actor.id
-
-
 @router.get("/lessons/{lesson_id}/review", response_model=LessonReviewResponse)
 async def read_lesson_review(
     lesson_id: UUID,
@@ -1258,16 +876,13 @@ async def read_lesson_review(
 async def accept_key_point(
     lesson_id: UUID,
     key_point_id: UUID,
-    principal: PrincipalDependency,
+    lesson_actor: LessonForReview,
     session: DatabaseSession,
 ) -> LessonReviewResponse:
     """A teacher read the point and let it stand."""
 
-    lesson, actor = await _lesson_for_review(session, principal, lesson_id)
-    point = await _point_for_review(session, lesson, key_point_id)
-    if point.review_state not in RESOLVED_STATES:
-        _resolve(point, state=KeyPointReviewState.ACCEPTED, actor=actor)
-        await session.commit()
+    lesson, actor = lesson_actor
+    await service.accept_key_point(session, lesson, actor, key_point_id)
     return await _review_result(session, lesson)
 
 
@@ -1327,21 +942,6 @@ async def remove_key_point(
     return await _review_result(session, lesson)
 
 
-async def _write_through(session: AsyncSession, point: LessonKeyPoint) -> None:
-    """Put the teacher's decision into the variant a child is served."""
-
-    segment = await session.get(LessonSegment, point.segment_id)
-    if segment is None:
-        return
-    points = await session.scalars(
-        select(LessonKeyPoint)
-        .where(LessonKeyPoint.segment_id == point.segment_id)
-        .order_by(LessonKeyPoint.position)
-    )
-    kept = [item.text for item in points if item.review_state is not KeyPointReviewState.REMOVED]
-    segment.text_variant = {**(segment.text_variant or {}), "keyPoints": kept}
-
-
 class BulkReviewRequest(BaseModel):
     model_config = CAMEL_CONFIG
 
@@ -1374,10 +974,6 @@ class RewriteEdit(BaseModel):
         if not value:
             raise ValueError("Rewrite wording cannot be blank.")
         return value
-
-
-def _hash(snapshot: Any) -> str:
-    return hashlib.sha256(json.dumps(snapshot, sort_keys=True, default=str).encode()).hexdigest()
 
 
 def _calculation_parts_material(segments):
@@ -1460,13 +1056,7 @@ def _current_signoff(record, material):
 
 
 async def _lesson_segments(session: AsyncSession, lesson_id: UUID) -> list[LessonSegment]:
-    return list(
-        await session.scalars(
-            select(LessonSegment)
-            .where(LessonSegment.lesson_id == lesson_id)
-            .order_by(LessonSegment.sequence_order, LessonSegment.id)
-        )
-    )
+    return await repositories.list_segments(session, lesson_id)
 
 
 async def _current_checks_signoff(
@@ -1474,16 +1064,7 @@ async def _current_checks_signoff(
 ) -> LessonReviewSignoff | None:
     """The checks sign-off that covers the lesson as it stands, if there is one."""
 
-    record = await session.scalar(
-        select(LessonReviewSignoff)
-        .where(
-            LessonReviewSignoff.lesson_id == lesson.id,
-            LessonReviewSignoff.kind == "checks",
-            LessonReviewSignoff.invalidated_at.is_(None),
-        )
-        .order_by(LessonReviewSignoff.approved_at.desc(), LessonReviewSignoff.id.desc())
-        .limit(1)
-    )
+    record = await repositories.latest_signoff(session, lesson.id, "checks", only_active=True)
     if record is None:
         return None
     material, _ = _checks_material(await _lesson_segments(session, lesson.id), lesson)
@@ -1491,53 +1072,8 @@ async def _current_checks_signoff(
 
 
 async def _invalidate_signoffs(session, lesson_id, kind):
-    await session.execute(
-        update(LessonReviewSignoff)
-        .where(
-            LessonReviewSignoff.lesson_id == lesson_id,
-            LessonReviewSignoff.kind == kind,
-            LessonReviewSignoff.invalidated_at.is_(None),
-        )
-        .values(invalidated_at=datetime.now(UTC))
-    )
+    await repositories.invalidate_signoffs(session, lesson_id, kind)
     forget_approvals(session, lesson_id)
-
-
-async def _review_material(session, lesson):
-    rows = await _key_point_rows(session, lesson.id)
-    segments = list(
-        await session.scalars(
-            select(LessonSegment)
-            .where(LessonSegment.lesson_id == lesson.id)
-            .order_by(LessonSegment.sequence_order, LessonSegment.id)
-        )
-    )
-    points = [
-        {
-            "id": str(point.id),
-            "segmentId": str(point.segment_id),
-            "text": point.text,
-            "source": point.source_text,
-            "omitted": point.review_state == KeyPointReviewState.REMOVED,
-        }
-        for point, _ in rows
-    ]
-    sources = [{"segmentId": str(segment.id), "body": segment.body} for segment in segments]
-    key_material = [*sources, *points]
-    rewrites = []
-    for segment in segments:
-        for kind in ("simplified", "expanded"):
-            item = (segment.depth_variants or {}).get(kind)
-            if isinstance(item, dict) and item.get("body"):
-                rewrites.append(
-                    {
-                        "segmentId": str(segment.id),
-                        "kind": kind,
-                        "body": item["body"],
-                        "source": segment.body,
-                    }
-                )
-    return rows, segments, key_material, rewrites
 
 
 def _checks_material(
@@ -1680,30 +1216,6 @@ def _forget_approvals_on_write(session, flush_context, instances) -> None:
             return
 
 
-def money(value: object) -> str:
-    """A cost as a plain decimal string, never in scientific notation.
-
-    str() on a Decimal uses exponent notation whenever the exponent makes it
-    shorter, so a zero cost quantised to eight places came out as "0E-8" and
-    a console rendered that to a teacher. Decimal keeps the arithmetic exact;
-    only the spelling changes here.
-    """
-    from decimal import Decimal, InvalidOperation
-
-    try:
-        amount = Decimal(str(value or 0))
-    except (InvalidOperation, ValueError):
-        return "0.00"
-    if amount == 0:
-        return "0.00"
-    # Trim the trailing zeros an 8-place column carries, but never below
-    # whole pennies, so a real cost still reads as money.
-    trimmed = amount.normalize()
-    if -trimmed.as_tuple().exponent < 2:
-        trimmed = trimmed.quantize(Decimal("0.01"))
-    return f"{trimmed:f}"
-
-
 async def _signed_off_by_its_own_learner(session, lesson) -> bool:
     """A /me learner's own lesson stands as signed off, with no teacher to sign.
 
@@ -1718,7 +1230,7 @@ async def _signed_off_by_its_own_learner(session, lesson) -> bool:
 
     if INDIVIDUAL_LESSONS_NEED_TEACHER_REVIEW or lesson is None or lesson.school_id is not None:
         return False
-    author = await session.get(User, lesson.created_by_user_id)
+    author = await repositories.get_user(session, lesson.created_by_user_id)
     return author is not None and author.account_type == "individual"
 
 
@@ -1733,14 +1245,8 @@ async def approved_check_ids(session: Any, lesson_id: Any) -> Any:
 async def _approved_check_ids(session, lesson_id):
     from nevo.api.lesson_contracts import checkpoint_payloads
 
-    segments = list(
-        await session.scalars(
-            select(LessonSegment)
-            .where(LessonSegment.lesson_id == lesson_id)
-            .order_by(LessonSegment.sequence_order, LessonSegment.id)
-        )
-    )
-    lesson = await session.get(Lesson, lesson_id)
+    segments = await repositories.list_segments(session, lesson_id)
+    lesson = await repositories.get_lesson(session, lesson_id)
     material, _ = _checks_material(segments, lesson)
     authored = {
         (str(segment_id), str(question["id"]))
@@ -1773,16 +1279,7 @@ async def _approved_check_ids(session, lesson_id):
         return authored
     if await _signed_off_by_its_own_learner(session, lesson):
         return authored | {(item["segmentId"], item["questionId"]) for item in material}
-    approval = await session.scalar(
-        select(LessonReviewSignoff)
-        .where(
-            LessonReviewSignoff.lesson_id == lesson_id,
-            LessonReviewSignoff.kind == "checks",
-            LessonReviewSignoff.invalidated_at.is_(None),
-        )
-        .order_by(LessonReviewSignoff.approved_at.desc(), LessonReviewSignoff.id.desc())
-        .limit(1)
-    )
+    approval = await repositories.latest_signoff(session, lesson_id, "checks", only_active=True)
     if approval is None:
         return authored
     # Against the same projection approve_all_checks hashed. SCRUM-308 took
@@ -1818,16 +1315,10 @@ async def approved_level_ids(session, lesson_id):
 
 
 async def _approved_level_ids(session, lesson_id):
-    lesson = await session.get(Lesson, lesson_id)
+    lesson = await repositories.get_lesson(session, lesson_id)
     if lesson is None:
         return set()
-    segments = list(
-        await session.scalars(
-            select(LessonSegment)
-            .where(LessonSegment.lesson_id == lesson_id)
-            .order_by(LessonSegment.sequence_order, LessonSegment.id)
-        )
-    )
+    segments = await repositories.list_segments(session, lesson_id)
     material, _ = _checks_material(segments, lesson)
     authored_levels = {
         (str(owner_id), str(question.get("id")))
@@ -1848,16 +1339,7 @@ async def _approved_level_ids(session, lesson_id):
             for item in material
             if item.get("masteryLevel") in {"knowledge", "application", "analysis"}
         }
-    approval = await session.scalar(
-        select(LessonReviewSignoff)
-        .where(
-            LessonReviewSignoff.lesson_id == lesson_id,
-            LessonReviewSignoff.kind == "checks",
-            LessonReviewSignoff.invalidated_at.is_(None),
-        )
-        .order_by(LessonReviewSignoff.approved_at.desc(), LessonReviewSignoff.id.desc())
-        .limit(1)
-    )
+    approval = await repositories.latest_signoff(session, lesson_id, "checks", only_active=True)
     # The same projection again, for the same reason.
     if approval is None or approval.content_hash not in checks_signoff_hashes(material):
         return authored_levels
@@ -1928,36 +1410,10 @@ async def review_complete_map(session, lesson_ids):
     """
     if not lesson_ids:
         return {}
-    lessons_by_id = {
-        lesson.id: lesson
-        for lesson in await session.scalars(select(Lesson).where(Lesson.id.in_(lesson_ids)))
-    }
-    segments_by_lesson = defaultdict(list)
-    for segment in await session.scalars(
-        select(LessonSegment)
-        .where(LessonSegment.lesson_id.in_(lesson_ids))
-        .order_by(LessonSegment.lesson_id, LessonSegment.sequence_order, LessonSegment.id)
-    ):
-        segments_by_lesson[segment.lesson_id].append(segment)
-    points_by_lesson = defaultdict(list)
-    for point in await session.scalars(
-        select(LessonKeyPoint)
-        .join(LessonSegment, LessonSegment.id == LessonKeyPoint.segment_id)
-        .where(LessonKeyPoint.lesson_id.in_(lesson_ids))
-        .order_by(LessonKeyPoint.lesson_id, LessonSegment.sequence_order, LessonKeyPoint.position)
-    ):
-        points_by_lesson[point.lesson_id].append(point)
-    approvals_by_lesson = defaultdict(dict)
-    for record in await session.scalars(
-        select(LessonReviewSignoff)
-        .where(LessonReviewSignoff.lesson_id.in_(lesson_ids))
-        .order_by(
-            LessonReviewSignoff.lesson_id,
-            LessonReviewSignoff.approved_at.desc(),
-            LessonReviewSignoff.id.desc(),
-        )
-    ):
-        approvals_by_lesson[record.lesson_id].setdefault(record.kind, record)
+    lessons_by_id = await repositories.lessons_by_id(session, lesson_ids)
+    segments_by_lesson = await repositories.segments_by_lesson(session, lesson_ids)
+    points_by_lesson = await repositories.points_by_lesson(session, lesson_ids)
+    approvals_by_lesson = await repositories.signoffs_by_lesson(session, lesson_ids)
     result = {}
     for lesson_id in lesson_ids:
         segments = segments_by_lesson[lesson_id]
@@ -2018,7 +1474,7 @@ async def _review_result(session, lesson):
     guided_material, guided_views, pending_guided_count = _guided_steps_material(segments)
     concept_names = {
         str(item.id): item.name
-        for item in await session.scalars(select(Concept).where(Concept.lesson_id == lesson.id))
+        for item in await repositories.list_concepts_for_lesson(session, lesson.id)
     }
     checks_material, check_views = _checks_material(segments, lesson, concept_names)
     calculation_material, calculation_views = _calculation_parts_material(segments)
@@ -2031,6 +1487,10 @@ async def _review_result(session, lesson):
         "calculation_parts": _hash(calculation_material),
     }
     approvals = {}
+    # Left as a direct query (not a repositories.* call): it is a join against
+    # DeferredLessonMedia filtered by reviewable_media(), both owned by
+    # nevo.api.deferred_media, so extracting it would mean reaching into that
+    # module's own persistence rather than this one's.
     media_rows = await session.execute(
         select(DeferredLessonMedia, LessonSegment)
         .join(LessonSegment, LessonSegment.id == DeferredLessonMedia.segment_id)
@@ -2042,11 +1502,7 @@ async def _review_result(session, lesson):
         summary=await media_summary(session, lesson.id),
         items=[media_view(job, segment) for job, segment in media_rows],
     )
-    for record in await session.scalars(
-        select(LessonReviewSignoff)
-        .where(LessonReviewSignoff.lesson_id == lesson.id)
-        .order_by(LessonReviewSignoff.approved_at.desc(), LessonReviewSignoff.id.desc())
-    ):
+    for record in await repositories.list_signoffs(session, lesson.id):
         approvals.setdefault(
             record.kind,
             ReviewSignoffResponse(
@@ -2157,124 +1613,6 @@ async def _review_result(session, lesson):
     )
 
 
-async def _bulk_approve(session, lesson, actor, payload, kind):
-    rows, segments, points, rewrites = await _review_material(session, lesson)
-    if lesson.status not in {"completed", "completed_with_review"} or not segments:
-        raise HTTPException(
-            409,
-            detail={
-                "code": "lesson_not_ready_for_review",
-                "message": "Wait for the lesson to finish processing before approving.",
-            },
-        )
-    material = points if kind == "key_points" else rewrites
-    digest = _hash(material)
-    if digest != payload.expected_content_hash:
-        raise HTTPException(
-            409,
-            detail={
-                "code": "review_content_changed",
-                "message": "The lesson changed. Read it again before approving.",
-            },
-        )
-    if kind == "key_points" and any(
-        not any(point.segment_id == segment.id for point, _ in rows) for segment in segments
-    ):
-        raise HTTPException(
-            409,
-            detail={
-                "code": "key_point_decision_required",
-                "message": "Add or omit each missing key point before approving.",
-            },
-        )
-    if kind == "rewrites" and not rewrites:
-        raise HTTPException(
-            409,
-            detail={
-                "code": "no_rewrites_to_approve",
-                "message": "This lesson has no rewrites to approve.",
-            },
-        )
-    if kind == "rewrites":
-        from nevo.api.lesson_contracts import depth_retains_key_terms
-
-        invalid = [
-            {"segmentId": str(segment.id), "variant": key}
-            for segment in segments
-            for key in ("simplified", "expanded")
-            if isinstance(item := (segment.depth_variants or {}).get(key), dict)
-            and item.get("body")
-            and not depth_retains_key_terms(item, segment.text_variant)
-        ]
-        if invalid:
-            raise HTTPException(
-                409,
-                detail={
-                    "code": "rewrite_missing_key_terms",
-                    "message": (
-                        "Edit the listed rewrites so they retain the lesson's key "
-                        "terms before approval."
-                    ),
-                    "rewrites": invalid,
-                },
-            )
-    latest = await session.scalar(
-        select(LessonReviewSignoff)
-        .where(LessonReviewSignoff.lesson_id == lesson.id, LessonReviewSignoff.kind == kind)
-        .order_by(LessonReviewSignoff.approved_at.desc(), LessonReviewSignoff.id.desc())
-        .limit(1)
-    )
-    now = datetime.now(UTC)
-    reuse = (
-        latest is not None
-        and latest.content_hash == digest
-        and latest.approved_by == actor.id
-        and latest.invalidated_at is None
-    )
-    if not reuse:
-        session.add(
-            LessonReviewSignoff(
-                lesson_id=lesson.id,
-                kind=kind,
-                approved_by=actor.id,
-                approved_by_name=" ".join(
-                    part for part in (actor.first_name, actor.last_name) if part
-                )
-                or actor.email
-                or str(actor.id),
-                approved_at=now,
-                content_hash=digest,
-                content_snapshot=material,
-            )
-        )
-    else:
-        now = latest.approved_at
-    reviewer = latest.approved_by if reuse else actor.id
-    if kind == "key_points":
-        for point, _ in rows:
-            if point.review_state != KeyPointReviewState.REMOVED:
-                point.review_state = (
-                    KeyPointReviewState.AMENDED
-                    if point.amended_text
-                    else KeyPointReviewState.ACCEPTED
-                )
-                point.resolved_by, point.resolved_at = reviewer, now
-    else:
-        for segment in segments:
-            variants = dict(segment.depth_variants or {})
-            for key in ("simplified", "expanded"):
-                if isinstance(variants.get(key), dict) and variants[key].get("body"):
-                    variants[key] = {
-                        **variants[key],
-                        "reviewStatus": "approved",
-                        "reviewedBy": str(reviewer),
-                        "reviewedAt": now.isoformat(),
-                    }
-            segment.depth_variants = variants
-    await session.commit()
-    return await _review_result(session, lesson)
-
-
 @router.post(
     "/lessons/{lesson_id}/key-points/approve-all",
     response_model=LessonReviewResponse,
@@ -2283,12 +1621,13 @@ async def _bulk_approve(session, lesson, actor, payload, kind):
 async def approve_all_key_points(
     lesson_id: UUID,
     payload: BulkReviewRequest,
-    principal: PrincipalDependency,
+    lesson_actor: LessonForReview,
     session: DatabaseSession,
 ):
     """One professional sign-off over the lesson's complete key-point set."""
-    lesson, actor = await _lesson_for_review(session, principal, lesson_id)
-    return await _bulk_approve(session, lesson, actor, payload, "key_points")
+    lesson, actor = lesson_actor
+    await service.bulk_approve(session, lesson, actor, payload, "key_points")
+    return await _review_result(session, lesson)
 
 
 @router.post(
@@ -2299,12 +1638,13 @@ async def approve_all_key_points(
 async def approve_all_rewrites(
     lesson_id: UUID,
     payload: BulkReviewRequest,
-    principal: PrincipalDependency,
+    lesson_actor: LessonForReview,
     session: DatabaseSession,
 ):
     """One sign-off over all existing Simplify/Expand rewrites; no generation."""
-    lesson, actor = await _lesson_for_review(session, principal, lesson_id)
-    return await _bulk_approve(session, lesson, actor, payload, "rewrites")
+    lesson, actor = lesson_actor
+    await service.bulk_approve(session, lesson, actor, payload, "rewrites")
+    return await _review_result(session, lesson)
 
 
 @router.post(
@@ -2325,14 +1665,7 @@ async def approve_all_checks(
     current_review = await _review_result(session, lesson)
     if not current_review.key_point_approval or not current_review.key_point_approval.current:
         raise HTTPException(409, detail={"code": "key_points_approval_required"})
-    segments = list(
-        await session.scalars(
-            select(LessonSegment)
-            .where(LessonSegment.lesson_id == lesson.id)
-            .order_by(LessonSegment.sequence_order, LessonSegment.id)
-            .with_for_update()
-        )
-    )
+    segments = await repositories.list_segments(session, lesson.id, for_update=True)
     material, _ = _checks_material(segments, lesson)
     # Hashed and stored without the mastery level, so a later level
     # correction is an edit rather than a change that revokes this.
@@ -2347,16 +1680,15 @@ async def approve_all_checks(
     ):
         raise HTTPException(409, detail={"code": "unmarkable_check"})
     reviewer_name = " ".join(part for part in (actor.first_name, actor.last_name) if part)
-    session.add(
-        LessonReviewSignoff(
-            lesson_id=lesson.id,
-            kind="checks",
-            approved_by=actor.id,
-            approved_by_name=reviewer_name or actor.email or str(actor.id),
-            approved_at=datetime.now(UTC),
-            content_hash=digest,
-            content_snapshot=signoff_material,
-        )
+    await repositories.create_signoff(
+        session,
+        lesson_id=lesson.id,
+        kind="checks",
+        approved_by=actor.id,
+        approved_by_name=reviewer_name or actor.email or str(actor.id),
+        approved_at=datetime.now(UTC),
+        content_hash=digest,
+        content_snapshot=signoff_material,
     )
     await session.commit()
     return await _review_result(session, lesson)
@@ -2370,91 +1702,13 @@ async def approve_all_checks(
 async def approve_all_guided_steps(
     lesson_id: UUID,
     payload: GuidedStepsBulkReviewRequest,
-    principal: PrincipalDependency,
+    lesson_actor: LessonForReview,
     session: DatabaseSession,
 ) -> LessonReviewResponse:
     """Teacher sign-off over all generated, answer-bearing guided steps."""
 
-    lesson, actor = await _lesson_for_review(session, principal, lesson_id)
-    segments = list(
-        await session.scalars(
-            select(LessonSegment)
-            .where(LessonSegment.lesson_id == lesson.id)
-            .order_by(LessonSegment.sequence_order, LessonSegment.id)
-            .with_for_update()
-        )
-    )
-    material, _, pending_count = _guided_steps_material(segments)
-    digest = _hash(material)
-    if digest != payload.expected_content_hash:
-        raise HTTPException(
-            409,
-            detail={
-                "code": "review_content_changed",
-                "message": "The lesson changed. Read the guided steps again before approving.",
-            },
-        )
-    if not material:
-        raise HTTPException(
-            409,
-            detail={
-                "code": "no_guided_steps_to_approve",
-                "message": "This lesson has no generated guided steps awaiting review.",
-            },
-        )
-    latest = await session.scalar(
-        select(LessonReviewSignoff)
-        .where(
-            LessonReviewSignoff.lesson_id == lesson.id,
-            LessonReviewSignoff.kind == "guided_steps",
-        )
-        .order_by(LessonReviewSignoff.approved_at.desc(), LessonReviewSignoff.id.desc())
-        .limit(1)
-    )
-    now = datetime.now(UTC)
-    if pending_count:
-        reviewer_name = (
-            " ".join(part for part in (actor.first_name, actor.last_name) if part)
-            or actor.email
-            or str(actor.id)
-        )
-        session.add(
-            LessonReviewSignoff(
-                lesson_id=lesson.id,
-                kind="guided_steps",
-                approved_by=actor.id,
-                approved_by_name=reviewer_name,
-                approved_at=now,
-                content_hash=digest,
-                content_snapshot=material,
-            )
-        )
-        for segment in segments:
-            checkpoints = [dict(question) for question in segment.comprehension_checkpoints or []]
-            changed = False
-            for question in checkpoints:
-                pending_steps = question.pop("pendingGuidedSteps", None)
-                if pending_steps:
-                    question["guidedSteps"] = pending_steps
-                    question["guidedStepsReviewStatus"] = "approved"
-                    changed = True
-                elif (
-                    question.get("guidedSteps")
-                    and question.get("guidedStepsReviewStatus") == "pending_review"
-                ):
-                    question["guidedStepsReviewStatus"] = "approved"
-                    changed = True
-            if changed:
-                segment.comprehension_checkpoints = checkpoints
-    elif latest is None or latest.content_hash != digest or latest.invalidated_at is not None:
-        raise HTTPException(
-            409,
-            detail={
-                "code": "guided_steps_already_reviewed",
-                "message": "These guided steps were already reviewed; refresh the lesson review.",
-            },
-        )
-    await session.commit()
+    lesson, actor = lesson_actor
+    await service.approve_all_guided_steps(session, lesson, actor, payload)
     return await _review_result(session, lesson)
 
 
@@ -2472,12 +1726,10 @@ async def resolve_missing_key_point(
 ):
     """Persist an authored point or an explicit omission where extraction found none."""
     lesson, actor = await _lesson_for_review(session, principal, lesson_id)
-    segment = await session.get(LessonSegment, segment_id)
+    segment = await repositories.get_segment(session, segment_id)
     if not segment or segment.lesson_id != lesson.id:
         raise HTTPException(404, detail="Segment not found")
-    points = list(
-        await session.scalars(select(LessonKeyPoint).where(LessonKeyPoint.segment_id == segment.id))
-    )
+    points = await repositories.list_key_points_for_segment(session, segment.id)
     if any(point.extracted_text for point in points):
         raise HTTPException(
             409,
@@ -2489,7 +1741,8 @@ async def resolve_missing_key_point(
     point = (
         points[0]
         if points
-        else LessonKeyPoint(
+        else await repositories.create_key_point(
+            session,
             lesson_id=lesson.id,
             segment_id=segment.id,
             position=0,
@@ -2533,7 +1786,7 @@ async def edit_rewrite(
 ):
     """Save wording as pending; only the lesson-wide act approves it."""
     lesson, actor = await _lesson_for_review(session, principal, lesson_id)
-    segment = await session.get(LessonSegment, segment_id)
+    segment = await repositories.get_segment(session, segment_id)
     if not segment or segment.lesson_id != lesson.id:
         raise HTTPException(404, detail="Segment not found")
     variants = dict(segment.depth_variants or {})
@@ -2569,26 +1822,3 @@ async def edit_rewrite(
         segment.depth_variants = variants
         await session.commit()
     return await _review_result(session, lesson)
-
-
-async def outstanding_key_points(
-    session: AsyncSession,
-    lesson_ids: list[UUID],
-) -> dict[UUID, int]:
-    """How many points each lesson is still waiting on.
-
-    Shared with the assignment gate, so "ready" means the same thing to the
-    screen that counts down and to the endpoint that refuses.
-    """
-
-    if not lesson_ids:
-        return {}
-    rows = await session.execute(
-        select(LessonKeyPoint.lesson_id, func.count(LessonKeyPoint.id))
-        .where(
-            LessonKeyPoint.lesson_id.in_(lesson_ids),
-            LessonKeyPoint.review_state == KeyPointReviewState.UNSURE,
-        )
-        .group_by(LessonKeyPoint.lesson_id)
-    )
-    return dict(rows.all())  # type: ignore[arg-type]

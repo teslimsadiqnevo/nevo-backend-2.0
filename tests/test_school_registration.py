@@ -6,7 +6,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from nevo.api.dependencies import database_session
-from nevo.api.product_auth import router
+from nevo.api.product_auth import get_school_registration_service, router
+from nevo.school_registration.service import SchoolRegistrationService
 
 
 class RefusingSession:
@@ -16,10 +17,20 @@ class RefusingSession:
         raise AssertionError(f"registration reached the database via {name}()")
 
 
+class RefusingRepository:
+    """Stands in for the registration repository used by the real service."""
+
+    def __getattr__(self, name: str) -> Any:
+        raise AssertionError(f"registration reached the repository via {name}()")
+
+
 def client() -> TestClient:
     app = FastAPI()
     app.include_router(router)
     app.dependency_overrides[database_session] = RefusingSession
+    app.dependency_overrides[get_school_registration_service] = lambda: SchoolRegistrationService(
+        repository=RefusingRepository()
+    )
     return TestClient(app)
 
 

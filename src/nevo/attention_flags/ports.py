@@ -40,3 +40,10 @@ class AttentionFlagRepository(Protocol):
         teacher_note: str,
         attention_flag_id: UUID | None = None,
     ) -> UUID: ...
+
+    async def recent_recommendations(
+        self,
+        *,
+        student_id: UUID,
+        limit: int,
+    ) -> list[InterventionRecommendationRecord]: ...

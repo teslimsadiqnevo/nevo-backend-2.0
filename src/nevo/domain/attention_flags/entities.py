@@ -47,6 +47,7 @@ class InterventionRecommendationRecord:
     recommendation_text: str
     ai_gateway_call_id: UUID | None
     lesson_id: UUID | None = None
+    generated_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

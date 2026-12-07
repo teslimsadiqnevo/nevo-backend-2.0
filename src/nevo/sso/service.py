@@ -22,6 +22,8 @@ from nevo.domain.sso.entities import (
     SsoConnectionHealth,
     SsoDataFlowCategory,
     SsoDisconnection,
+    SsoImportConfigRecord,
+    SsoImportProviderStatus,
     SsoLoginResult,
     SsoProviderIdentity,
     SsoReauthorisation,
@@ -79,6 +81,11 @@ class SsoRepository(Protocol):
         school_id: UUID,
         provider: SsoProvider | None = None,
     ) -> SsoSchoolConfig | None: ...
+
+    async def import_configs_for_school(
+        self,
+        school_id: UUID,
+    ) -> dict[SsoProvider, SsoImportConfigRecord]: ...
 
     async def connection_health(
         self,
@@ -391,6 +398,43 @@ class SsoService:
         except LookupError:
             return False
         return self._provider(provider).cloud_files_ready(config=self._provider_config(config))
+
+    async def import_config(self, *, school_id: UUID) -> tuple[SsoImportProviderStatus, ...]:
+        """Describe provider setup for the cloud-import picker.
+
+        Selection itself is served through ``list_files``/``download_file``,
+        so this never hands back a provider token or client secret.
+        """
+        records = await self._repository.import_configs_for_school(school_id)
+        statuses: list[SsoImportProviderStatus] = []
+        for provider in (SsoProvider.GOOGLE, SsoProvider.MICROSOFT):
+            record = records.get(provider)
+            configured = bool(
+                record
+                and record.enabled
+                and record.connection_status is SsoConnectionStatus.CONNECTED
+            )
+            picker_ready = configured and await self.cloud_files_ready(
+                school_id=school_id, provider=provider
+            )
+            statuses.append(
+                SsoImportProviderStatus(
+                    provider=provider,
+                    configured=configured,
+                    picker_ready=picker_ready,
+                    client_id=record.client_id if record else None,
+                    reason=(
+                        None
+                        if picker_ready
+                        else (
+                            "Provider file access needs attention"
+                            if configured
+                            else "This provider is not connected for the school"
+                        )
+                    ),
+                )
+            )
+        return tuple(statuses)
 
     async def sync_history(
         self,

@@ -33,6 +33,7 @@ from nevo.domain.sso.entities import (
     RosterSyncRunView,
     SsoConnectionHealth,
     SsoDisconnection,
+    SsoImportConfigRecord,
     SsoProviderIdentity,
     SsoSchoolConfig,
 )
@@ -88,6 +89,26 @@ class SqlAlchemySsoRepository:
         if record is None:
             return None
         return _school_config(record)
+
+    async def import_configs_for_school(
+        self,
+        school_id: UUID,
+    ) -> dict[SsoProvider, SsoImportConfigRecord]:
+        async with self._sessions() as session:
+            records = await session.scalars(
+                select(SchoolSsoConfiguration).where(
+                    SchoolSsoConfiguration.school_id == school_id
+                )
+            )
+            return {
+                record.provider: SsoImportConfigRecord(
+                    provider=record.provider,
+                    enabled=record.enabled,
+                    connection_status=record.connection_status,
+                    client_id=record.client_id,
+                )
+                for record in records
+            }
 
     async def connection_health(
         self,

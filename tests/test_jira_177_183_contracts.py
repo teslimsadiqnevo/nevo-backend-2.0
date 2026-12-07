@@ -6,11 +6,6 @@ import inspect
 
 from nevo.api.auth import SessionResponse
 from nevo.api.lesson_contracts import CalculationVariant
-from nevo.api.product_auth import (
-    SHARED_DEVICE_AVATARS,
-    SHARED_DEVICE_COLOURWAYS,
-    SHARED_DEVICE_SHAPES,
-)
 from nevo.api.product_learning import ProgressWrite, save_lesson_progress
 from nevo.api.response_models import (
     LessonProgressResponse,
@@ -19,6 +14,11 @@ from nevo.api.response_models import (
 )
 from nevo.content_parsing.service import _validated_calculation_variant
 from nevo.db.base import Base
+from nevo.shared_devices.repositories import (
+    SHARED_DEVICE_AVATARS,
+    SHARED_DEVICE_COLOURWAYS,
+    SHARED_DEVICE_SHAPES,
+)
 
 
 def calculation() -> dict[str, object]:

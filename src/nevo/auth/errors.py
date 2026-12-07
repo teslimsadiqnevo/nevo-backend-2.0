@@ -69,6 +69,16 @@ class SessionReplacedError(InvalidSessionError):
     public_message = "You logged in on another device, your progress has been saved."
 
 
+class CurrentPasswordIncorrectError(AuthError):
+    code = "current_password_incorrect"
+    public_message = "The current password did not match."
+
+
+class ResetLinkInvalidError(AuthError):
+    code = "reset_link_invalid"
+    public_message = "Reset link is invalid or expired"
+
+
 class SchoolCodeRequiredError(AuthError):
     code = "school_code_required"
     public_message = (

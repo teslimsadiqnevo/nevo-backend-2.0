@@ -25,6 +25,7 @@ from nevo.notifications.email import (
     EmailSettings,
     ResendEmailDelivery,
 )
+from nevo.school_registration.repositories import SqlAlchemySchoolRegistrationRepository
 
 
 class _Unreachable:
@@ -87,7 +88,9 @@ def test_the_confirmation_email_is_sent_off_the_request() -> None:
 
 
 def test_a_blank_admin_name_is_a_client_mistake_not_a_crash() -> None:
-    source = inspect.getsource(register_school)
+    source = inspect.getsource(register_school) + inspect.getsource(
+        SqlAlchemySchoolRegistrationRepository.register
+    )
 
     # "".split() is [], and names[0] on that is an IndexError reported as a
     # 500 for something the client got wrong.

@@ -10,6 +10,7 @@ from nevo.domain.attention_flags.entities import (
     AttentionFlagDraft,
     AttentionFlagOutcome,
     AttentionFlagRecord,
+    InterventionRecommendationRecord,
     SessionEngagementSnapshot,
 )
 from nevo.domain.attention_flags.vocabulary import AttentionFlagType
@@ -88,6 +89,14 @@ class AttentionFlagDetectionService:
             flag_type=flag.flag_type,
             status="flagged",
         )
+
+    async def recent_recommendations(
+        self,
+        *,
+        student_id: UUID,
+        limit: int = 20,
+    ) -> list[InterventionRecommendationRecord]:
+        return await self._repository.recent_recommendations(student_id=student_id, limit=limit)
 
     async def escalate_to_support(
         self,

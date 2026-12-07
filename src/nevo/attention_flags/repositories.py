@@ -161,7 +161,36 @@ class SqlAlchemyAttentionFlagRepository:
                 recommendation_text=record.recommendation_text,
                 ai_gateway_call_id=record.ai_gateway_call_id,
                 lesson_id=record.lesson_id,
+                generated_at=record.generated_at,
             )
+
+    async def recent_recommendations(
+        self,
+        *,
+        student_id: UUID,
+        limit: int,
+    ) -> list[InterventionRecommendationRecord]:
+        async with self._sessions() as session:
+            rows = (
+                await session.scalars(
+                    select(InterventionRecommendation)
+                    .where(InterventionRecommendation.student_id == student_id)
+                    .order_by(InterventionRecommendation.generated_at.desc())
+                    .limit(limit)
+                )
+            ).all()
+            return [
+                InterventionRecommendationRecord(
+                    id=row.id,
+                    attention_flag_id=row.attention_flag_id,
+                    student_id=row.student_id,
+                    recommendation_text=row.recommendation_text,
+                    ai_gateway_call_id=row.ai_gateway_call_id,
+                    lesson_id=row.lesson_id,
+                    generated_at=row.generated_at,
+                )
+                for row in rows
+            ]
 
     async def create_escalation(
         self,

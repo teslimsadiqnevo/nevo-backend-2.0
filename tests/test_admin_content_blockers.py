@@ -307,7 +307,7 @@ def test_both_settings_paths_merge_rather_than_replace() -> None:
     """They wrote to the same column with different rules: one merged, the
     other replaced. A client using the replacing one erased every key the
     other had set."""
-    from nevo.api.product_admin import merge_preferences
+    from nevo.personal_settings.service import merge_preferences
 
     stored = {"theme": "dark", "reduceMotion": True}
 

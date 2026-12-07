@@ -4,7 +4,7 @@ import secrets
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from typing import Annotated, Literal
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fastapi import (
     APIRouter,
@@ -16,8 +16,7 @@ from fastapi import (
     status,
 )
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
-from sqlalchemy import and_, delete, func, insert, or_, select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.api.auth import (
@@ -28,10 +27,11 @@ from nevo.api.auth import (
     SessionResponse,
     StudentPin,
     client_ip,
+    public_auth_error,
 )
 from nevo.api.consent import ConsentServiceDependency
 from nevo.api.dependencies import DatabaseSession
-from nevo.api.product_common import actor_user, covered_by_a_current_invoice, require_school_actor
+from nevo.api.product_common import actor_user, require_school_actor
 from nevo.api.response_models import (
     AuthSessionRecordResponse,
     BulkInvitationResponse,
@@ -42,6 +42,7 @@ from nevo.api.response_models import (
     SchoolCodeResponse,
 )
 from nevo.auth.config import AuthSettings
+from nevo.auth.errors import AuthError, RateLimitExceededError
 from nevo.auth.parent_codes import ParentLoginCodes
 from nevo.auth.security import Argon2idCredentialHasher
 from nevo.consent.errors import ConsentError
@@ -52,31 +53,21 @@ from nevo.db.models.account import (
     StudentClassEnrollment,
     User,
 )
-from nevo.db.models.auth import AuthLoginAttempt, AuthSession
-from nevo.db.models.frontend_support import Notification, PasswordResetToken
 from nevo.db.models.invitation_class import SchoolInvitationClass
-from nevo.db.models.permission import Admin, AdminScopeAssignment, LearningSupportGrant
-from nevo.db.models.product import (
-    SchoolInvitation,
-    SharedDeviceProfile,
-    StudentOnboardingGrant,
-)
+from nevo.db.models.product import SchoolInvitation
 from nevo.db.models.subject import SchoolSubject
 from nevo.db.models.teacher_assignment import TeacherClassAssignment
 from nevo.domain.accounts.age_bands import band_for_age
-from nevo.domain.accounts.codes import new_school_code
 from nevo.domain.accounts.vocabulary import (
     AuthMethod,
     ConsentStatus,
     ConsentType,
     InvitableRole,
-    NotificationType,
     UserRole,
     UserStatus,
 )
 from nevo.domain.consent.entities import ConsentActor, ParentAccount
 from nevo.domain.consent.vocabulary import ParentContactMethod, ParentRightType
-from nevo.domain.permissions.vocabulary import AdminAccessLevel, PermissionScope
 from nevo.domain.teacher_assignments.vocabulary import (
     TeacherAssignmentRole,
     TeacherAssignmentSource,
@@ -85,52 +76,23 @@ from nevo.notifications.branding import render_email
 from nevo.notifications.email import EmailDeliveryUnavailableError, ResendEmailDelivery
 from nevo.notifications.links import join_url
 from nevo.ops.background import spawn
+from nevo.pin_change.errors import CurrentPinRequiredError, OnboardingTokenInvalidError
+from nevo.pin_change.service import PinChangeService
+from nevo.pin_reset.service import PinResetService
+from nevo.school_registration.errors import EmailAlreadyRegisteredError
+from nevo.school_registration.service import SchoolRegistrationService
+from nevo.schools.service import SchoolLookupService
+from nevo.shared_devices.errors import (
+    ForeignDeviceError,
+    MissingLoginIdentifierError,
+    StudentsNotFoundError,
+)
+from nevo.shared_devices.repositories import SHARED_DEVICE_COLOURWAYS, SHARED_DEVICE_SHAPES
+from nevo.shared_devices.service import SharedDeviceService
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1", tags=["product access"])
-
-PIN_CHANGE_MAX_ATTEMPTS = 5
-PIN_CHANGE_WINDOW = timedelta(minutes=15)
-
-
-def _pin_change_digest(prefix: str, value: object) -> str:
-    return hashlib.sha256(f"pin-change:{prefix}:{value}".encode()).hexdigest()
-
-
-async def _pin_change_pause(
-    session: DatabaseSession,
-    identity_digest: str,
-    ip_digest: str,
-) -> tuple[int, datetime | None]:
-    cutoff = datetime.now(UTC) - PIN_CHANGE_WINDOW
-    row = (
-        await session.execute(
-            select(func.count(), func.min(AuthLoginAttempt.occurred_at)).where(
-                AuthLoginAttempt.succeeded.is_(False),
-                AuthLoginAttempt.occurred_at >= cutoff,
-                or_(
-                    AuthLoginAttempt.identity_digest == identity_digest,
-                    AuthLoginAttempt.ip_digest == ip_digest,
-                ),
-            )
-        )
-    ).one()
-    return int(row[0] or 0), row[1]
-
-
-def _pin_change_throttled(retry_at: datetime) -> HTTPException:
-    retry_seconds = max(1, int((retry_at - datetime.now(UTC)).total_seconds()) + 1)
-    return HTTPException(
-        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-        detail={
-            "code": "too_many_attempts",
-            "message": "Too many attempts. Please wait before trying again.",
-            "retryAt": retry_at.isoformat(),
-        },
-        headers={"Retry-After": str(retry_seconds)},
-    )
-
 
 def get_parent_login_codes(request: Request) -> ParentLoginCodes:
     codes = getattr(request.app.state, "parent_login_codes", None)
@@ -148,6 +110,101 @@ def get_parent_login_codes(request: Request) -> ParentLoginCodes:
 ParentLoginCodesDependency = Annotated[
     ParentLoginCodes,
     Depends(get_parent_login_codes),
+]
+
+
+def get_school_lookup_service(request: Request) -> SchoolLookupService:
+    service = getattr(request.app.state, "school_lookup_service", None)
+    if not isinstance(service, SchoolLookupService):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "service_unavailable",
+                "message": "School lookup is temporarily unavailable.",
+            },
+        )
+    return service
+
+
+SchoolLookupServiceDependency = Annotated[
+    SchoolLookupService,
+    Depends(get_school_lookup_service),
+]
+
+
+def get_shared_device_service(request: Request) -> SharedDeviceService:
+    service = getattr(request.app.state, "shared_device_service", None)
+    if not isinstance(service, SharedDeviceService):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "service_unavailable",
+                "message": "Shared device sign-in is temporarily unavailable.",
+            },
+        )
+    return service
+
+
+SharedDeviceServiceDependency = Annotated[
+    SharedDeviceService,
+    Depends(get_shared_device_service),
+]
+
+
+def get_pin_reset_service(request: Request) -> PinResetService:
+    service = getattr(request.app.state, "pin_reset_service", None)
+    if not isinstance(service, PinResetService):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "service_unavailable",
+                "message": "PIN reset is temporarily unavailable.",
+            },
+        )
+    return service
+
+
+PinResetServiceDependency = Annotated[
+    PinResetService,
+    Depends(get_pin_reset_service),
+]
+
+
+def get_school_registration_service(request: Request) -> SchoolRegistrationService:
+    service = getattr(request.app.state, "school_registration_service", None)
+    if not isinstance(service, SchoolRegistrationService):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "service_unavailable",
+                "message": "School registration is temporarily unavailable.",
+            },
+        )
+    return service
+
+
+SchoolRegistrationServiceDependency = Annotated[
+    SchoolRegistrationService,
+    Depends(get_school_registration_service),
+]
+
+
+def get_pin_change_service(request: Request) -> PinChangeService:
+    service = getattr(request.app.state, "pin_change_service", None)
+    if not isinstance(service, PinChangeService):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "service_unavailable",
+                "message": "PIN sign-in is temporarily unavailable.",
+            },
+        )
+    return service
+
+
+PinChangeServiceDependency = Annotated[
+    PinChangeService,
+    Depends(get_pin_change_service),
 ]
 
 
@@ -303,13 +360,6 @@ class ParentRightRequest(BaseModel):
     reason: str | None = Field(default=None, max_length=2000)
 
 
-SHARED_DEVICE_SHAPES = ("circle", "triangle", "diamond", "square", "hexagon", "star")
-SHARED_DEVICE_COLOURWAYS = ("navy", "near_black", "cream_elevated")
-SHARED_DEVICE_AVATARS = tuple(
-    (shape, colourway) for shape in SHARED_DEVICE_SHAPES for colourway in SHARED_DEVICE_COLOURWAYS
-)
-
-
 class SharedDeviceProvisionRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
@@ -355,6 +405,7 @@ async def provision_shared_device_profiles(
     payload: SharedDeviceProvisionRequest,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    shared_devices: SharedDeviceServiceDependency,
 ) -> dict[str, object]:
     """Assign non-colliding sign-in tiles before a tablet is handed over."""
 
@@ -363,98 +414,38 @@ async def provision_shared_device_profiles(
         principal,
         roles={UserRole.TEACHER, UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN},
     )
-    students = (
-        await session.scalars(
-            select(User).where(
-                User.id.in_(payload.student_ids),
-                User.school_id == actor.school_id,
-                User.role == UserRole.STUDENT,
-                User.status == UserStatus.ACTIVE,
-            )
-        )
-    ).all()
-    students_by_id = {student.id: student for student in students}
-    if set(students_by_id) != set(payload.student_ids):
-        raise HTTPException(status_code=404, detail="One or more students were not found")
-    if any(student.login_identifier is None for student in students):
-        raise HTTPException(status_code=409, detail="Every device profile needs a login identifier")
-
-    foreign_device = await session.scalar(
-        select(SharedDeviceProfile.id).where(
-            SharedDeviceProfile.device_id == device_id,
-            SharedDeviceProfile.school_id != actor.school_id,
-        )
-    )
-    if foreign_device is not None:
-        # Do not reveal that another school has provisioned this identifier.
-        raise HTTPException(status_code=404, detail="Shared device not found")
-
-    existing = (
-        await session.scalars(
-            select(SharedDeviceProfile).where(
-                SharedDeviceProfile.device_id == device_id,
-                SharedDeviceProfile.school_id == actor.school_id,
-            )
-        )
-    ).all()
-    requested = set(payload.student_ids)
-    await session.execute(
-        delete(SharedDeviceProfile).where(
-            SharedDeviceProfile.device_id == device_id,
-            SharedDeviceProfile.school_id == actor.school_id,
-            SharedDeviceProfile.student_id.not_in(requested),
-        )
-    )
-    retained = {item.student_id: item for item in existing if item.student_id in requested}
-    # SCRUM-314: the avatar belongs to the child. A child who already has one
-    # keeps it here, so their identity does not change when they pick up a
-    # different tablet, and the collision rule applies only where it is
-    # useful - choosing one for a child who has none yet, excluding what the
-    # other children on this tablet already hold.
-    students = {
-        student.id: student
-        for student in await session.scalars(select(User).where(User.id.in_(requested)))
-    }
-    taken = {
-        (student.avatar_shape, student.avatar_colourway)
-        for student in students.values()
-        if student.avatar_shape and student.avatar_colourway
-    }
-    unclaimed = iter(combo for combo in SHARED_DEVICE_AVATARS if combo not in taken)
-    for student_id in payload.student_ids:
-        student = students.get(student_id)
-        if student is None:
-            continue
-        if not (student.avatar_shape and student.avatar_colourway):
-            student.avatar_shape, student.avatar_colourway = next(unclaimed)
-        if student_id in retained:
-            continue
-        record = SharedDeviceProfile(
+    try:
+        provisioning = await shared_devices.provision_profiles(
             device_id=device_id,
             school_id=actor.school_id,
-            student_id=student_id,
-            avatar_shape=student.avatar_shape,
-            avatar_colourway=student.avatar_colourway,
-            provisioned_by_user_id=actor.id,
+            student_ids=payload.student_ids,
+            actor_id=actor.id,
         )
-        session.add(record)
-        retained[student_id] = record
-    await session.commit()
+    except StudentsNotFoundError:
+        raise HTTPException(
+            status_code=404, detail="One or more students were not found"
+        ) from None
+    except MissingLoginIdentifierError:
+        raise HTTPException(
+            status_code=409, detail="Every device profile needs a login identifier"
+        ) from None
+    except ForeignDeviceError:
+        # Do not reveal that another school has provisioned this identifier.
+        raise HTTPException(status_code=404, detail="Shared device not found") from None
+
     return {
-        "deviceId": device_id,
+        "deviceId": provisioning.device_id,
         "profiles": [
             {
-                "studentId": student_id,
-                "firstName": students_by_id[student_id].first_name,
-                "loginIdentifier": students_by_id[student_id].login_identifier,
+                "studentId": profile.student_id,
+                "firstName": profile.first_name,
+                "loginIdentifier": profile.login_identifier,
                 "avatar": {
-                    # The child's, so a tile shows the same avatar on every
-                    # tablet rather than whatever this one was given.
-                    "shape": students[student_id].avatar_shape,
-                    "colourway": students[student_id].avatar_colourway,
+                    "shape": profile.avatar_shape,
+                    "colourway": profile.avatar_colourway,
                 },
             }
-            for student_id in payload.student_ids
+            for profile in provisioning.profiles
         ],
         "shapes": list(SHARED_DEVICE_SHAPES),
         "colourways": list(SHARED_DEVICE_COLOURWAYS),
@@ -464,28 +455,19 @@ async def provision_shared_device_profiles(
 @router.post("/auth/school-code/verify", response_model=SchoolCodeResponse)
 async def verify_school_code(
     payload: SchoolCodeRequest,
-    session: DatabaseSession,
+    school_lookup: SchoolLookupServiceDependency,
 ) -> dict[str, object]:
-    school = await session.scalar(
-        select(School).where(func.lower(School.school_code) == payload.school_code.casefold())
-    )
-    if school is None:
+    lookup = await school_lookup.by_school_code(payload.school_code)
+    if lookup is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="School code not found")
-    classes = (
-        await session.scalars(
-            select(Class)
-            .where(Class.school_id == school.id, Class.archived_at.is_(None))
-            .order_by(Class.name)
-        )
-    ).all()
     return {
-        "schoolId": str(school.id),
-        "schoolName": school.name,
-        "slug": school.school_url_slug,
-        "authMethod": school.auth_method.value,
+        "schoolId": str(lookup.school_id),
+        "schoolName": lookup.school_name,
+        "slug": lookup.slug,
+        "authMethod": lookup.auth_method.value,
         "classes": [
             {"id": str(item.id), "name": item.name, "yearGroup": item.year_group}
-            for item in classes
+            for item in lookup.classes
         ],
     }
 
@@ -493,27 +475,19 @@ async def verify_school_code(
 @router.get("/schools/by-slug/{school_slug}", response_model=SchoolCodeResponse)
 async def school_by_sign_in_slug(
     school_slug: str,
-    session: DatabaseSession,
+    school_lookup: SchoolLookupServiceDependency,
 ) -> dict[str, object]:
-    school = await session.scalar(
-        select(School).where(func.lower(School.school_url_slug) == school_slug.casefold())
-    )
-    if school is None:
+    lookup = await school_lookup.by_slug(school_slug)
+    if lookup is None:
         raise HTTPException(status_code=404, detail="School not found")
-    classes = list(
-        await session.scalars(
-            select(Class)
-            .where(Class.school_id == school.id, Class.archived_at.is_(None))
-            .order_by(Class.name)
-        )
-    )
     return {
-        "schoolId": school.id,
-        "schoolName": school.name,
-        "slug": school.school_url_slug,
-        "authMethod": school.auth_method,
+        "schoolId": lookup.school_id,
+        "schoolName": lookup.school_name,
+        "slug": lookup.slug,
+        "authMethod": lookup.auth_method,
         "classes": [
-            {"id": item.id, "name": item.name, "yearGroup": item.year_group} for item in classes
+            {"id": item.id, "name": item.name, "yearGroup": item.year_group}
+            for item in lookup.classes
         ],
     }
 
@@ -532,6 +506,7 @@ async def set_pin(
     principal: OptionalPrincipalDependency,
     session: DatabaseSession,
     auth_service: AuthServiceDependency,
+    pin_change_service: PinChangeServiceDependency,
     request: Request,
     response: Response,
 ) -> dict[str, object]:
@@ -542,28 +517,16 @@ async def set_pin(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="PIN is for student accounts",
             )
-        hasher = credential_hasher()
-        identity_digest = _pin_change_digest("student", user.id)
-        ip_digest = _pin_change_digest("ip", client_ip(request))
-        failures, oldest = await _pin_change_pause(session, identity_digest, ip_digest)
-        if failures >= PIN_CHANGE_MAX_ATTEMPTS and oldest is not None:
-            raise _pin_change_throttled(oldest + PIN_CHANGE_WINDOW)
-        if user.pin_hash is not None and not await hasher.verify_pin_async(
-            user.pin_hash, payload.current_pin or ""
-        ):
-            now = datetime.now(UTC)
-            session.add(
-                AuthLoginAttempt(
-                    identity_digest=identity_digest,
-                    ip_digest=ip_digest,
-                    succeeded=False,
-                    occurred_at=now,
-                )
+        try:
+            await pin_change_service.change_pin(
+                user_id=user.id,
+                current_pin=payload.current_pin,
+                new_pin=payload.pin,
+                ip_address=client_ip(request),
             )
-            await session.commit()
-            failures, oldest = await _pin_change_pause(session, identity_digest, ip_digest)
-            if failures >= PIN_CHANGE_MAX_ATTEMPTS and oldest is not None:
-                raise _pin_change_throttled(oldest + PIN_CHANGE_WINDOW)
+        except RateLimitExceededError as error:
+            raise public_auth_error(error) from error
+        except CurrentPinRequiredError as error:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail={
@@ -573,15 +536,7 @@ async def set_pin(
                         "If you cannot remember it, your teacher can reset it."
                     ),
                 },
-            )
-        user.pin_hash = await hasher.hash_pin_async(payload.pin)
-        user.auth_method = AuthMethod.PIN
-        await session.execute(
-            delete(AuthLoginAttempt).where(
-                AuthLoginAttempt.identity_digest == identity_digest,
-            )
-        )
-        await session.commit()
+            ) from error
         return {
             "status": "updated",
             "userId": user.id,
@@ -594,49 +549,24 @@ async def set_pin(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="onboardingToken and firstName are required before sign-in",
         )
-    grant = await session.scalar(
-        select(StudentOnboardingGrant).where(
-            StudentOnboardingGrant.token_digest == _digest(payload.onboarding_token),
-            StudentOnboardingGrant.used_at.is_(None),
-            StudentOnboardingGrant.expires_at > datetime.now(UTC),
+    try:
+        provisioned = await pin_change_service.provision_student(
+            onboarding_token=payload.onboarding_token,
+            first_name=payload.first_name,
+            last_name=payload.last_name,
+            age=payload.age,
+            pin=payload.pin,
         )
-    )
-    if grant is None:
-        raise HTTPException(status_code=404, detail="Onboarding session is invalid or expired")
-    identifier = f"NV-{secrets.token_hex(3).upper()}"
-    user = User(
-        school_id=grant.school_id,
-        role=UserRole.STUDENT,
-        auth_method=AuthMethod.PIN,
-        first_name=payload.first_name.strip(),
-        last_name=payload.last_name.strip() if payload.last_name else None,
-        login_identifier=identifier,
-        # The band, not the age. This used to store str(age) - "11" - which
-        # no consumer could match, so the mastery engine's reading seed fell
-        # through to its default for every child ever created here. SCRUM-175.
-        age_band=band_for_age(payload.age),
-        pin_hash=await credential_hasher().hash_pin_async(payload.pin),
-        # Same rule as the other two routes into a roster: active only when
-        # the school is covered by an invoice that is not overdue. This one
-        # activated unconditionally, so a child joining from an invite link
-        # bypassed the check the single add was making.
-        status=(
-            UserStatus.ACTIVE
-            if await covered_by_a_current_invoice(session, grant.school_id)
-            else UserStatus.INVITED
-        ),
-    )
-    session.add(user)
-    await session.flush()
-    session.add(StudentClassEnrollment(student_id=user.id, class_id=grant.class_id))
-    grant.used_at = datetime.now(UTC)
-    await session.commit()
-    issued = await auth_service.issue_for_provisioned_user(user.id)
+    except OnboardingTokenInvalidError as error:
+        raise HTTPException(
+            status_code=404, detail="Onboarding session is invalid or expired"
+        ) from error
+    issued = await auth_service.issue_for_provisioned_user(provisioned.user_id)
     response.headers["Cache-Control"] = "no-store"
     return {
         "status": "created",
-        "userId": user.id,
-        "loginIdentifier": identifier,
+        "userId": provisioned.user_id,
+        "loginIdentifier": provisioned.login_identifier,
         "session": SessionResponse.from_issued(issued),
     }
 
@@ -644,80 +574,12 @@ async def set_pin(
 @router.post("/auth/pin/reset", status_code=status.HTTP_202_ACCEPTED)
 async def request_pin_reset(
     payload: PinResetRequest,
-    session: DatabaseSession,
+    pin_reset_service: PinResetServiceDependency,
 ) -> dict[str, str]:
-    school = await session.scalar(
-        select(School).where(func.lower(School.school_code) == payload.school_code.casefold())
+    await pin_reset_service.request_reset(
+        school_code=payload.school_code,
+        login_identifier=payload.login_identifier,
     )
-    student = None
-    if school:
-        student = await session.scalar(
-            select(User).where(
-                User.school_id == school.id,
-                User.role == UserRole.STUDENT,
-                or_(
-                    func.lower(User.login_identifier) == payload.login_identifier.casefold(),
-                    func.lower(User.admission_number) == payload.login_identifier.casefold(),
-                ),
-            )
-        )
-    if student and school:
-        from nevo.db.models.frontend_support import Notification
-
-        admins = (
-            await session.scalars(
-                select(User).where(
-                    User.school_id == school.id,
-                    User.role.in_({UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}),
-                    User.status == UserStatus.ACTIVE,
-                )
-            )
-        ).all()
-        for admin in admins:
-            session.add(
-                Notification(
-                    recipient_id=admin.id,
-                    recipient_role=admin.role.value,
-                    type="pin_reset_requested",
-                    category="account",
-                    title="Student needs a new PIN",
-                    description=(f"{student.first_name or 'A student'} requested help signing in."),
-                    navigates_to=f"/admin/students/{student.id}",
-                )
-            )
-        assignments = (
-            await session.execute(
-                select(TeacherClassAssignment.teacher_id, TeacherClassAssignment.class_id)
-                .join(
-                    StudentClassEnrollment,
-                    StudentClassEnrollment.class_id == TeacherClassAssignment.class_id,
-                )
-                .join(User, User.id == TeacherClassAssignment.teacher_id)
-                .where(
-                    StudentClassEnrollment.student_id == student.id,
-                    TeacherClassAssignment.removed_at.is_(None),
-                    User.status == UserStatus.ACTIVE,
-                )
-                .order_by(TeacherClassAssignment.class_id)
-            )
-        ).all()
-        notified = set()
-        for teacher_id, class_id in assignments:
-            if teacher_id in notified:
-                continue
-            notified.add(teacher_id)
-            session.add(
-                Notification(
-                    recipient_id=teacher_id,
-                    recipient_role=UserRole.TEACHER.value,
-                    type="pin_reset_requested",
-                    category="account",
-                    title="Student needs a new PIN",
-                    description=f"{student.first_name or 'A student'} requested help signing in.",
-                    navigates_to=f"/teacher/students/{student.id}/clear-pin?class={class_id}",
-                )
-            )
-        await session.commit()
     return {"status": "accepted"}
 
 
@@ -741,52 +603,28 @@ RESET_LINK_INVALID = {
 )
 async def complete_password_reset(
     payload: PasswordResetCompleteRequest,
-    session: DatabaseSession,
+    auth_service: AuthServiceDependency,
 ) -> dict[str, str]:
-    now = datetime.now(UTC)
-    record = await session.scalar(
-        select(PasswordResetToken).where(
-            PasswordResetToken.token_digest == _digest(payload.token),
-            PasswordResetToken.used_at.is_(None),
-            PasswordResetToken.expires_at > now,
+    try:
+        await auth_service.complete_password_reset(
+            token_digest=_digest(payload.token),
+            new_password=payload.password,
         )
-    )
-    if record is None:
+    except AuthError:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=RESET_LINK_INVALID,
-        )
-    user = await session.get(User, record.user_id)
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=RESET_LINK_INVALID,
-        )
-    user.password_hash = await credential_hasher().hash_password_async(payload.password)
-    user.auth_method = AuthMethod.EMAIL_PASSWORD
-    record.used_at = now
-    await session.execute(
-        update(AuthSession)
-        .where(AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None))
-        .values(revoked_at=now, revocation_reason="password_reset")
-    )
-    await session.commit()
+        ) from None
     return {"status": "password_updated"}
 
 
 @router.get("/auth/sessions", response_model=list[AuthSessionRecordResponse])
 async def list_auth_sessions(
     principal: PrincipalDependency,
-    session: DatabaseSession,
+    auth_service: AuthServiceDependency,
 ) -> list[dict[str, object]]:
     now = datetime.now(UTC)
-    rows = (
-        await session.scalars(
-            select(AuthSession)
-            .where(AuthSession.user_id == principal.user_id)
-            .order_by(AuthSession.created_at.desc())
-        )
-    ).all()
+    rows = await auth_service.list_sessions(principal.user_id)
     return [
         {
             "id": str(item.id),
@@ -805,66 +643,41 @@ async def list_auth_sessions(
 @router.post("/auth/sessions/revoke-others", status_code=204)
 async def revoke_other_auth_sessions(
     principal: PrincipalDependency,
-    session: DatabaseSession,
+    auth_service: AuthServiceDependency,
 ) -> None:
-    await session.execute(
-        update(AuthSession)
-        .where(
-            AuthSession.user_id == principal.user_id,
-            AuthSession.id != principal.session_id,
-            AuthSession.revoked_at.is_(None),
-        )
-        .values(
-            revoked_at=datetime.now(UTC),
-            revocation_reason="user_revoked",
-        )
+    await auth_service.revoke_other_sessions(
+        user_id=principal.user_id,
+        current_session_id=principal.session_id,
     )
-    await session.commit()
 
 
 @router.delete("/auth/sessions/{session_id}", status_code=204)
 async def revoke_auth_session(
     session_id: UUID,
     principal: PrincipalDependency,
-    session: DatabaseSession,
+    auth_service: AuthServiceDependency,
 ) -> None:
-    record = await session.get(AuthSession, session_id)
-    if record is None or record.user_id != principal.user_id:
+    found = await auth_service.revoke_session(user_id=principal.user_id, session_id=session_id)
+    if not found:
         raise HTTPException(status_code=404, detail="Session not found")
-    if record.revoked_at is None:
-        record.revoked_at = datetime.now(UTC)
-        record.revocation_reason = "user_revoked"
-        await session.commit()
 
 
 @router.post("/auth/password/change")
 async def change_password(
     payload: PasswordChangeRequest,
     principal: PrincipalDependency,
-    session: DatabaseSession,
+    auth_service: AuthServiceDependency,
 ) -> dict[str, str]:
-    user = await actor_user(session, principal)
-    hasher = credential_hasher()
-    if not await hasher.verify_password_async(user.password_hash, payload.current_password):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={
-                "code": "current_password_incorrect",
-                "message": "The current password did not match.",
-            },
+    try:
+        await auth_service.change_password(
+            user_id=principal.user_id,
+            current_session_id=principal.session_id,
+            current_password=payload.current_password,
+            new_password=payload.new_password,
+            end_other_sessions=payload.end_other_sessions,
         )
-    user.password_hash = await hasher.hash_password_async(payload.new_password)
-    if payload.end_other_sessions:
-        await session.execute(
-            update(AuthSession)
-            .where(
-                AuthSession.user_id == user.id,
-                AuthSession.id != principal.session_id,
-                AuthSession.revoked_at.is_(None),
-            )
-            .values(revoked_at=datetime.now(UTC), revocation_reason="password_change")
-        )
-    await session.commit()
+    except AuthError as error:
+        raise public_auth_error(error) from error
     return {"status": "password_updated"}
 
 
@@ -884,126 +697,38 @@ class SchoolRegistrationResponse(BaseModel):
 async def register_school(
     payload: SchoolRegistrationRequest,
     request: Request,
-    session: DatabaseSession,
+    school_registration_service: SchoolRegistrationServiceDependency,
 ) -> SchoolRegistrationResponse:
-    existing_id = await session.scalar(
-        select(User.id).where(func.lower(User.email) == str(payload.email).casefold())
-    )
-    if existing_id:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Email already belongs to an account",
-        )
-    school_name = payload.school_name
-    admin_name = payload.admin_name
-    school_id, user_id, admin_id = uuid4(), uuid4(), uuid4()
-    slug_base = "-".join(school_name.casefold().split())[:80] or "school"
-    school = School(
-        id=school_id,
-        name=school_name,
-        school_code=new_school_code(),
-        school_url_slug=f"{slug_base}-{secrets.token_hex(2)}",
-        auth_method=AuthMethod.EMAIL_PASSWORD,
-    )
-    # A blank name is a 422, not a 500. split() on an empty string returns an
-    # empty list and names[0] would raise, which is a server fault reported for
-    # a client mistake.
-    names = admin_name.split(maxsplit=1) or [""]
-    user = User(
-        id=user_id,
-        school_id=school_id,
-        role=UserRole.OTHER_ADMIN,
-        auth_method=AuthMethod.EMAIL_PASSWORD,
-        first_name=names[0],
-        last_name=names[1] if len(names) > 1 else None,
-        email=str(payload.email).casefold(),
-        password_hash=await credential_hasher().hash_password_async(payload.password),
-        status=UserStatus.ACTIVE,
-    )
-    # These models intentionally use raw UUID foreign keys rather than ORM
-    # relationships. Flush each dependency tier so SQLAlchemy cannot schedule
-    # the admin row before the user it references.
-    session.add(school)
-    await session.flush()
-    session.add(user)
-    await session.flush()
-    session.add(
-        Notification(
-            recipient_id=user_id,
-            recipient_role=UserRole.OTHER_ADMIN.value,
-            type=NotificationType.ADMIN_WELCOME.value,
-            title="Your school workspace is ready",
-            description="You can now add your team, classes, and learners.",
-            navigates_to="/admin/overview",
-            category="account",
-        )
-    )
-    session.add(
-        Admin(
-            id=admin_id,
-            user_id=user_id,
-            school_id=school_id,
-            access_level=AdminAccessLevel.SENIOR,
-        )
-    )
-    await session.flush()
-    # One statement for every scope. Seven separate inserts meant seven round
-    # trips to the database, which is most of what registration used to spend
-    # its time on.
-    await session.execute(
-        insert(AdminScopeAssignment),
-        [
-            {
-                "admin_id": admin_id,
-                "scope": scope,
-                "granted_by_user_id": user_id,
-            }
-            for scope in PermissionScope
-        ],
-    )
-    session.add(
-        LearningSupportGrant(
-            school_id=school_id,
-            holder_user_id=user_id,
-            granted_by_user_id=user_id,
-        )
-    )
     try:
-        await session.commit()
-    except IntegrityError as error:
-        # Two registrations for the same address can both pass the check above
-        # before either commits. The loser is a duplicate, not a server fault.
-        await session.rollback()
+        registration = await school_registration_service.register(
+            school_name=payload.school_name,
+            admin_name=payload.admin_name,
+            email=str(payload.email),
+            password_hash=await credential_hasher().hash_password_async(payload.password),
+        )
+    except EmailAlreadyRegisteredError as error:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Email already belongs to an account",
         ) from error
-    # The first email Nevo ever sends anyone. The account is the highest
-    # permission in its tenant, and until this is answered it can read the
-    # console and write nothing to it.
-    confirmation_token = await _start_email_confirmation(session, user)
     # Sent off the request. Inline, registration spent most of its three and a
     # half seconds waiting on Resend, and a slow provider held a school on the
     # signup form after its account had already been written. The invitation
     # path already worked this way. SCRUM-118.
-    recipient, greeting_name = str(user.email), user.first_name
     spawn(
-        lambda: _send_email_confirmation(request, recipient, greeting_name, confirmation_token),
-        name=f"confirmation-email-{user_id}",
+        lambda: _send_email_confirmation(
+            request,
+            registration.admin_email,
+            registration.admin_first_name,
+            registration.confirmation_token,
+        ),
+        name=f"confirmation-email-{registration.admin_id}",
     )
     return SchoolRegistrationResponse(
-        schoolId=school_id,
-        adminId=user_id,
-        schoolCode=school.school_code,
+        schoolId=registration.school_id,
+        adminId=registration.admin_id,
+        schoolCode=registration.school_code,
     )
-
-
-async def _start_email_confirmation(session: DatabaseSession, user: User) -> str:
-    from nevo.api.email_confirmation import issue_confirmation
-
-    _, token = await issue_confirmation(session, user)
-    await session.commit()
-    return token
 
 
 async def _send_email_confirmation(

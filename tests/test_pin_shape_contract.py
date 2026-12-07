@@ -82,11 +82,14 @@ def test_an_administrator_no_longer_generates_a_pin_at_all() -> None:
     import inspect
 
     from nevo.api.product_admin import clear_student_pin
+    from nevo.student_roster.repositories import SqlAlchemyStudentRosterRepository
 
     # This used to mint four random digits and hand them to the adult who
     # asked, so an adult both chose a child's credential and knew it. Nobody
     # except the child ever sets a PIN now. SCRUM-216.
-    source = inspect.getsource(clear_student_pin)
+    source = inspect.getsource(clear_student_pin) + inspect.getsource(
+        SqlAlchemyStudentRosterRepository.clear_pin
+    )
     assert "04d" not in source
     assert "randbelow" not in source
     assert "pin_hash = None" in source

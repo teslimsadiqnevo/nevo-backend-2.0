@@ -1,7 +1,6 @@
 import hashlib
 import logging
 import re
-import secrets
 import statistics
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
@@ -33,7 +32,7 @@ from nevo.access import accessible_lessons_page, accessible_lessons_query
 from nevo.ai_gateway.errors import AiGatewayError
 from nevo.ai_gateway.safety import POLICY_VERSION
 from nevo.api.ai_gateway import AiGatewayDependency, public_ai_error
-from nevo.api.auth import PrincipalDependency
+from nevo.api.auth import AuthServiceDependency, PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.consent import StudentLearningConsent
 from nevo.api.content import (
@@ -74,7 +73,7 @@ from nevo.api.permissions import (
     public_permission_error,
 )
 from nevo.api.privacy import validate_signal_privacy
-from nevo.api.product_admin import merge_preferences
+from nevo.api.product_admin import ClassRosterServiceDependency, PersonalSettingsServiceDependency
 from nevo.api.product_common import (
     actor_user,
     can_access_student,
@@ -102,6 +101,8 @@ from nevo.api.response_models import (
 from nevo.api.response_models import (
     LessonModuleResponse as SharedLessonModuleResponse,
 )
+from nevo.assignments.service import AssignmentService
+from nevo.attention_flags.service import AttentionFlagDetectionService
 from nevo.consent.summary import empty_consent_summary, student_consent_summaries
 from nevo.content_parsing.activity import activity_for_delivery
 from nevo.content_parsing.chunks import reading_chunks, reading_groups
@@ -112,7 +113,6 @@ from nevo.db.models.attention_flag import (
     AttentionFlag,
     AttentionFlagRead,
     Escalation,
-    InterventionRecommendation,
 )
 from nevo.db.models.consent import ParentLink
 from nevo.db.models.content import ContentParseRun, Lesson, LessonKeyPoint, LessonSegment
@@ -123,12 +123,10 @@ from nevo.db.models.frontend_support import (
     MessageThread,
     MessageThreadRead,
     Notification,
-    PasswordResetToken,
 )
 from nevo.db.models.learner_profile import LearnerProfile
-from nevo.db.models.permission import Admin, AdminScopeAssignment
 from nevo.db.models.probe import ProbeItem
-from nevo.db.models.product import LessonModule, LessonProgress, NotificationPreference
+from nevo.db.models.product import LessonModule, NotificationPreference
 from nevo.db.models.signal_event import LessonSession, SignalEvent
 from nevo.db.models.subject import ClassSubject, SchoolSubject
 from nevo.db.models.teacher_assignment import TeacherClassAssignment
@@ -147,18 +145,26 @@ from nevo.domain.intelligence.vocabulary import (
     LessonSourceType,
 )
 from nevo.domain.permissions.entities import PermissionSnapshot
-from nevo.domain.permissions.vocabulary import IMPLICIT_SCOPES_BY_ROLE, PermissionScope
+from nevo.domain.permissions.vocabulary import PermissionScope
 from nevo.domain.signal_events.vocabulary import (
     LearnerObservationPattern,
     LessonCompletionStatus,
     SignalEventType,
 )
 from nevo.intelligence.baseline import build_baseline_profile, reduce_trials
+from nevo.learner_profile_summary.service import LearnerProfileSummaryService
 from nevo.notifications.branding import render_email
 from nevo.notifications.email import EmailDeliveryUnavailableError, ResendEmailDelivery
 from nevo.notifications.links import password_reset_url
 from nevo.permissions.errors import PermissionError as NevoPermissionError
+from nevo.personal_settings.errors import LearningStyleNotStoredError
+from nevo.school_analytics.service import SchoolAnalyticsService
 from nevo.storage.media import LessonMediaService
+from nevo.student_support_requests.errors import (
+    DeactivatedStudentNotFoundError,
+    NoAdminAvailableError,
+)
+from nevo.student_support_requests.service import StudentSupportRequestService
 
 logger = logging.getLogger(__name__)
 
@@ -169,6 +175,70 @@ ContentParsingDependency = Annotated[
     ContentParsingService,
     Depends(get_content_parsing_service),
 ]
+def get_school_analytics_service(request: Request) -> SchoolAnalyticsService:
+    service = getattr(request.app.state, "school_analytics_service", None)
+    if not isinstance(service, SchoolAnalyticsService):
+        raise HTTPException(status_code=503, detail="Analytics are temporarily unavailable")
+    return service
+
+
+SchoolAnalyticsServiceDependency = Annotated[
+    SchoolAnalyticsService, Depends(get_school_analytics_service)
+]
+
+
+def get_student_support_request_service(request: Request) -> StudentSupportRequestService:
+    service = getattr(request.app.state, "student_support_request_service", None)
+    if not isinstance(service, StudentSupportRequestService):
+        raise HTTPException(status_code=503, detail="Support requests are temporarily unavailable")
+    return service
+
+
+StudentSupportRequestServiceDependency = Annotated[
+    StudentSupportRequestService, Depends(get_student_support_request_service)
+]
+
+
+def get_attention_flag_detection_service(request: Request) -> AttentionFlagDetectionService:
+    service = getattr(request.app.state, "attention_flag_detection_service", None)
+    if not isinstance(service, AttentionFlagDetectionService):
+        raise HTTPException(
+            status_code=503, detail="Intelligence alerts are temporarily unavailable"
+        )
+    return service
+
+
+AttentionFlagDetectionServiceDependency = Annotated[
+    AttentionFlagDetectionService, Depends(get_attention_flag_detection_service)
+]
+
+
+def get_learner_profile_summary_service(request: Request) -> LearnerProfileSummaryService:
+    service = getattr(request.app.state, "learner_profile_summary_service", None)
+    if not isinstance(service, LearnerProfileSummaryService):
+        raise HTTPException(status_code=503, detail="Learner profiles are temporarily unavailable")
+    return service
+
+
+LearnerProfileSummaryServiceDependency = Annotated[
+    LearnerProfileSummaryService, Depends(get_learner_profile_summary_service)
+]
+
+
+def get_assignment_service(request: Request) -> AssignmentService:
+    service = getattr(request.app.state, "assignment_service", None)
+    if not isinstance(service, AssignmentService):
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "service_unavailable",
+                "message": "Assignments are temporarily unavailable.",
+            },
+        )
+    return service
+
+
+AssignmentServiceDependency = Annotated[AssignmentService, Depends(get_assignment_service)]
 UploadedLessonFile = Annotated[UploadFile, File()]
 #: The one size limit for a lesson document, shared by every route that takes
 #: one. /api/content/upload had none at all and read whatever arrived straight
@@ -914,6 +984,7 @@ async def class_unfinished_checks(
     class_id: UUID,
     actor: TeacherScope,
     session: DatabaseSession,
+    class_roster: ClassRosterServiceDependency,
 ) -> list[UnfinishedClassCheckResponse]:
     school_class = await session.get(Class, class_id)
     if school_class is None or school_class.school_id != actor.school_id:
@@ -922,32 +993,17 @@ async def class_unfinished_checks(
     if teacher is None:
         raise HTTPException(404, detail={"code": "class_not_found"})
     await require_teacher_console_class(session, teacher, class_id)
-    now = datetime.now(UTC)
-    rows = (
-        await session.execute(
-            select(LessonProgress, User, Lesson)
-            .join(User, User.id == LessonProgress.student_id)
-            .join(Lesson, Lesson.id == LessonProgress.lesson_id)
-            .join(StudentClassEnrollment, StudentClassEnrollment.student_id == User.id)
-            .where(
-                StudentClassEnrollment.class_id == class_id,
-                LessonProgress.status != "completed",
-                LessonProgress.check_position.is_not(None),
-                LessonProgress.check_resumable_until > now,
-            )
-            .order_by(User.first_name, User.last_name, Lesson.title)
-        )
-    ).all()
+    checks = await class_roster.unfinished_checks(class_id)
     return [
         UnfinishedClassCheckResponse(
-            student_id=student.id,
-            student_name=_display_name(student),
-            lesson_id=lesson.id,
-            lesson_title=lesson.title,
-            check_position=progress.check_position,
-            resumable_until=progress.check_resumable_until,
+            student_id=item.student_id,
+            student_name=item.student_name,
+            lesson_id=item.lesson_id,
+            lesson_title=item.lesson_title,
+            check_position=item.check_position,
+            resumable_until=item.resumable_until,
         )
-        for progress, student, lesson in rows
+        for item in checks
     ]
 
 
@@ -1114,62 +1170,6 @@ async def class_students(
     ]
 
 
-async def _admins_who_handle_the_roster(
-    session: DatabaseSession,
-    *,
-    school_id: UUID,
-) -> list[User]:
-    """The administrators a learner-account request should reach.
-
-    It went to every administrator in the school, so a request about one
-    locked-out child arrived for the finance lead and the IT contact alike.
-    A deactivated account is roster work, so it goes to whoever holds that
-    scope - assigned, or implied by their role.
-
-    If nobody holds it, every active administrator is told rather than
-    nobody: a teacher waiting on a child's account is worse served by
-    silence than by one notice reaching the wrong desk, and a school that
-    has not divided its scopes up yet is the common case rather than a
-    misconfiguration.
-    """
-
-    admins = list(
-        await session.scalars(
-            select(User).where(
-                User.school_id == school_id,
-                User.role.in_([UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN]),
-                User.status == UserStatus.ACTIVE,
-            )
-        )
-    )
-    if not admins:
-        return []
-    scoped_user_ids = set(
-        await session.scalars(
-            select(Admin.user_id)
-            .join(AdminScopeAssignment, AdminScopeAssignment.admin_id == Admin.id)
-            .where(
-                Admin.school_id == school_id,
-                AdminScopeAssignment.scope == PermissionScope.ROSTER,
-                AdminScopeAssignment.revoked_at.is_(None),
-            )
-        )
-    )
-    holders = [
-        admin
-        for admin in admins
-        if admin.id in scoped_user_ids
-        or PermissionScope.ROSTER in IMPLICIT_SCOPES_BY_ROLE.get(admin.role.value, frozenset())
-    ]
-    if holders:
-        return holders
-    logger.info(
-        "No roster-scope administrator at school %s; telling every administrator instead",
-        school_id,
-    )
-    return admins
-
-
 @router.post(
     "/api/v1/students/{student_id}/admin-support-request",
     response_model=AdminSupportRequestResponse,
@@ -1178,80 +1178,25 @@ async def _admins_who_handle_the_roster(
 async def request_admin_support_for_student(
     student_id: UUID,
     actor: TeacherScope,
-    session: DatabaseSession,
+    support_requests: StudentSupportRequestServiceDependency,
     payload: AdminSupportRequestBody | None = None,
 ) -> AdminSupportRequestResponse:
     """Notify school administrators about a deactivated learner account."""
-    student = await session.get(User, student_id)
-    if (
-        student is None
-        or student.school_id != actor.school_id
-        or student.role is not UserRole.STUDENT
-        or student.status is not UserStatus.DEACTIVATED
-    ):
-        raise HTTPException(status_code=404, detail="Deactivated student not found")
-    assigned = await session.scalar(
-        select(TeacherClassAssignment.id)
-        .join(
-            StudentClassEnrollment,
-            StudentClassEnrollment.class_id == TeacherClassAssignment.class_id,
+    try:
+        result = await support_requests.request_admin_support(
+            student_id=student_id,
+            teacher_id=actor.user_id,
+            school_id=actor.school_id,
+            note=payload.note if payload else None,
         )
-        .where(
-            TeacherClassAssignment.teacher_id == actor.user_id,
-            TeacherClassAssignment.removed_at.is_(None),
-            StudentClassEnrollment.student_id == student_id,
-        )
-    )
-    if assigned is None:
-        raise HTTPException(status_code=404, detail="Deactivated student not found")
-
-    admins = await _admins_who_handle_the_roster(session, school_id=actor.school_id)
-    if not admins:
-        raise HTTPException(status_code=409, detail="No active school administrator is available")
-    target = f"/admin/students/{student_id}"
-    existing = (
-        set(
-            await session.scalars(
-                select(Notification.recipient_id).where(
-                    Notification.recipient_id.in_([admin.id for admin in admins]),
-                    Notification.type
-                    == NotificationType.DEACTIVATED_STUDENT_SUPPORT_REQUESTED.value,
-                    Notification.navigates_to == target,
-                    Notification.read.is_(False),
-                    Notification.archived_at.is_(None),
-                )
-            )
-        )
-        if admins
-        else set()
-    )
-    pending = [admin for admin in admins if admin.id not in existing]
-    student_name = _display_name(student)
-    for admin in pending:
-        session.add(
-            Notification(
-                recipient_id=admin.id,
-                recipient_role=admin.role.value,
-                type=NotificationType.DEACTIVATED_STUDENT_SUPPORT_REQUESTED.value,
-                title="A teacher needs help with a learner account",
-                description=(
-                    f"{student_name}'s deactivated account needs an administrator's review."
-                    + (
-                        f" Teacher's note: {payload.note.strip()}"
-                        if payload and payload.note and payload.note.strip()
-                        else ""
-                    )
-                ),
-                navigates_to=target,
-                category=NotificationCategory.ACCOUNT.value,
-            )
-        )
-    if pending:
-        await session.commit()
+    except DeactivatedStudentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=exc.public_message) from exc
+    except NoAdminAvailableError as exc:
+        raise HTTPException(status_code=409, detail=exc.public_message) from exc
     return AdminSupportRequestResponse(
         student_id=student_id,
-        status="notified" if pending else "already_notified",
-        notified_admin_count=len(admins),
+        status=result.status,
+        notified_admin_count=result.notified_admin_count,
     )
 
 
@@ -1873,6 +1818,7 @@ async def create_lesson_assignments(
     payload: LessonAssignmentRequest,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    assignment_service: AssignmentServiceDependency,
 ) -> LessonAssignmentResponse:
     user = await require_school_actor(
         session,
@@ -1897,35 +1843,15 @@ async def create_lesson_assignments(
         await require_student_access(session, principal, student_id)
     if not unique_student_ids:
         return LessonAssignmentResponse(assignmentIds=[], createdCount=0)
-    # Idempotent on (lesson, student, availableFrom), matching
-    # POST /api/v1/assignments: a retried request must not duplicate rows.
-    created = list(
-        (
-            await session.scalars(
-                insert(LessonAssignment)
-                .values(
-                    [
-                        {
-                            "lesson_id": payload.lesson_id,
-                            "student_id": student_id,
-                            "teacher_id": principal.user_id,
-                            "class_id": payload.class_id,
-                            "assignment_type": "class" if payload.class_id else "student",
-                            "due_at": payload.due_at,
-                            "available_from": payload.available_from,
-                            "note": payload.note,
-                        }
-                        for student_id in unique_student_ids
-                    ]
-                )
-                .on_conflict_do_nothing(
-                    index_elements=["lesson_id", "student_id", "available_from"],
-                )
-                .returning(LessonAssignment.id)
-            )
-        ).all()
+    created = await assignment_service.create_legacy(
+        lesson_id=payload.lesson_id,
+        student_ids=unique_student_ids,
+        teacher_id=principal.user_id,
+        class_id=payload.class_id,
+        due_at=payload.due_at,
+        available_from=payload.available_from,
+        note=payload.note,
     )
-    await session.commit()
     return LessonAssignmentResponse(assignmentIds=created, createdCount=len(created))
 
 
@@ -3183,44 +3109,22 @@ async def _warm_up_state(
 
 
 @router.get("/api/analytics/schools", response_model=SchoolHealthResponse, tags=["admin"])
-async def school_health(actor: OversightScope, session: DatabaseSession) -> dict[str, object]:
+async def school_health(
+    actor: OversightScope, analytics_service: SchoolAnalyticsServiceDependency
+) -> dict[str, object]:
     school_id = actor.school_id
     if school_id is None:
         raise HTTPException(status_code=403, detail="School context required")
-    student_count = (
-        await session.scalar(
-            select(func.count(User.id)).where(
-                User.school_id == school_id, User.role == UserRole.STUDENT
-            )
-        )
-        or 0
-    )
-    active_students = (
-        await session.scalar(
-            select(func.count(func.distinct(LessonSession.student_id)))
-            .join(User, User.id == LessonSession.student_id)
-            .where(
-                User.school_id == school_id,
-                LessonSession.started_at >= datetime.now(UTC) - timedelta(days=30),
-            )
-        )
-        or 0
-    )
-    completed_sessions = (
-        await session.scalar(
-            select(func.count(LessonSession.id))
-            .join(User, User.id == LessonSession.student_id)
-            .where(User.school_id == school_id, LessonSession.completion_status == "completed")
-        )
-        or 0
-    )
+    snapshot = await analytics_service.health(school_id)
     return {
-        "schoolId": str(school_id),
-        "studentCount": int(student_count),
-        "activeStudentsLast30Days": int(active_students),
-        "completedLessonSessions": int(completed_sessions),
-        "participationRate": round(int(active_students) / int(student_count), 4)
-        if student_count
+        "schoolId": str(snapshot.school_id),
+        "studentCount": snapshot.student_count,
+        "activeStudentsLast30Days": snapshot.active_students_last_30_days,
+        "completedLessonSessions": snapshot.completed_lesson_sessions,
+        "participationRate": round(
+            snapshot.active_students_last_30_days / snapshot.student_count, 4
+        )
+        if snapshot.student_count
         else 0.0,
     }
 
@@ -3228,39 +3132,26 @@ async def school_health(actor: OversightScope, session: DatabaseSession) -> dict
 @router.get("/api/analytics/outcomes", response_model=OutcomesResponse, tags=["admin"])
 async def outcomes(
     actor: OversightScope,
-    session: DatabaseSession,
+    analytics_service: SchoolAnalyticsServiceDependency,
     school_id: SchoolIdQuery = None,
 ) -> dict[str, object]:
     target_school_id = school_id or actor.school_id
     if target_school_id is None or target_school_id != actor.school_id:
         raise HTTPException(status_code=404, detail="School not found")
-    rows = (
-        await session.execute(
-            select(
-                func.date_trunc("month", LessonSession.started_at).label("period"),
-                func.count(LessonSession.id).label("sessions"),
-                func.count(LessonSession.id)
-                .filter(LessonSession.completion_status == "completed")
-                .label("completed"),
-                func.avg(LessonSession.proactive_adjustments_count).label("adaptations"),
-            )
-            .join(User, User.id == LessonSession.student_id)
-            .where(User.school_id == target_school_id)
-            .group_by("period")
-            .order_by("period")
-        )
-    ).all()
+    rows = await analytics_service.monthly_outcomes(target_school_id)
     return {
         "schoolId": str(target_school_id),
         "outcomes": [
             {
-                "period": period.date().isoformat(),
-                "sessions": int(sessions),
-                "completedSessions": int(completed),
-                "completionRate": round(int(completed) / int(sessions), 4) if sessions else 0.0,
-                "averageAdaptations": round(float(adaptations or 0), 3),
+                "period": row.period.isoformat(),
+                "sessions": row.sessions,
+                "completedSessions": row.completed_sessions,
+                "completionRate": round(row.completed_sessions / row.sessions, 4)
+                if row.sessions
+                else 0.0,
+                "averageAdaptations": round(row.average_adaptations, 3),
             }
-            for period, sessions, completed, adaptations in rows
+            for row in rows
         ],
     }
 
@@ -3274,17 +3165,16 @@ async def learner_profile_alias(
     student_id: UUID,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    learner_profile_summary: LearnerProfileSummaryServiceDependency,
 ) -> dict[str, object]:
     await require_student_access(session, principal, student_id)
-    profile = await session.scalar(
-        select(LearnerProfile).where(LearnerProfile.learner_id == student_id)
-    )
-    if profile is None:
+    summary = await learner_profile_summary.summary_for(student_id)
+    if not summary.observed:
         return {"studentId": str(student_id), "status": "not_observed_yet"}
     return {
         "studentId": str(student_id),
         "status": "observed",
-        "observedEventCount": profile.observed_event_count,
+        "observedEventCount": summary.observed_event_count,
     }
 
 
@@ -3495,16 +3385,10 @@ async def recommendations_alias(
     student_id: UUID,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    attention_flags: AttentionFlagDetectionServiceDependency,
 ) -> list[dict[str, object]]:
     await require_student_access(session, principal, student_id)
-    rows = (
-        await session.scalars(
-            select(InterventionRecommendation)
-            .where(InterventionRecommendation.student_id == student_id)
-            .order_by(InterventionRecommendation.generated_at.desc())
-            .limit(20)
-        )
-    ).all()
+    rows = await attention_flags.recent_recommendations(student_id=student_id, limit=20)
     return [
         {
             "id": str(item.id),
@@ -3531,27 +3415,18 @@ async def recommendations_alias(
 )
 async def request_password_reset(
     payload: ForgotPasswordRequest,
-    session: DatabaseSession,
+    auth_service: AuthServiceDependency,
     request: Request,
 ) -> ResetReceipt:
     mailer = getattr(request.app.state, "email_delivery", None)
     if not isinstance(mailer, ResendEmailDelivery) or not mailer.configured:
         raise HTTPException(status_code=503, detail="Password reset email is unavailable")
-    user = await session.scalar(select(User).where(func.lower(User.email) == payload.email.lower()))
-    if user is not None:
-        token = secrets.token_urlsafe(32)
-        session.add(
-            PasswordResetToken(
-                user_id=user.id,
-                token_digest=hashlib.sha256(token.encode()).hexdigest(),
-                expires_at=datetime.now(UTC) + timedelta(hours=1),
-            )
-        )
-        await session.commit()
+    token = await auth_service.create_password_reset_token(email=payload.email.lower())
+    if token is not None:
         try:
             reset_url = password_reset_url(mailer.frontend_base_url, token=token)
             await mailer.send(
-                to=str(user.email),
+                to=str(payload.email),
                 subject="Reset your Nevo password",
                 text=(
                     "A password reset was requested for your Nevo account.\n\n"
@@ -3593,11 +3468,14 @@ async def request_password_reset(
     ),
 )
 async def get_settings(
-    principal: PrincipalDependency, session: DatabaseSession
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+    settings_service: PersonalSettingsServiceDependency,
 ) -> SettingsResponse:
     user = await actor_user(session, principal)
-    preferences = {**dict(user.preferences), "avatarTone": user.avatar_tone}
-    return SettingsResponse(settings={"userId": str(user.id), "preferences": preferences})
+    snapshot = await settings_service.settings_for(user.id)
+    preferences = {**snapshot.preferences, "avatarTone": snapshot.avatar_tone}
+    return SettingsResponse(settings={"userId": str(snapshot.user_id), "preferences": preferences})
 
 
 @router.put(
@@ -3615,14 +3493,23 @@ async def update_settings(
     payload: UpdateSettingsRequest,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    settings_service: PersonalSettingsServiceDependency,
 ) -> SettingsResponse:
     user = await actor_user(session, principal)
     incoming = payload.model_extra or {}
-    if "avatarTone" in incoming:
-        user.avatar_tone = str(incoming["avatarTone"] or "").strip()[:40] or None
-    user.preferences = merge_preferences(user.preferences, incoming)
-    await session.commit()
-    return SettingsResponse(settings={"userId": str(user.id), "preferences": user.preferences})
+    try:
+        snapshot = await settings_service.update_settings(user.id, incoming)
+    except LearningStyleNotStoredError:
+        raise HTTPException(
+            422,
+            detail={
+                "code": "learning_style_not_stored",
+                "message": "Learning-format preferences are not stored on an account.",
+            },
+        ) from None
+    return SettingsResponse(
+        settings={"userId": str(snapshot.user_id), "preferences": snapshot.preferences}
+    )
 
 
 def _display_name(user: User) -> str:

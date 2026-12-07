@@ -6,11 +6,12 @@ from datetime import UTC, datetime, time, timedelta
 from io import BytesIO
 from time import perf_counter
 from typing import Annotated, Literal
-from uuid import NAMESPACE_DNS, UUID, uuid4, uuid5
+from uuid import UUID, uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from fastapi import (
     APIRouter,
+    Depends,
     File,
     Form,
     HTTPException,
@@ -23,7 +24,6 @@ from fastapi import (
 from fastapi.responses import JSONResponse
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, JsonValue, model_validator
 from sqlalchemy import delete, func, or_, select, text
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.access import accessible_lessons
@@ -87,6 +87,8 @@ from nevo.api.response_models import (
     UploadStructureDocument,
     UploadStructureResponse,
 )
+from nevo.assignments.errors import AssignmentNotFoundError
+from nevo.assignments.service import AssignmentService
 from nevo.content_parsing.activity import activity_for_delivery
 from nevo.content_parsing.chunks import reading_chunks, reading_groups
 from nevo.content_parsing.concept_names import readable_concept_name
@@ -103,11 +105,10 @@ from nevo.content_parsing.upload_reuse import (
 )
 from nevo.core.config import get_settings
 from nevo.db.models.account import Class, School, StudentClassEnrollment, User
-from nevo.db.models.attention_flag import AttentionFlag, InterventionRecommendation
+from nevo.db.models.attention_flag import AttentionFlag
 from nevo.db.models.content import Lesson, LessonSegment
-from nevo.db.models.frontend_support import Concept, LessonAssignment, Message
+from nevo.db.models.frontend_support import Concept, LessonAssignment
 from nevo.db.models.learner_profile import LearnerProfile
-from nevo.db.models.mastery import StudentConceptScheduling
 from nevo.db.models.product import (
     LessonModule,
     LessonProgress,
@@ -119,18 +120,23 @@ from nevo.db.models.product import (
     UploadSourceBlob,
 )
 from nevo.db.models.signal_event import LessonSession, SignalEvent
-from nevo.db.models.sso import SchoolSsoConfiguration
 from nevo.domain.accounts.age_bands import band_for_year_group, coerce_band
-from nevo.domain.accounts.vocabulary import SsoConnectionStatus, SsoProvider, UserRole
+from nevo.domain.accounts.vocabulary import SsoProvider, UserRole
+from nevo.domain.assignments.entities import AssignmentCreateRequest
 from nevo.domain.content_parsing.entities import SourcePage
 from nevo.domain.intelligence.vocabulary import (
     AssignmentStatus,
-    ContentParseStatus,
     LessonScope,
     LessonSourceType,
     UploadStage,
 )
 from nevo.domain.signal_events.vocabulary import LessonCompletionStatus, SignalEventType
+from nevo.e2e_fixtures.errors import (
+    E2eFixturesNoClassError,
+    E2eFixturesNotAvailableError,
+    E2eFixturesSeedMissingError,
+)
+from nevo.e2e_fixtures.service import E2eFixturesService
 from nevo.intelligence.comprehension import (
     BreakControlRequest,
     BreakControlResponse,
@@ -163,6 +169,40 @@ from nevo.sso.service import SsoService
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["learning product"])
+
+
+def get_assignment_service(request: Request) -> AssignmentService:
+    service = getattr(request.app.state, "assignment_service", None)
+    if not isinstance(service, AssignmentService):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "service_unavailable",
+                "message": "Assignments are temporarily unavailable.",
+            },
+        )
+    return service
+
+
+AssignmentServiceDependency = Annotated[AssignmentService, Depends(get_assignment_service)]
+
+
+def get_e2e_fixtures_service(request: Request) -> E2eFixturesService:
+    service = getattr(request.app.state, "e2e_fixtures_service", None)
+    if not isinstance(service, E2eFixturesService):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "service_unavailable",
+                "message": "E2E fixtures are temporarily unavailable.",
+            },
+        )
+    return service
+
+
+E2eFixturesServiceDependency = Annotated[
+    E2eFixturesService, Depends(get_e2e_fixtures_service)
+]
 CONSENT_WITHDRAWN_RESPONSE = {
     403: {
         "description": (
@@ -418,14 +458,11 @@ class RetryPagesRequest(BaseModel):
     page_numbers: list[int] = Field(alias="pageNumbers", min_length=1, max_length=100)
 
 
-def _e2e_fixture_id(name: str) -> UUID:
-    return uuid5(NAMESPACE_DNS, f"nevo-e2e-write:{name}")
-
-
 async def _e2e_write_fixtures(
     *,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    e2e_fixtures: E2eFixturesServiceDependency,
     reset: bool,
 ) -> E2eWriteFixturesResponse:
     actor = await require_school_actor(
@@ -433,77 +470,25 @@ async def _e2e_write_fixtures(
         principal,
         roles={UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN},
     )
-    school = await session.get(School, actor.school_id)
-    if school is None or not school.name.casefold().startswith("e2e test academy"):
-        raise HTTPException(status_code=404, detail="E2E fixtures are not available")
-    student = await session.scalar(
-        select(User).where(
-            User.school_id == school.id,
-            User.login_identifier == "NV-E2E000",
-        )
-    )
-    if student is None:
-        raise HTTPException(status_code=409, detail="Run the E2E fixture seed first")
-    class_id = await session.scalar(
-        select(StudentClassEnrollment.class_id)
-        .where(StudentClassEnrollment.student_id == student.id)
-        .order_by(StudentClassEnrollment.class_id)
-    )
-    if class_id is None:
-        raise HTTPException(status_code=409, detail="The E2E learner has no class")
-
-    ids = {
-        "assignment": _e2e_fixture_id("assignment:cancel"),
-        "assignable_lesson": _e2e_fixture_id("lesson:new-assignment"),
-        "review_lesson": _e2e_fixture_id("lesson:review"),
-        "review_segment": _e2e_fixture_id("segment:review"),
-        "thread": _e2e_fixture_id("message-thread"),
-        "flag": _e2e_fixture_id("attention-flag"),
-        "recommendation": _e2e_fixture_id("recommendation"),
-    }
-    required = (
-        await session.get(LessonAssignment, ids["assignment"]),
-        await session.get(Lesson, ids["assignable_lesson"]),
-        await session.get(Lesson, ids["review_lesson"]),
-        await session.get(LessonSegment, ids["review_segment"]),
-        await session.get(AttentionFlag, ids["flag"]),
-        await session.get(InterventionRecommendation, ids["recommendation"]),
-    )
-    if any(item is None for item in required):
-        raise HTTPException(status_code=409, detail="Run the E2E fixture seed first")
-    if reset:
-        assignment, _, review_lesson, review_segment, flag, recommendation = required
-        assignment.status = AssignmentStatus.ASSIGNED.value
-        assignment.cancellation_reason = None
-        assignment.recall_withdrawn = False
-        review_segment.needs_review = True
-        review_segment.review_reasons = ["e2e approval fixture"]
-        review_segment.approved_at = None
-        review_segment.approved_by = None
-        review_lesson.status = ContentParseStatus.COMPLETED_WITH_REVIEW
-        review_lesson.review_segment_count = 1
-        flag.acknowledged_at = None
-        flag.acknowledged_by = None
-        recommendation.lesson_id = _e2e_fixture_id("lesson:assignable")
-        await session.execute(delete(Message).where(Message.thread_id == ids["thread"]))
-        await session.execute(
-            delete(LessonAssignment).where(
-                LessonAssignment.lesson_id == ids["assignable_lesson"],
-                LessonAssignment.student_id == student.id,
-            )
-        )
-        await session.commit()
+    try:
+        snapshot = await e2e_fixtures.write_fixtures(school_id=actor.school_id, reset=reset)
+    except E2eFixturesNotAvailableError as exc:
+        raise HTTPException(status_code=404, detail=exc.public_message) from exc
+    except E2eFixturesNoClassError as exc:
+        raise HTTPException(status_code=409, detail=exc.public_message) from exc
+    except E2eFixturesSeedMissingError as exc:
+        raise HTTPException(status_code=409, detail=exc.public_message) from exc
     return E2eWriteFixturesResponse(
-        student_id=student.id,
-        class_id=class_id,
-        assignment_id=ids["assignment"],
-        assignable_lesson_id=ids["assignable_lesson"],
-        review_lesson_id=ids["review_lesson"],
-        review_segment_id=ids["review_segment"],
-        thread_id=ids["thread"],
-        flag_id=ids["flag"],
-        recommendation_id=ids["recommendation"],
-        reset=reset,
+        student_id=snapshot.student_id,
+        class_id=snapshot.class_id,
+        assignment_id=snapshot.assignment_id,
+        assignable_lesson_id=snapshot.assignable_lesson_id,
+        review_lesson_id=snapshot.review_lesson_id,
+        review_segment_id=snapshot.review_segment_id,
+        thread_id=snapshot.thread_id,
+        flag_id=snapshot.flag_id,
+        recommendation_id=snapshot.recommendation_id,
+        reset=snapshot.reset,
     )
 
 
@@ -511,16 +496,22 @@ async def _e2e_write_fixtures(
 async def e2e_write_fixtures(
     principal: PrincipalDependency,
     session: DatabaseSession,
+    e2e_fixtures: E2eFixturesServiceDependency,
 ) -> E2eWriteFixturesResponse:
-    return await _e2e_write_fixtures(principal=principal, session=session, reset=False)
+    return await _e2e_write_fixtures(
+        principal=principal, session=session, e2e_fixtures=e2e_fixtures, reset=False
+    )
 
 
 @router.post("/e2e/write-fixtures/reset", response_model=E2eWriteFixturesResponse)
 async def reset_e2e_write_fixtures(
     principal: PrincipalDependency,
     session: DatabaseSession,
+    e2e_fixtures: E2eFixturesServiceDependency,
 ) -> E2eWriteFixturesResponse:
-    return await _e2e_write_fixtures(principal=principal, session=session, reset=True)
+    return await _e2e_write_fixtures(
+        principal=principal, session=session, e2e_fixtures=e2e_fixtures, reset=True
+    )
 
 
 async def _class_names_by_lesson(
@@ -1526,52 +1517,44 @@ async def edit_committed_lesson_structure(
     )
 
 
+def _assignment_response(record) -> dict[str, object]:
+    return {
+        "id": str(record.id),
+        "lesson": record.lesson,
+        "studentId": str(record.student_id),
+        "classId": str(record.class_id) if record.class_id else None,
+        "status": record.status,
+        "dueAt": record.due_at,
+        "availableFrom": record.available_from,
+        "note": record.note,
+        "cancellationReason": record.cancellation_reason,
+        "recallWithdrawn": record.recall_withdrawn,
+        "assignedById": str(record.assigned_by_id) if record.assigned_by_id else None,
+        "assignedByName": record.assigned_by_name,
+        "assignedAt": record.assigned_at,
+    }
+
+
 @router.get("/assignments", response_model=list[AssignmentResponse])
 async def assignments(
     principal: PrincipalDependency,
     session: DatabaseSession,
+    assignment_service: AssignmentServiceDependency,
     student_id: StudentFilter = None,
     class_id: ClassFilter = None,
 ) -> list[dict[str, object]]:
     actor = await require_school_actor(session, principal)
-    query = select(LessonAssignment, Lesson).join(Lesson, Lesson.id == LessonAssignment.lesson_id)
     if actor.role == UserRole.STUDENT:
-        query = query.where(
-            LessonAssignment.student_id == actor.id,
-            or_(
-                LessonAssignment.available_from.is_(None),
-                LessonAssignment.available_from <= datetime.now(UTC),
-            ),
-        )
+        records = await assignment_service.list_for_student(actor.id)
     else:
-        query = query.where(Lesson.school_id == actor.school_id)
         if student_id:
             await require_student_access(session, principal, student_id)
-            query = query.where(LessonAssignment.student_id == student_id)
         if class_id:
             await require_class_access(session, actor, class_id)
-            query = query.where(LessonAssignment.class_id == class_id)
-    rows = (await session.execute(query.order_by(LessonAssignment.assigned_at.desc()))).all()
-    # One query for every assigning teacher on the page, not one per row.
-    assigners = await _names_for(session, {item.teacher_id for item, _ in rows})
-    return [
-        {
-            "id": str(item.id),
-            "lesson": _lesson_summary(lesson),
-            "studentId": str(item.student_id),
-            "classId": str(item.class_id) if item.class_id else None,
-            "status": item.status,
-            "dueAt": item.due_at,
-            "availableFrom": item.available_from,
-            "note": item.note,
-            "cancellationReason": item.cancellation_reason,
-            "recallWithdrawn": item.recall_withdrawn,
-            "assignedById": str(item.teacher_id) if item.teacher_id else None,
-            "assignedByName": assigners.get(item.teacher_id),
-            "assignedAt": item.assigned_at,
-        }
-        for item, lesson in rows
-    ]
+        records = await assignment_service.list_for_school(
+            actor.school_id, student_id=student_id, class_id=class_id
+        )
+    return [_assignment_response(record) for record in records]
 
 
 @router.get("/uploads/import-config", response_model=CloudImportConfigResponse)
@@ -1586,49 +1569,41 @@ async def cloud_import_config(
         principal,
         roles={UserRole.TEACHER, UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN},
     )
-    records = {
-        item.provider: item
-        for item in await session.scalars(
-            select(SchoolSsoConfiguration).where(
-                SchoolSsoConfiguration.school_id == actor.school_id
-            )
-        )
-    }
-    providers: list[CloudImportProviderConfig] = []
     sso = getattr(request.app.state, "sso_service", None)
-    for provider, source_type in (
-        (SsoProvider.GOOGLE, "google_drive"),
-        (SsoProvider.MICROSOFT, "onedrive"),
-    ):
-        record = records.get(provider)
-        configured = bool(
-            record and record.enabled and record.connection_status is SsoConnectionStatus.CONNECTED
+    if not isinstance(sso, SsoService):
+        # Not reachable once the app has started normally (main.py always
+        # wires app.state.sso_service); kept as a defensive fallback.
+        return CloudImportConfigResponse(
+            providers=[
+                CloudImportProviderConfig(
+                    source_type=source_type,
+                    configured=False,
+                    picker_ready=False,
+                    client_id=None,
+                    reason="This provider is not connected for the school",
+                )
+                for source_type in ("google_drive", "onedrive")
+            ]
         )
-        picker_ready = bool(
-            configured
-            and isinstance(sso, SsoService)
-            and await sso.cloud_files_ready(school_id=actor.school_id, provider=provider)
-        )
-        providers.append(
+    statuses = await sso.import_config(school_id=actor.school_id)
+    source_type_by_provider = {
+        SsoProvider.GOOGLE: "google_drive",
+        SsoProvider.MICROSOFT: "onedrive",
+    }
+    return CloudImportConfigResponse(
+        providers=[
             CloudImportProviderConfig(
-                source_type=source_type,
-                configured=configured,
+                source_type=source_type_by_provider[status.provider],
+                configured=status.configured,
                 # Selection is served through /uploads/cloud-files, so the
                 # browser never receives a provider token or client secret.
-                picker_ready=picker_ready,
-                client_id=record.client_id if record else None,
-                reason=(
-                    None
-                    if picker_ready
-                    else (
-                        "Provider file access needs attention"
-                        if configured
-                        else "This provider is not connected for the school"
-                    )
-                ),
+                picker_ready=status.picker_ready,
+                client_id=status.client_id,
+                reason=status.reason,
             )
-        )
-    return CloudImportConfigResponse(providers=providers)
+            for status in statuses
+        ]
+    )
 
 
 @router.get("/uploads/cloud-files", response_model=CloudFileListResponse)
@@ -1697,6 +1672,7 @@ async def create_assignments(
     payload: AssignmentCreate,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    assignment_service: AssignmentServiceDependency,
 ) -> dict[str, object]:
     actor = await require_school_actor(
         session,
@@ -1727,49 +1703,21 @@ async def create_assignments(
     ):
         raise HTTPException(status_code=404, detail="Lesson not found")
     await require_approved_lessons(session, lessons_by_id.keys())
-    rows = [
-        {
-            "lesson_id": lesson_id,
-            "student_id": student_id,
-            "teacher_id": actor.id,
-            "class_id": payload.class_id,
-            "assignment_type": "class" if payload.class_id else "student",
-            "due_at": payload.due_at,
-            "available_from": payload.available_from,
-            "note": payload.note,
-        }
-        for lesson_id in payload.lesson_ids
-        for student_id in student_ids
-    ]
-    # Idempotent on (lesson, student, availableFrom): a client retrying a
-    # partially failed fan-out re-sends rows that already landed, and those
-    # must not become duplicates. Newly inserted ids come back from the
-    # insert; the rest are read back, so the caller always receives the full
-    # set of assignments its request is responsible for.
-    inserted = (
-        await session.scalars(
-            insert(LessonAssignment)
-            .values(rows)
-            .on_conflict_do_nothing(
-                index_elements=["lesson_id", "student_id", "available_from"],
-            )
-            .returning(LessonAssignment.id)
-        )
-    ).all()
-    existing = (
-        await session.scalars(
-            select(LessonAssignment.id).where(
-                LessonAssignment.lesson_id.in_(payload.lesson_ids),
-                LessonAssignment.student_id.in_(student_ids),
-                LessonAssignment.available_from.is_not_distinct_from(payload.available_from),
-            )
-        )
-    ).all()
-    await session.commit()
+    result = await assignment_service.create(
+        AssignmentCreateRequest(
+            lesson_ids=tuple(payload.lesson_ids),
+            student_ids=frozenset(student_ids),
+            class_id=payload.class_id,
+            due_at=payload.due_at,
+            available_from=payload.available_from,
+            note=payload.note,
+        ),
+        teacher_id=actor.id,
+    )
     return {
-        "assignmentIds": [str(item) for item in existing],
-        "createdCount": len(inserted),
-        "duplicateCount": len(existing) - len(inserted),
+        "assignmentIds": [str(item) for item in result.assignment_ids],
+        "createdCount": result.created_count,
+        "duplicateCount": result.duplicate_count,
     }
 
 
@@ -1779,26 +1727,26 @@ async def update_assignment(
     payload: AssignmentPatch,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    assignment_service: AssignmentServiceDependency,
 ) -> dict[str, object]:
     actor = await require_school_actor(
         session, principal, roles={UserRole.TEACHER, UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}
     )
-    record = await session.get(LessonAssignment, assignment_id)
-    lesson = await session.get(Lesson, record.lesson_id) if record else None
-    if record is None or lesson is None or lesson.school_id != actor.school_id:
-        raise HTTPException(status_code=404, detail="Assignment not found")
-    if payload.due_at is not None:
-        record.due_at = payload.due_at
-    if payload.available_from is not None:
-        record.available_from = payload.available_from
-    if payload.status is not None:
-        record.status = payload.status
-    await session.commit()
+    try:
+        updated = await assignment_service.update(
+            assignment_id,
+            school_id=actor.school_id,
+            due_at=payload.due_at,
+            available_from=payload.available_from,
+            status=payload.status,
+        )
+    except AssignmentNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Assignment not found") from error
     return {
-        "id": str(record.id),
-        "status": record.status,
-        "dueAt": record.due_at,
-        "availableFrom": record.available_from,
+        "id": str(updated.id),
+        "status": updated.status,
+        "dueAt": updated.due_at,
+        "availableFrom": updated.available_from,
     }
 
 
@@ -1808,27 +1756,17 @@ async def cancel_assignment(
     payload: AssignmentCancelRequest,
     principal: PrincipalDependency,
     session: DatabaseSession,
+    assignment_service: AssignmentServiceDependency,
 ) -> None:
     actor = await require_school_actor(
         session, principal, roles={UserRole.TEACHER, UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}
     )
-    record = await session.get(LessonAssignment, assignment_id)
-    lesson = await session.get(Lesson, record.lesson_id) if record else None
-    if record is None or lesson is None or lesson.school_id != actor.school_id:
-        raise HTTPException(status_code=404, detail="Assignment not found")
-    retraction = payload.reason in {"wrong_content", "wrong_class", "assigned_in_error"}
-    record.status = AssignmentStatus.CANCELLED
-    record.cancellation_reason = payload.reason
-    record.recall_withdrawn = retraction
-    if retraction:
-        concept_ids = select(Concept.id).where(Concept.lesson_id == record.lesson_id)
-        await session.execute(
-            delete(StudentConceptScheduling).where(
-                StudentConceptScheduling.student_id == record.student_id,
-                StudentConceptScheduling.concept_id.in_(concept_ids),
-            )
+    try:
+        await assignment_service.cancel(
+            assignment_id, school_id=actor.school_id, reason=payload.reason
         )
-    await session.commit()
+    except AssignmentNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Assignment not found") from error
 
 
 async def _resume_point(

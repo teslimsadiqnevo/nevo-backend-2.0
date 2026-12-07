@@ -23,8 +23,12 @@ import inspect
 from nevo.api.auth import LEGACY_STUDENT_PIN_DIGITS, STUDENT_PIN_MAX_DIGITS
 from nevo.api.product_admin import clear_student_pin
 from nevo.main import app
+from nevo.student_roster.repositories import SqlAlchemyStudentRosterRepository
 
 SPEC = app.openapi()
+CLEAR_PIN_SOURCE = inspect.getsource(clear_student_pin) + inspect.getsource(
+    SqlAlchemyStudentRosterRepository.clear_pin
+)
 
 
 def test_the_clear_never_returns_a_pin() -> None:
@@ -36,7 +40,7 @@ def test_the_clear_never_returns_a_pin() -> None:
 
 
 def test_the_clear_never_generates_a_pin() -> None:
-    source = inspect.getsource(clear_student_pin)
+    source = CLEAR_PIN_SOURCE
 
     # It used to mint four random digits and hand them back, so an adult both
     # chose a child's credential and knew it.
@@ -51,16 +55,16 @@ def test_the_old_issuing_endpoint_is_gone() -> None:
 
 
 def test_a_teacher_can_clear_for_their_own_class_only() -> None:
-    source = inspect.getsource(clear_student_pin)
+    source = CLEAR_PIN_SOURCE
 
     assert "actor.role is not UserRole.TEACHER" in source
-    assert "TeacherClassAssignment.teacher_id == actor.id" in source
+    assert "TeacherClassAssignment.teacher_id == teacher_id" in source
     assert "TeacherClassAssignment.removed_at.is_(None)" in source
 
 
 def test_the_access_check_fetches_the_child_and_refuses_school_wide_clear() -> None:
 
-    source = inspect.getsource(clear_student_pin)
+    source = CLEAR_PIN_SOURCE
 
     assert "student = await session.get(User, student_id)" in source
     assert "student.role is not UserRole.STUDENT" in source
@@ -68,14 +72,14 @@ def test_the_access_check_fetches_the_child_and_refuses_school_wide_clear() -> N
 
 
 def test_repeated_clear_is_idempotent_and_explicit() -> None:
-    source = inspect.getsource(clear_student_pin)
+    source = CLEAR_PIN_SOURCE
 
     assert "student.pin_cleared_at is not None" in source
-    assert '"alreadyCleared": True' in source
+    assert "already_cleared=True" in source
 
 
 def test_the_clear_is_logged_against_whoever_did_it() -> None:
-    source = inspect.getsource(clear_student_pin)
+    source = CLEAR_PIN_SOURCE
 
     # The residual risk is a teacher clearing a PIN and setting one themselves
     # on the tablet before the child reaches it. Nothing in an API can prevent

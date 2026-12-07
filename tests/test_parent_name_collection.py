@@ -57,8 +57,11 @@ def test_the_single_enrol_takes_an_email_and_not_a_name() -> None:
 
 def test_the_email_is_recorded_so_consent_has_somewhere_to_go() -> None:
     from nevo.api.product_admin import enroll_student
+    from nevo.student_roster.repositories import SqlAlchemyStudentRosterRepository
 
-    source = inspect.getsource(enroll_student)
+    source = inspect.getsource(enroll_student) + inspect.getsource(
+        SqlAlchemyStudentRosterRepository.enroll_student
+    )
 
     assert "ParentLink(" in source
     assert "payload.parent_email" in source

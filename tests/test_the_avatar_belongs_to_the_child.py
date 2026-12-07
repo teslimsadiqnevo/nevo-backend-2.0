@@ -20,6 +20,7 @@ from nevo.api import product_auth
 from nevo.db.models.account import User
 from nevo.db.models.product import SharedDeviceProfile
 from nevo.main import app
+from nevo.shared_devices.repositories import SqlAlchemySharedDeviceRepository
 
 SPEC = app.openapi()
 
@@ -40,12 +41,12 @@ def test_the_device_no_longer_enforces_uniqueness() -> None:
 
 
 def test_an_existing_avatar_is_kept_rather_than_reassigned() -> None:
-    source = inspect.getsource(product_auth.provision_shared_device_profiles)
+    source = inspect.getsource(SqlAlchemySharedDeviceRepository.provision)
     assert "if not (student.avatar_shape and student.avatar_colourway):" in source
 
 
 def test_collisions_are_avoided_only_when_choosing() -> None:
-    source = inspect.getsource(product_auth.provision_shared_device_profiles)
+    source = inspect.getsource(SqlAlchemySharedDeviceRepository.provision)
     # Excludes what the other children already hold, rather than what this
     # device's rows happen to say.
     assert "student.avatar_shape and student.avatar_colourway" in source
@@ -53,8 +54,8 @@ def test_collisions_are_avoided_only_when_choosing() -> None:
 
 
 def test_the_tile_shows_the_childs_own_avatar() -> None:
-    source = inspect.getsource(product_auth.provision_shared_device_profiles)
-    assert '"shape": students[student_id].avatar_shape' in source
+    source = inspect.getsource(SqlAlchemySharedDeviceRepository.provision)
+    assert "avatar_shape=students_by_id[student_id].avatar_shape" in source
 
 
 def test_the_teacher_can_see_it() -> None:

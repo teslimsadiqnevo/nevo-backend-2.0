@@ -9,12 +9,12 @@ from nevo.api.auth import authenticated_principal
 from nevo.api.dependencies import database_session
 from nevo.api.mastery import router
 from nevo.domain.auth.entities import AuthPrincipal
-from nevo.domain.mastery.vocabulary import FailureAttribution
 from nevo.domain.mastery.entities import (
     ConceptMasteryAggregate,
     MasteryState,
     MasteryUpdateResult,
 )
+from nevo.domain.mastery.vocabulary import FailureAttribution
 from nevo.mastery.service import MasteryService
 
 

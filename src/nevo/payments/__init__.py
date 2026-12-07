@@ -1,7 +1,7 @@
 """Paystack payment collection and reconciliation."""
 
-from nevo.payments.config import PaystackSettings
 from nevo.domain.payments.entities import CheckoutSession, PaymentOutcome
+from nevo.payments.config import PaystackSettings
 from nevo.payments.errors import PaymentError
 from nevo.payments.service import PaymentService
 

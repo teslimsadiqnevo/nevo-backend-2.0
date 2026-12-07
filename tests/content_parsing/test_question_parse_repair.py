@@ -4,9 +4,9 @@ from uuid import uuid4
 import pytest
 
 from nevo.api.lesson_contracts import checkpoint_payloads
-from nevo.domain.content_parsing.entities import ContentParseRequest
 from nevo.content_parsing.question_repair import PROMPT_NAME as REPAIR_PROMPT
 from nevo.content_parsing.service import ContentParsingService
+from nevo.domain.content_parsing.entities import ContentParseRequest
 from nevo.domain.intelligence.vocabulary import LessonSourceType
 from tests.content_parsing.test_service import FakeGateway, FakeRepository
 

@@ -7,13 +7,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.ask_nevo.allowance import Allowance, next_reset, school_day
 from nevo.ask_nevo.directory import PseudonymDirectory
-from nevo.domain.ask_nevo.entities import (
-    AskNevoContext,
-    AskNevoRequest,
-    ThreadMessage,
-    ThreadSummary,
-    ThreadTranscript,
-)
 from nevo.ask_nevo.tools import ToolContext, execute_tool, schemas_for
 from nevo.db.models.account import Class, User
 from nevo.db.models.ask_nevo import (
@@ -27,6 +20,13 @@ from nevo.db.models.content import Lesson
 from nevo.db.models.learner_profile import LearnerProfile
 from nevo.db.models.signal_event import LessonSession
 from nevo.db.models.teacher_assignment import TeacherClassAssignment
+from nevo.domain.ask_nevo.entities import (
+    AskNevoContext,
+    AskNevoRequest,
+    ThreadMessage,
+    ThreadSummary,
+    ThreadTranscript,
+)
 from nevo.domain.ask_nevo.vocabulary import (
     AskNevoMessageAuthor,
     AskNevoQuestionCategory,

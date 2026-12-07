@@ -8,9 +8,9 @@ from fastapi.testclient import TestClient
 
 from nevo.api.consent import router as consent_router
 from nevo.api.product_auth import router as product_auth_router
-from nevo.domain.consent.entities import ConsentActor, ConsentRecordView
 from nevo.consent.service import ConsentService
 from nevo.domain.accounts.vocabulary import ConsentStatus, ConsentType
+from nevo.domain.consent.entities import ConsentActor, ConsentRecordView
 from nevo.domain.consent.vocabulary import ParentContactMethod, ParentRightType
 
 from .fakes import FixedConsentTokenService, MemoryConsentRepository

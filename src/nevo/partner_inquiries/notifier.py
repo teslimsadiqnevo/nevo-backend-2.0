@@ -3,8 +3,8 @@ import logging
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from nevo.notifications.email import ResendEmailDelivery
 from nevo.domain.partner_inquiries.entities import PartnerInquiryView
+from nevo.notifications.email import ResendEmailDelivery
 
 logger = logging.getLogger(__name__)
 

@@ -12,13 +12,13 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from nevo.api.lesson_contracts import checkpoint_payloads
-from nevo.domain.content_parsing.entities import ContentParseRequest, ParsedLesson
 from nevo.content_parsing.repositories import SqlAlchemyContentParsingRepository
 from nevo.content_parsing.service import _segment_from_payload
 from nevo.db.models.account import School, User
 from nevo.db.models.content import LessonSegment
 from nevo.db.models.frontend_support import Concept
 from nevo.db.models.product import UploadJob
+from nevo.domain.content_parsing.entities import ContentParseRequest, ParsedLesson
 from nevo.domain.intelligence.vocabulary import LessonSourceType
 
 URL = os.getenv("NEVO_RUNTIME_TEST_DATABASE_URL", "")

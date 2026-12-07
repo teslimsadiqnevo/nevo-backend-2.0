@@ -4,7 +4,6 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from uuid import UUID, uuid4
 
-from nevo.domain.auth.entities import AuthUser, IssuedSession, SessionDraft
 from nevo.auth.policies import idle_timeout_for_role, requires_single_session
 from nevo.auth.ports import AuthAuditLog, SessionRepository, TokenService
 from nevo.domain.accounts.vocabulary import (
@@ -12,7 +11,7 @@ from nevo.domain.accounts.vocabulary import (
     SsoFirstUseDestination,
     SsoProvider,
 )
-from nevo.ops.background import spawn
+from nevo.domain.auth.entities import AuthUser, IssuedSession, SessionDraft
 from nevo.domain.sso.entities import (
     RosterSyncBatch,
     RosterSyncHistory,
@@ -29,6 +28,7 @@ from nevo.domain.sso.entities import (
     SsoSchoolConfig,
     SsoStart,
 )
+from nevo.ops.background import spawn
 from nevo.sso.security import SsoCredentialCipher
 
 DEFAULT_SYNC_HISTORY_WINDOW_DAYS = 30

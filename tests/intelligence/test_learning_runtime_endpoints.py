@@ -24,7 +24,6 @@ from nevo.api.learning_readiness import router as readiness_router
 from nevo.api.probe import router as probe_router
 from nevo.api.product_learning import router as learning_router
 from nevo.api.student_entry import router as entry_router
-from nevo.domain.auth.entities import AuthPrincipal
 from nevo.db.models.account import School, User
 from nevo.db.models.content import ContentParseRun, Lesson, LessonSegment
 from nevo.db.models.frontend_support import Concept, LessonAssignment
@@ -34,6 +33,7 @@ from nevo.db.models.mastery import (
     StudentConceptScheduling,
 )
 from nevo.db.models.signal_event import LessonSession, SignalEvent
+from nevo.domain.auth.entities import AuthPrincipal
 from nevo.intelligence.learning_runtime import ONBOARDING_MODULES
 from nevo.intelligence.wiring import (
     build_accommodation_inference_service,

@@ -13,7 +13,6 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from nevo.api.consent import inspect_withdraw_link, use_parent_withdraw_link
-from nevo.domain.consent.entities import ConsentActor
 from nevo.consent.repositories import SqlAlchemyConsentRepository
 from nevo.consent.service import ConsentService
 from nevo.consent.withdraw_links import issue_withdraw_link
@@ -22,6 +21,7 @@ from nevo.db.models.consent import ConsentWithdrawLink
 from nevo.db.models.product import ParentDataRequest
 from nevo.db.session import create_engine, create_session_factory
 from nevo.domain.accounts.vocabulary import ConsentStatus, ConsentType, UserStatus
+from nevo.domain.consent.entities import ConsentActor
 from nevo.domain.consent.vocabulary import ParentContactMethod
 from tests.consent.fakes import FixedConsentTokenService
 from tests.integration.test_postgres_parent_consent import (

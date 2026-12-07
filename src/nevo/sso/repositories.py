@@ -5,7 +5,6 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from nevo.domain.auth.entities import AuthUser
 from nevo.db.models.account import Class, StudentClassEnrollment, User
 from nevo.db.models.frontend_support import Notification
 from nevo.db.models.learner_profile import LearnerProfile
@@ -24,11 +23,7 @@ from nevo.domain.accounts.vocabulary import (
     UserRole,
     UserStatus,
 )
-from nevo.domain.teacher_assignments.vocabulary import (
-    TeacherAssignmentRole,
-    TeacherAssignmentSource,
-)
-from nevo.notifications.dispatch import notify_each
+from nevo.domain.auth.entities import AuthUser
 from nevo.domain.sso.entities import (
     RosterAccount,
     RosterSyncBatch,
@@ -41,6 +36,11 @@ from nevo.domain.sso.entities import (
     SsoProviderIdentity,
     SsoSchoolConfig,
 )
+from nevo.domain.teacher_assignments.vocabulary import (
+    TeacherAssignmentRole,
+    TeacherAssignmentSource,
+)
+from nevo.notifications.dispatch import notify_each
 
 # Shown verbatim to a non-technical administrator, so it names the action
 # rather than the cause.

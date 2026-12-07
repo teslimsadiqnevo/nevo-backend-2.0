@@ -7,13 +7,6 @@ from nevo.ai_gateway.compliance import (
     ZERO_TAG_REWRITE_INSTRUCTION,
     ZeroTagCompliancePolicy,
 )
-from nevo.domain.ai_gateway.entities import (
-    AiCallAudit,
-    AiGenerationRequest,
-    AiGenerationResult,
-    ProviderRequest,
-    ProviderResponse,
-)
 from nevo.ai_gateway.errors import (
     AiGatewayError,
     PromptTemplateNotFoundError,
@@ -30,6 +23,13 @@ from nevo.ai_gateway.ports import (
 from nevo.ai_gateway.privacy import AiPrivacyGuard
 from nevo.ai_gateway.prompts import PromptRenderer
 from nevo.ai_gateway.safety import ContentSafetyGuard
+from nevo.domain.ai_gateway.entities import (
+    AiCallAudit,
+    AiGenerationRequest,
+    AiGenerationResult,
+    ProviderRequest,
+    ProviderResponse,
+)
 from nevo.domain.ai_gateway.vocabulary import (
     SERVICE_PRIORITIES,
     AiCallStatus,

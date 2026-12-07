@@ -1,7 +1,7 @@
 from uuid import uuid4
 
-from nevo.domain.intelligence.vocabulary import ScaffoldIntensity, ScaffoldOutcome
 from nevo.domain.intelligence.entities import ScaffoldProblemAttempt
+from nevo.domain.intelligence.vocabulary import ScaffoldIntensity, ScaffoldOutcome
 from nevo.intelligence.scaffolds import ProgressiveScaffoldFadingEngine
 
 

@@ -25,7 +25,6 @@ from sqlalchemy import event, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from nevo.domain.ai_gateway.entities import AiGenerationRequest, AiRequestContext
 from nevo.ai_gateway.errors import AiGatewayError
 from nevo.ai_gateway.safety import POLICY_VERSION, LessonSafetyContext
 from nevo.api.ai_gateway import AiGatewayDependency, public_ai_error
@@ -50,6 +49,7 @@ from nevo.db.models.content import Lesson, LessonKeyPoint, LessonSegment
 from nevo.db.models.deferred_media import DeferredLessonMedia
 from nevo.db.models.frontend_support import Concept, LessonAssignment
 from nevo.db.models.lesson_signoff import LessonReviewSignoff
+from nevo.domain.ai_gateway.entities import AiGenerationRequest, AiRequestContext
 from nevo.domain.ai_gateway.vocabulary import AiService
 from nevo.domain.intelligence.vocabulary import KeyPointConfidence, KeyPointReviewState
 

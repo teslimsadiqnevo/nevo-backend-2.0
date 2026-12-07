@@ -4,15 +4,15 @@ from uuid import uuid4
 
 import pytest
 
-from nevo.domain.permissions.vocabulary import PermissionScope
-from nevo.domain.teacher_assignments.vocabulary import (
-    TeacherAssignmentRole,
-    TeacherAssignmentSource,
-)
 from nevo.domain.permissions.entities import PermissionSnapshot
+from nevo.domain.permissions.vocabulary import PermissionScope
 from nevo.domain.teacher_assignments.entities import (
     RosterAssignmentBatch,
     RosterAssignmentCandidate,
+)
+from nevo.domain.teacher_assignments.vocabulary import (
+    TeacherAssignmentRole,
+    TeacherAssignmentSource,
 )
 from nevo.teacher_assignments.errors import (
     AssignmentNotFoundError,

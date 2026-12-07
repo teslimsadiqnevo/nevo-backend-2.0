@@ -22,10 +22,10 @@ from nevo.db.models.mastery import (
 from nevo.db.models.product import LessonQuestionAttempt
 from nevo.db.models.signal_event import LessonSession
 from nevo.domain.intelligence.entities import ScaffoldConceptState, ScaffoldProblemAttempt
+from nevo.domain.mastery.entities import BaselineMasterySeed, MasteryState, MasteryUpdate
 from nevo.intelligence.learner_scope import concept_reachable, learner_concepts
 from nevo.intelligence.scaffolds import ProgressiveScaffoldFadingEngine, initial_scaffold_intensity
 from nevo.mastery.engine import HybridAktMasteryEngine, reading_seed_from_wpm
-from nevo.domain.mastery.entities import BaselineMasterySeed, MasteryState, MasteryUpdate
 from nevo.scheduler.fsrs import initial_schedule
 
 ONBOARDING_MODULES = ("grid_span", "pattern_flanker", "sentence_dot", "domain_probe")

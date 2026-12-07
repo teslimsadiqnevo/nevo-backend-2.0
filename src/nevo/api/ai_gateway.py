@@ -4,10 +4,6 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field, field_validator
 
-from nevo.domain.ai_gateway.entities import (
-    AiGenerationRequest,
-    AiGenerationResult,
-)
 from nevo.ai_gateway.errors import (
     AiGatewayError,
     InvalidAiContextError,
@@ -18,6 +14,10 @@ from nevo.api.auth import PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.product_common import require_school_actor, require_student_access
+from nevo.domain.ai_gateway.entities import (
+    AiGenerationRequest,
+    AiGenerationResult,
+)
 from nevo.domain.ai_gateway.vocabulary import AiProviderName, AiService
 
 router = APIRouter(prefix="/api/v1/ai", tags=["ai-gateway"])

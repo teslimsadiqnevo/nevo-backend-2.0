@@ -1,9 +1,9 @@
-from nevo.domain.intelligence.vocabulary import BreakSeverity, BreakThreshold, BreakType
 from nevo.domain.intelligence.entities import (
     BreakThresholdResult,
     LearnerProfileSnapshot,
     RuntimeSignals,
 )
+from nevo.domain.intelligence.vocabulary import BreakSeverity, BreakThreshold, BreakType
 
 #: Lydia's numbers, 10 November. The pill only; the standing buttons are
 #: unaffected by any of this.

@@ -11,13 +11,6 @@ from nevo.api.auth import PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.consent import StudentLearningConsent
 from nevo.api.dependencies import DatabaseSession
-from nevo.domain.ask_nevo.entities import (
-    AskNevoContextIds,
-    AskNevoRequest,
-    AskNevoResponse,
-    ThreadSummary,
-    ThreadTranscript,
-)
 from nevo.ask_nevo.errors import AskNevoDailyLimitError
 from nevo.ask_nevo.formatting import (
     AnswerBlockType,
@@ -27,6 +20,13 @@ from nevo.ask_nevo.formatting import (
 )
 from nevo.ask_nevo.service import AskNevoService
 from nevo.db.models.ask_nevo import AskNevoInteraction
+from nevo.domain.ask_nevo.entities import (
+    AskNevoContextIds,
+    AskNevoRequest,
+    AskNevoResponse,
+    ThreadSummary,
+    ThreadTranscript,
+)
 from nevo.domain.ask_nevo.vocabulary import (
     AskNevoMessageAuthor,
     AskNevoQuestionCategory,

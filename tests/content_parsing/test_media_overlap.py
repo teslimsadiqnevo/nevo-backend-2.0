@@ -5,12 +5,12 @@ import time
 from uuid import uuid4
 
 from nevo.audio.service import AudioGenerationError
-from nevo.domain.content_parsing.entities import ContentParseRequest, ParsedLessonSegment
 from nevo.content_parsing.service import (
     AUDIO_CONCURRENCY,
     VISUAL_CONCURRENCY,
     ContentParsingService,
 )
+from nevo.domain.content_parsing.entities import ContentParseRequest, ParsedLessonSegment
 from nevo.domain.intelligence.vocabulary import (
     ContentModality,
     LessonContentType,

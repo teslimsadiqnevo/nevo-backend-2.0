@@ -44,7 +44,6 @@ from nevo.api.response_models import (
     TeacherDetailResponse,
     TeacherSummaryResponse,
 )
-from nevo.domain.consent.entities import ConsentActor
 from nevo.consent.errors import ConsentError
 from nevo.consent.service import DEFAULT_REQUESTED_CONSENT
 from nevo.db.models.account import Class, School, StudentClassEnrollment, User
@@ -78,6 +77,7 @@ from nevo.domain.accounts.vocabulary import (
     UserRole,
     UserStatus,
 )
+from nevo.domain.consent.entities import ConsentActor
 from nevo.domain.consent.vocabulary import ParentContactMethod
 from nevo.domain.permissions.vocabulary import AdminAccessLevel
 from nevo.retention.anonymisation import anonymise_student

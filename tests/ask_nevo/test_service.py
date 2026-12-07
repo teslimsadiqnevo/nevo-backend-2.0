@@ -4,16 +4,16 @@ from uuid import UUID
 import pytest
 
 from nevo.ai_gateway.compliance import ZeroTagCompliancePolicy
-from nevo.domain.ai_gateway.entities import AiGenerationRequest
 from nevo.ai_gateway.fallback import RuleBasedFallbackGenerator
 from nevo.ask_nevo.allowance import Allowance, next_reset, school_day
+from nevo.ask_nevo.service import AskNevoService
+from nevo.domain.ai_gateway.entities import AiGenerationRequest
+from nevo.domain.ai_gateway.vocabulary import AiService
 from nevo.domain.ask_nevo.entities import (
     AskNevoContext,
     AskNevoContextIds,
     AskNevoRequest,
 )
-from nevo.ask_nevo.service import AskNevoService
-from nevo.domain.ai_gateway.vocabulary import AiService
 from nevo.domain.ask_nevo.vocabulary import AskNevoQuestionCategory, AskNevoRole
 
 ACTOR_ID = UUID("00000000-0000-4000-8000-000000000001")

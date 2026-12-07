@@ -9,11 +9,11 @@ from sqlalchemy import select
 from nevo.api.auth import authenticated_principal
 from nevo.api.learning_support import refuse_last_holder_change
 from nevo.api.safety_retention import router
-from nevo.domain.auth.entities import AuthPrincipal
 from nevo.db.models.account import Class, StudentClassEnrollment, User
 from nevo.db.models.permission import LearningSupportGrant
 from nevo.db.models.safety import ContentSafetyEvent
 from nevo.db.models.teacher_assignment import TeacherClassAssignment
+from nevo.domain.auth.entities import AuthPrincipal
 from tests.intelligence.test_learning_runtime_endpoints import (
     run,
 )

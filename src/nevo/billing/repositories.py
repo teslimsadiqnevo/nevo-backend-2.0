@@ -5,6 +5,11 @@ from uuid import UUID, uuid4
 from sqlalchemy import Select, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from nevo.billing.errors import BillingNotFoundError
+from nevo.billing.service import quote_per_student
+from nevo.db.models.account import School, User
+from nevo.db.models.billing import BillingContact, BillingPaymentMethod, Invoice
+from nevo.domain.accounts.vocabulary import UserRole, UserStatus
 from nevo.domain.billing.entities import (
     BillingContactRecord,
     BillingContactUpdate,
@@ -14,11 +19,6 @@ from nevo.domain.billing.entities import (
     SubscriptionRecord,
     UpcomingCharge,
 )
-from nevo.billing.errors import BillingNotFoundError
-from nevo.billing.service import quote_per_student
-from nevo.db.models.account import School, User
-from nevo.db.models.billing import BillingContact, BillingPaymentMethod, Invoice
-from nevo.domain.accounts.vocabulary import UserRole, UserStatus
 from nevo.domain.billing.vocabulary import InvoiceStatus, RateType
 
 RENEWAL_NOTICE_DAYS = 60

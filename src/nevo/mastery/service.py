@@ -1,7 +1,6 @@
 from typing import Protocol
 from uuid import UUID
 
-from nevo.mastery.engine import HybridAktMasteryEngine
 from nevo.domain.mastery.entities import (
     BaselineMasterySeed,
     ConceptMasteryAggregate,
@@ -9,6 +8,7 @@ from nevo.domain.mastery.entities import (
     MasteryUpdate,
     MasteryUpdateResult,
 )
+from nevo.mastery.engine import HybridAktMasteryEngine
 
 
 class MasteryRepository(Protocol):

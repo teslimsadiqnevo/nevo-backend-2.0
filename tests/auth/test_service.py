@@ -4,7 +4,6 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from nevo.domain.auth.entities import AuthUser
 from nevo.auth.errors import (
     InvalidCredentialsError,
     InvalidSessionError,
@@ -13,6 +12,7 @@ from nevo.auth.errors import (
     SessionReplacedError,
 )
 from nevo.auth.service import AuthService
+from nevo.domain.auth.entities import AuthUser
 
 from .fakes import (
     DeterministicTokenService,

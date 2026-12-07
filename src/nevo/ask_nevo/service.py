@@ -6,10 +6,13 @@ from typing import Any, Protocol
 from uuid import UUID, uuid4
 
 from nevo.ai_gateway.compliance import ZeroTagCompliancePolicy
-from nevo.domain.ai_gateway.entities import AiGenerationRequest
 from nevo.ai_gateway.safety import LessonSafetyContext
 from nevo.ai_gateway.service import AiGatewayService
 from nevo.ask_nevo.allowance import Allowance, units_for
+from nevo.ask_nevo.errors import AskNevoDailyLimitError
+from nevo.ask_nevo.formatting import render_answer, structure_answer
+from nevo.domain.ai_gateway.entities import AiGenerationRequest
+from nevo.domain.ai_gateway.vocabulary import AiService
 from nevo.domain.ask_nevo.entities import (
     AskNevoContext,
     AskNevoRequest,
@@ -17,9 +20,6 @@ from nevo.domain.ask_nevo.entities import (
     ThreadSummary,
     ThreadTranscript,
 )
-from nevo.ask_nevo.errors import AskNevoDailyLimitError
-from nevo.ask_nevo.formatting import render_answer, structure_answer
-from nevo.domain.ai_gateway.vocabulary import AiService
 from nevo.domain.ask_nevo.vocabulary import AskNevoQuestionCategory, AskNevoRole
 from nevo.ops.background import spawn
 

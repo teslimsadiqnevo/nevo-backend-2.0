@@ -2,15 +2,15 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from nevo.domain.teacher_assignments.vocabulary import (
-    TeacherAssignmentRole,
-    TeacherAssignmentSource,
-)
 from nevo.domain.teacher_assignments.entities import (
     AssignedClass,
     AssignedTeacher,
     RosterAssignmentBatch,
     TeacherClassAssignment,
+)
+from nevo.domain.teacher_assignments.vocabulary import (
+    TeacherAssignmentRole,
+    TeacherAssignmentSource,
 )
 
 

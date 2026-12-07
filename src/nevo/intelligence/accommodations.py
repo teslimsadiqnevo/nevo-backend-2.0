@@ -1,11 +1,11 @@
 from uuid import UUID
 
-from nevo.domain.intelligence.vocabulary import AccommodationType
 from nevo.domain.intelligence.entities import (
     AccommodationAnalysis,
     AccommodationSignal,
     BehaviourPatternAggregate,
 )
+from nevo.domain.intelligence.vocabulary import AccommodationType
 
 MIN_CONFIRMING_LESSONS = 5
 MIN_ALIGNED_SIGNALS = 3

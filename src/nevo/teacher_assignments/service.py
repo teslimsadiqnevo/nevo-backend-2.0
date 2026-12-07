@@ -2,16 +2,16 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import UUID
 
-from nevo.domain.teacher_assignments.vocabulary import (
-    TeacherAssignmentRole,
-    TeacherAssignmentSource,
-)
 from nevo.domain.permissions.entities import PermissionSnapshot
 from nevo.domain.teacher_assignments.entities import (
     AssignedClass,
     AssignedTeacher,
     RosterSyncOutcome,
     TeacherClassAssignment,
+)
+from nevo.domain.teacher_assignments.vocabulary import (
+    TeacherAssignmentRole,
+    TeacherAssignmentSource,
 )
 from nevo.teacher_assignments.errors import (
     AssignmentNotFoundError,

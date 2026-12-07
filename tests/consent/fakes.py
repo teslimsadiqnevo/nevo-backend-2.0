@@ -2,6 +2,12 @@ from dataclasses import replace
 from datetime import date, datetime
 from uuid import UUID, uuid4
 
+from nevo.domain.accounts.vocabulary import (
+    ConsentMethod,
+    ConsentStatus,
+    ConsentType,
+    UserStatus,
+)
 from nevo.domain.consent.entities import (
     ConsentRecordView,
     ParentAccount,
@@ -12,12 +18,6 @@ from nevo.domain.consent.entities import (
     ParentLinkView,
     ParentRightOutcome,
     QueuedParentConsentRequest,
-)
-from nevo.domain.accounts.vocabulary import (
-    ConsentMethod,
-    ConsentStatus,
-    ConsentType,
-    UserStatus,
 )
 from nevo.domain.consent.vocabulary import (
     REQUIRED_LEARNING_CONSENT,

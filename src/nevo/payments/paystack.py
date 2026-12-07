@@ -11,8 +11,8 @@ from nevo.domain.billing.vocabulary import (
     PaymentTransactionStatus,
     PricingCurrency,
 )
-from nevo.payments.config import PaystackSettings
 from nevo.domain.payments.entities import ProviderAuthorization, ProviderTransaction
+from nevo.payments.config import PaystackSettings
 from nevo.payments.errors import (
     PaymentProviderRejectedError,
     PaymentProviderUnavailableError,

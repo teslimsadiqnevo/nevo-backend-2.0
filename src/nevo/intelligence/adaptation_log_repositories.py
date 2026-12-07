@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from nevo.db.models.account import Class, StudentClassEnrollment, User
 from nevo.db.models.content import Lesson
 from nevo.db.models.signal_event import LessonSession, SignalEvent
+from nevo.domain.intelligence.entities import AdaptationEventLogRecord
 from nevo.domain.signal_events.vocabulary import SignalEventType
 from nevo.intelligence.adaptation_log import (
     ADAPTATION_EVENT_TYPES,
@@ -14,7 +15,6 @@ from nevo.intelligence.adaptation_log import (
     adaptation_plain_language,
     trigger_plain_language,
 )
-from nevo.domain.intelligence.entities import AdaptationEventLogRecord
 
 
 class SqlAlchemyAdaptationEventLogRepository:

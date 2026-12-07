@@ -5,8 +5,8 @@ from fastapi.testclient import TestClient
 
 from nevo.api.auth import authenticated_principal
 from nevo.api.permissions import router
-from nevo.domain.permissions.vocabulary import PermissionScope
 from nevo.domain.permissions.entities import AdminTeamMember
+from nevo.domain.permissions.vocabulary import PermissionScope
 
 from .test_service import principal_for, service_for, snapshot
 

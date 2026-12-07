@@ -3,14 +3,14 @@ from uuid import uuid4
 
 import pytest
 
-from nevo.domain.signal_events.vocabulary import (
-    LessonCompletionStatus,
-    SignalEventType,
-)
 from nevo.domain.signal_events.entities import (
     LessonSessionSnapshot,
     SignalEventDraft,
     SignalIngestionBatch,
+)
+from nevo.domain.signal_events.vocabulary import (
+    LessonCompletionStatus,
+    SignalEventType,
 )
 from nevo.signal_events.errors import EmptySignalBatchError, SessionMismatchError
 from nevo.signal_events.service import SignalIngestionService

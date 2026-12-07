@@ -2,8 +2,8 @@
 
 import re
 
-from nevo.domain.parents.vocabulary import GrowthDimension, GrowthTrend
 from nevo.domain.parents.entities import GrowthSignals
+from nevo.domain.parents.vocabulary import GrowthDimension, GrowthTrend
 from nevo.parents.narrative import (
     MINIMUM_SESSIONS,
     compose,

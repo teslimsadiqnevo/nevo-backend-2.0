@@ -10,15 +10,15 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.api.product_learning import ProgressWrite, save_lesson_progress
-from nevo.domain.auth.entities import AuthPrincipal
 from nevo.db.models.product import LessonProgress
 from nevo.db.models.signal_event import LessonSession
-from nevo.domain.signal_events.vocabulary import LessonCompletionStatus, SignalEventType
+from nevo.domain.auth.entities import AuthPrincipal
 from nevo.domain.signal_events.entities import (
     LessonSessionSnapshot,
     SignalEventDraft,
     SignalIngestionBatch,
 )
+from nevo.domain.signal_events.vocabulary import LessonCompletionStatus, SignalEventType
 from nevo.signal_events.repositories import SqlAlchemySignalIngestionRepository
 from tests.intelligence.test_learning_runtime_endpoints import answer, run, start
 from tests.intelligence.test_learning_runtime_endpoints import runtime as runtime_fixture

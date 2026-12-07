@@ -10,13 +10,13 @@ from uuid import uuid4
 
 import pytest
 
+from nevo.domain.partner_inquiries.entities import PartnerInquiryView
 from nevo.domain.partner_inquiries.vocabulary import (
     PartnerInquiryContactMethod,
     PartnerInquiryIntent,
     PartnerInquiryRole,
     PartnerInquirySource,
 )
-from nevo.domain.partner_inquiries.entities import PartnerInquiryView
 from nevo.partner_inquiries.errors import MissingContactError
 from nevo.partner_inquiries.notifier import LeadAlertSettings, LeadEmailNotifier
 from nevo.partner_inquiries.service import PartnerInquiryService

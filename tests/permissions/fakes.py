@@ -2,13 +2,13 @@ from dataclasses import replace
 from datetime import datetime
 from uuid import UUID
 
-from nevo.domain.permissions.vocabulary import PermissionScope
 from nevo.domain.permissions.entities import (
     AcceptedInvitation,
     AdminTeamMember,
     InvitationDraft,
     PermissionSnapshot,
 )
+from nevo.domain.permissions.vocabulary import PermissionScope
 from nevo.permissions.errors import LastOversightAdminError
 
 

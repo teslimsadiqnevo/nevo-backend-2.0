@@ -2,15 +2,15 @@ from dataclasses import replace
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from nevo.domain.teacher_assignments.vocabulary import (
-    TeacherAssignmentRole,
-    TeacherAssignmentSource,
-)
 from nevo.domain.teacher_assignments.entities import (
     AssignedClass,
     AssignedTeacher,
     RosterAssignmentBatch,
     TeacherClassAssignment,
+)
+from nevo.domain.teacher_assignments.vocabulary import (
+    TeacherAssignmentRole,
+    TeacherAssignmentSource,
 )
 from nevo.teacher_assignments.errors import (
     AssignmentConflictError,

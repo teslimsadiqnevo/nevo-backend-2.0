@@ -2,13 +2,13 @@ def _lead():
     from datetime import UTC, datetime
     from uuid import uuid4
 
+    from nevo.domain.partner_inquiries.entities import PartnerInquiryView
     from nevo.domain.partner_inquiries.vocabulary import (
         PartnerInquiryContactMethod,
         PartnerInquiryIntent,
         PartnerInquiryRole,
         PartnerInquirySource,
     )
-    from nevo.domain.partner_inquiries.entities import PartnerInquiryView
 
     return PartnerInquiryView(
         id=uuid4(),

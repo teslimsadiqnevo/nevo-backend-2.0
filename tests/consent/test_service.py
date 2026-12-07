@@ -3,8 +3,6 @@ from uuid import uuid4
 
 import pytest
 
-from nevo.domain.auth.entities import AuthPrincipal
-from nevo.domain.consent.entities import ConsentActor
 from nevo.consent.errors import (
     ConsentRequiredError,
     InvalidConsentMethodError,
@@ -17,6 +15,8 @@ from nevo.domain.accounts.vocabulary import (
     ConsentStatus,
     ConsentType,
 )
+from nevo.domain.auth.entities import AuthPrincipal
+from nevo.domain.consent.entities import ConsentActor
 from nevo.domain.consent.vocabulary import (
     ConsentConfirmationSource,
     ParentContactMethod,

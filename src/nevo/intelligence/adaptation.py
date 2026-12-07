@@ -9,18 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from nevo.db.models.account import User
 from nevo.db.models.learner_profile import LearnerProfile
 from nevo.db.models.signal_event import SignalEvent
-from nevo.domain.intelligence.vocabulary import (
-    AdaptationMode,
-    ContentModality,
-    DensityLevel,
-    ScaffoldingLevel,
-    ScaffoldIntensity,
-)
-from nevo.domain.learner_profiles.vocabulary import (
-    ConfidenceLevel,
-)
-from nevo.domain.signal_events.vocabulary import SignalEventType
-from nevo.intelligence.breaks import monitor_break_thresholds
 from nevo.domain.intelligence.entities import (
     AdaptationPlan,
     AdaptationRequest,
@@ -33,6 +21,18 @@ from nevo.domain.intelligence.entities import (
     SuppressedAdaptationAttempt,
     TriggerSignal,
 )
+from nevo.domain.intelligence.vocabulary import (
+    AdaptationMode,
+    ContentModality,
+    DensityLevel,
+    ScaffoldingLevel,
+    ScaffoldIntensity,
+)
+from nevo.domain.learner_profiles.vocabulary import (
+    ConfidenceLevel,
+)
+from nevo.domain.signal_events.vocabulary import SignalEventType
+from nevo.intelligence.breaks import monitor_break_thresholds
 
 FIRST_ADAPTATION_CONFIDENCE_THRESHOLD = 0.60
 SUBSEQUENT_ADAPTATION_CONFIDENCE_THRESHOLD = 0.70

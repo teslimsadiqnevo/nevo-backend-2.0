@@ -11,7 +11,6 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from nevo.domain.ai_gateway.entities import AiGenerationRequest
 from nevo.ai_gateway.service import AiGatewayService
 from nevo.db.models.learner_profile import (
     LearnerProfile,
@@ -19,6 +18,7 @@ from nevo.db.models.learner_profile import (
     LearnerProfileHistory,
 )
 from nevo.db.models.signal_event import LessonSession, SignalEvent
+from nevo.domain.ai_gateway.entities import AiGenerationRequest
 from nevo.domain.ai_gateway.vocabulary import AiService
 from nevo.domain.learner_profiles.vocabulary import (
     CANONICAL_PROFILE_DIMENSIONS,

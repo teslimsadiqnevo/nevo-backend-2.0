@@ -30,10 +30,10 @@ import re
 from dataclasses import dataclass, field
 from uuid import UUID
 
-from nevo.domain.ai_gateway.entities import AiGenerationRequest
 from nevo.ai_gateway.errors import AiGatewayError
 from nevo.ai_gateway.safety import POLICY_VERSION
 from nevo.ai_gateway.service import AiGatewayService
+from nevo.domain.ai_gateway.entities import AiGenerationRequest
 from nevo.domain.ai_gateway.vocabulary import AiService
 
 logger = logging.getLogger(__name__)

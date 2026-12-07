@@ -3,6 +3,12 @@ from uuid import UUID
 
 import pytest
 
+from nevo.domain.intelligence.entities import (
+    AdaptationRequest,
+    ContentSegment,
+    LearnerProfileSnapshot,
+    RuntimeSignals,
+)
 from nevo.domain.intelligence.vocabulary import (
     AdaptationMode,
     ContentModality,
@@ -14,12 +20,6 @@ from nevo.intelligence.adaptation import (
     AdaptationRateLimitState,
     balanced_profile,
     rule_based_adaptation_plan,
-)
-from nevo.domain.intelligence.entities import (
-    AdaptationRequest,
-    ContentSegment,
-    LearnerProfileSnapshot,
-    RuntimeSignals,
 )
 
 STUDENT_ID = UUID("00000000-0000-4000-8000-000000000001")

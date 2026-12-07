@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import pytest
 
+from nevo.domain.intelligence.entities import LearnerProfileSnapshot, RuntimeSignals
 from nevo.domain.intelligence.vocabulary import BreakSeverity, BreakThreshold, BreakType
 from nevo.intelligence.breaks import (
     BETWEEN_OFFERS_SECONDS,
@@ -19,7 +20,6 @@ from nevo.intelligence.breaks import (
     MAX_OFFERS_PER_LESSON,
     monitor_break_thresholds,
 )
-from nevo.domain.intelligence.entities import LearnerProfileSnapshot, RuntimeSignals
 
 
 def _profile(attention_span: int | None = 20) -> LearnerProfileSnapshot:

@@ -1,13 +1,13 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
+from nevo.domain.learner_profiles.entities import ObservedActivity
 from nevo.domain.learner_profiles.vocabulary import (
     ConfidenceLevel,
 )
-from nevo.domain.signal_events.vocabulary import SignalEventType
-from nevo.domain.learner_profiles.entities import ObservedActivity
-from nevo.learner_profiles.inference import LearnerProfileInferenceEngine
 from nevo.domain.signal_events.entities import SignalEventDraft
+from nevo.domain.signal_events.vocabulary import SignalEventType
+from nevo.learner_profiles.inference import LearnerProfileInferenceEngine
 
 
 def signal(

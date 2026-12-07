@@ -6,19 +6,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
-from nevo.domain.consent.entities import (
-    ConsentAlreadyGiven,
-    ConsentRecordView,
-    ParentAccount,
-    ParentChildView,
-    ParentConsentCompletion,
-    ParentConsentRequestDraft,
-    ParentInvitationView,
-    ParentLinkView,
-    ParentRightLogEntry,
-    ParentRightOutcome,
-    QueuedParentConsentRequest,
-)
 from nevo.consent.errors import (
     GuardianAlreadyLinkedError,
     ParentAccountConflictError,
@@ -52,6 +39,19 @@ from nevo.domain.accounts.vocabulary import (
     NotificationType,
     UserRole,
     UserStatus,
+)
+from nevo.domain.consent.entities import (
+    ConsentAlreadyGiven,
+    ConsentRecordView,
+    ParentAccount,
+    ParentChildView,
+    ParentConsentCompletion,
+    ParentConsentRequestDraft,
+    ParentInvitationView,
+    ParentLinkView,
+    ParentRightLogEntry,
+    ParentRightOutcome,
+    QueuedParentConsentRequest,
 )
 from nevo.domain.consent.vocabulary import (
     REQUIRED_LEARNING_CONSENT,

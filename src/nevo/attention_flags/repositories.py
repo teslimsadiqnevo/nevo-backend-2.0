@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from nevo.attention_flags.service import session_engagement_score
 from nevo.db.models.account import User
 from nevo.db.models.attention_flag import (
     AttentionFlag,
@@ -19,7 +20,6 @@ from nevo.domain.attention_flags.entities import (
     InterventionRecommendationRecord,
     SessionEngagementSnapshot,
 )
-from nevo.attention_flags.service import session_engagement_score
 
 
 class SqlAlchemyAttentionFlagRepository:

@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import inspect
 
+from nevo.domain.intelligence.entities import ContentSegment, RuntimeSignals
 from nevo.domain.intelligence.vocabulary import ContentSegmentType
 from nevo.intelligence.adaptation import _stuck_adjustment
-from nevo.domain.intelligence.entities import ContentSegment, RuntimeSignals
 from nevo.main import app
 
 SPEC = app.openapi()

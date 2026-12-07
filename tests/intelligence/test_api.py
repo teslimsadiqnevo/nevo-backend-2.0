@@ -11,6 +11,12 @@ from nevo.api.consent import require_learning_consent_if_student
 from nevo.api.dependencies import database_session
 from nevo.api.intelligence import router
 from nevo.domain.auth.entities import AuthPrincipal
+from nevo.domain.intelligence.entities import (
+    AdaptationPlan,
+    AdaptationRequest,
+    BreakThresholdResult,
+    SegmentAdaptation,
+)
 from nevo.domain.intelligence.vocabulary import (
     AdaptationMode,
     ContentModality,
@@ -18,12 +24,6 @@ from nevo.domain.intelligence.vocabulary import (
     ScaffoldingLevel,
 )
 from nevo.intelligence.adaptation import AdaptationEngineService
-from nevo.domain.intelligence.entities import (
-    AdaptationPlan,
-    AdaptationRequest,
-    BreakThresholdResult,
-    SegmentAdaptation,
-)
 
 
 @pytest.fixture(autouse=True)

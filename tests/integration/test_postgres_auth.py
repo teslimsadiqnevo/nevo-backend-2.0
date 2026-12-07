@@ -6,9 +6,9 @@ from datetime import UTC, datetime, timedelta
 import asyncpg
 import pytest
 
-from nevo.domain.auth.entities import SessionDraft
 from nevo.auth.repositories import SqlAlchemySessionRepository
 from nevo.db.session import create_engine, create_session_factory
+from nevo.domain.auth.entities import SessionDraft
 
 TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
 

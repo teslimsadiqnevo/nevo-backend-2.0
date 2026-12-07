@@ -5,11 +5,11 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 from nevo.ai_gateway.agent import run_tool_loop
-from nevo.domain.ai_gateway.entities import ProviderRequest, ProviderResponse, ToolCall
 from nevo.ai_gateway.privacy import AiPrivacyGuard
 from nevo.ask_nevo.directory import DirectoryEntry, PseudonymDirectory
 from nevo.ask_nevo.tools import TOOL_SCHEMAS, ToolContext, execute_tool
 from nevo.domain.accounts.vocabulary import UserRole
+from nevo.domain.ai_gateway.entities import ProviderRequest, ProviderResponse, ToolCall
 from nevo.domain.ai_gateway.vocabulary import AiProviderName
 
 AMARA = UUID("aaaaaaaa-0000-4000-8000-000000000001")

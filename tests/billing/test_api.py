@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from nevo.api.auth import authenticated_principal
 from nevo.api.billing import router
+from nevo.billing.service import BillingService, quote_per_student
 from nevo.domain.auth.entities import AuthPrincipal
 from nevo.domain.billing.entities import (
     BillingContactRecord,
@@ -15,7 +16,6 @@ from nevo.domain.billing.entities import (
     SubscriptionRecord,
     UpcomingCharge,
 )
-from nevo.billing.service import BillingService, quote_per_student
 from nevo.domain.billing.vocabulary import (
     InvoiceStatus,
     PaymentMethodType,

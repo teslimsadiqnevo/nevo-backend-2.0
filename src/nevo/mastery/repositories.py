@@ -8,12 +8,12 @@ from nevo.db.models.account import Class, StudentClassEnrollment, User
 from nevo.db.models.frontend_support import Concept
 from nevo.db.models.mastery import StudentConceptMastery
 from nevo.domain.accounts.vocabulary import UserStatus
-from nevo.mastery.engine import concept_seed_from_theta, reading_seed_from_wpm
 from nevo.domain.mastery.entities import (
     BaselineMasterySeed,
     ConceptMasteryAggregate,
     MasteryState,
 )
+from nevo.mastery.engine import concept_seed_from_theta, reading_seed_from_wpm
 
 
 class SqlAlchemyMasteryRepository:

@@ -12,17 +12,17 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from nevo.domain.content_parsing.entities import (
-    ContentParseRequest,
-    ParsedLesson,
-    ParsedLessonSegment,
-)
 from nevo.content_parsing.repositories import SqlAlchemyContentParsingRepository
 from nevo.core.config import get_settings
 from nevo.db.models.account import School, User
 from nevo.db.models.content import LessonSegment
 from nevo.db.session import create_engine
 from nevo.domain.accounts.vocabulary import AuthMethod, UserRole, UserStatus
+from nevo.domain.content_parsing.entities import (
+    ContentParseRequest,
+    ParsedLesson,
+    ParsedLessonSegment,
+)
 from nevo.domain.intelligence.vocabulary import (
     ContentModality,
     LessonContentType,

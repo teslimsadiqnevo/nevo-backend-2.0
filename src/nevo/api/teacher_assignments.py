@@ -8,18 +8,18 @@ from pydantic import BaseModel
 
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.permissions import RequireScope
-from nevo.domain.permissions.vocabulary import PermissionScope
-from nevo.domain.teacher_assignments.vocabulary import (
-    TeacherAssignmentRole,
-    TeacherAssignmentSource,
-    TeacherRosterSyncStatus,
-)
 from nevo.domain.permissions.entities import PermissionSnapshot
+from nevo.domain.permissions.vocabulary import PermissionScope
 from nevo.domain.teacher_assignments.entities import (
     AssignedClass,
     AssignedTeacher,
     RosterSyncOutcome,
     TeacherClassAssignment,
+)
+from nevo.domain.teacher_assignments.vocabulary import (
+    TeacherAssignmentRole,
+    TeacherAssignmentSource,
+    TeacherRosterSyncStatus,
 )
 from nevo.teacher_assignments.errors import (
     AssignmentConflictError,

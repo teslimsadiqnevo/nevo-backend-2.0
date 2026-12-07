@@ -35,11 +35,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.consent.guardian import digest
 from nevo.consent.written import NOTICE_VERSION
-from nevo.domain.content_parsing.entities import (
-    ContentParseRequest,
-    ParsedLesson,
-    ParsedLessonSegment,
-)
 from nevo.db.models.account import ConsentRecord, User
 from nevo.db.models.auth import AuthLoginAttempt
 from nevo.db.models.consent import GuardianInvitation
@@ -59,6 +54,11 @@ from nevo.domain.accounts.vocabulary import (
     UserStatus,
 )
 from nevo.domain.consent.vocabulary import ConsentConfirmationSource, ParentContactMethod
+from nevo.domain.content_parsing.entities import (
+    ContentParseRequest,
+    ParsedLesson,
+    ParsedLessonSegment,
+)
 from nevo.domain.intelligence.vocabulary import (
     ContentModality,
     LessonContentType,

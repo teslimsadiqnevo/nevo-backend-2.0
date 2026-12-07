@@ -3,6 +3,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Protocol
 from uuid import UUID
 
+from nevo.billing.errors import BillingPaymentMethodError
 from nevo.domain.billing.entities import (
     BillingContactRecord,
     BillingContactUpdate,
@@ -13,7 +14,6 @@ from nevo.domain.billing.entities import (
     SubscriptionRecord,
     UpcomingCharge,
 )
-from nevo.billing.errors import BillingPaymentMethodError
 from nevo.domain.billing.vocabulary import (
     AccessWindow,
     InvoiceStatus,

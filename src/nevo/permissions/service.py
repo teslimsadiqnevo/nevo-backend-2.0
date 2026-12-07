@@ -4,18 +4,18 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from nevo.domain.auth.entities import AuthPrincipal
-from nevo.domain.permissions.vocabulary import (
-    AdminAccessLevel,
-    PermissionScope,
-    effective_scopes,
-    navigation_for,
-)
 from nevo.domain.permissions.entities import (
     AcceptedInvitation,
     AdminTeamMember,
     InvitationDraft,
     IssuedInvitation,
     PermissionSnapshot,
+)
+from nevo.domain.permissions.vocabulary import (
+    AdminAccessLevel,
+    PermissionScope,
+    effective_scopes,
+    navigation_for,
 )
 from nevo.permissions.errors import (
     AdminSeatLimitReachedError,

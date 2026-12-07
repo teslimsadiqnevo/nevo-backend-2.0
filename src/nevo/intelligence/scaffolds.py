@@ -1,11 +1,11 @@
 from uuid import UUID
 
-from nevo.domain.intelligence.vocabulary import ScaffoldIntensity, ScaffoldOutcome
 from nevo.domain.intelligence.entities import (
     ScaffoldConceptState,
     ScaffoldDecision,
     ScaffoldProblemAttempt,
 )
+from nevo.domain.intelligence.vocabulary import ScaffoldIntensity, ScaffoldOutcome
 
 FADE_AFTER_CONSECUTIVE_CORRECT = 3
 INTENSITY_ORDER = (

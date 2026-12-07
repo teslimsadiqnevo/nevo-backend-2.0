@@ -4,17 +4,17 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.access import accessible_students
-from nevo.domain.ai_gateway.entities import (
-    AiCallAudit,
-    AiRequestContext,
-    PromptTemplate,
-)
 from nevo.ai_gateway.errors import InvalidAiContextError
 from nevo.ai_gateway.privacy import AiPrivacyGuard
 from nevo.db.models.account import School, User
 from nevo.db.models.ai_gateway import AiGatewayCall, AiPromptTemplate
 from nevo.db.models.consent import ParentLink
 from nevo.domain.accounts.vocabulary import UserRole, UserStatus
+from nevo.domain.ai_gateway.entities import (
+    AiCallAudit,
+    AiRequestContext,
+    PromptTemplate,
+)
 from nevo.domain.ai_gateway.vocabulary import AiService
 
 

@@ -1,6 +1,7 @@
 from collections import deque
 from uuid import UUID, uuid4
 
+from nevo.ai_gateway.ports import ProviderOperation
 from nevo.domain.ai_gateway.entities import (
     AiCallAudit,
     AiGenerationRequest,
@@ -9,7 +10,6 @@ from nevo.domain.ai_gateway.entities import (
     ProviderRequest,
     ProviderResponse,
 )
-from nevo.ai_gateway.ports import ProviderOperation
 from nevo.domain.ai_gateway.vocabulary import AiPriority, AiService
 
 

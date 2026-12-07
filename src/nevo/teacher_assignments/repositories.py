@@ -13,14 +13,14 @@ from nevo.db.models.teacher_assignment import (
 )
 from nevo.domain.accounts.vocabulary import AuthMethod, UserRole, UserStatus
 from nevo.domain.permissions.vocabulary import PermissionScope
-from nevo.domain.teacher_assignments.vocabulary import (
-    TeacherAssignmentRole,
-    TeacherAssignmentSource,
-)
 from nevo.domain.teacher_assignments.entities import (
     AssignedClass,
     AssignedTeacher,
     TeacherClassAssignment,
+)
+from nevo.domain.teacher_assignments.vocabulary import (
+    TeacherAssignmentRole,
+    TeacherAssignmentSource,
 )
 from nevo.teacher_assignments.errors import (
     AssignmentConflictError,

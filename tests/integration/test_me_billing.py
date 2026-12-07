@@ -34,9 +34,9 @@ class FakePaystack:
 
     def install(self, app, sessions):
         from nevo.domain.billing.vocabulary import PaymentMethodType
+        from nevo.domain.payments.entities import ProviderAuthorization, ProviderTransaction
         from nevo.me.billing import IndividualSettler
         from nevo.payments.config import PaystackSettings
-        from nevo.domain.payments.entities import ProviderAuthorization, ProviderTransaction
         from nevo.payments.paystack import STATUS_BY_PROVIDER_VALUE, PaystackClient
         from nevo.payments.repositories import SqlAlchemyPaymentRepository
         from nevo.payments.service import PaymentService

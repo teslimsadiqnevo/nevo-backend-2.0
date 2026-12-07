@@ -13,9 +13,9 @@ from sqlalchemy import or_, select, update
 
 from nevo.ai_gateway.safety import POLICY_VERSION, LessonSafetyContext, SafetyBlocked
 from nevo.api.lesson_contracts import AudioVariant, VisualVariant, is_practice_question
-from nevo.domain.content_parsing.entities import ParsedLessonSegment
 from nevo.db.models.content import Lesson, LessonSegment
 from nevo.db.models.deferred_media import DeferredLessonMedia, VisualSafetyRestamp
+from nevo.domain.content_parsing.entities import ParsedLessonSegment
 from nevo.domain.intelligence.vocabulary import ContentModality, LessonContentType
 from nevo.visuals.service import VisualEducationalReviewError, VisualGenerationError
 

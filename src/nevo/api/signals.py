@@ -11,22 +11,22 @@ from nevo.api.consent import public_consent_error
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.privacy import validate_signal_privacy
 from nevo.api.product_common import lesson_withdrawal
-from nevo.domain.auth.entities import AuthPrincipal
 from nevo.consent.errors import ConsentError
 from nevo.db.models.signal_event import LessonSession
+from nevo.domain.auth.entities import AuthPrincipal
 from nevo.domain.signal_events.catalogue import SIGNAL_CONTRACTS
-from nevo.domain.signal_events.vocabulary import (
-    LessonCompletionStatus,
-    SignalEventType,
-)
-from nevo.intelligence.away_time import active_response_ms
-from nevo.learner_profiles.post_lesson_worker import PostLessonProcessingWorker
 from nevo.domain.signal_events.entities import (
     LessonSessionSnapshot,
     SignalEventDraft,
     SignalIngestionBatch,
     SignalIngestionReceipt,
 )
+from nevo.domain.signal_events.vocabulary import (
+    LessonCompletionStatus,
+    SignalEventType,
+)
+from nevo.intelligence.away_time import active_response_ms
+from nevo.learner_profiles.post_lesson_worker import PostLessonProcessingWorker
 from nevo.signal_events.errors import SignalIngestionError
 from nevo.signal_events.service import MAX_SIGNAL_BATCH_SIZE, SignalIngestionService
 

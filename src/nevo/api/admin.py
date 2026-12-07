@@ -7,6 +7,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from pydantic import BaseModel, ConfigDict, Field
 
 from nevo.api.permissions import RequireScope
+from nevo.domain.intelligence.entities import AdaptationEventLogRecord
+from nevo.domain.permissions.entities import PermissionSnapshot
 from nevo.domain.permissions.vocabulary import PermissionScope
 from nevo.domain.signal_events.vocabulary import SignalEventType
 from nevo.intelligence.adaptation_log import (
@@ -18,8 +20,6 @@ from nevo.intelligence.compliance_audit import (
     NdpaComplianceAudit,
     NdpaComplianceAuditService,
 )
-from nevo.domain.intelligence.entities import AdaptationEventLogRecord
-from nevo.domain.permissions.entities import PermissionSnapshot
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 

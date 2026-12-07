@@ -15,13 +15,13 @@ from nevo.db.models.permission import (
     LearningSupportGrant,
 )
 from nevo.domain.accounts.vocabulary import AuthMethod, UserRole, UserStatus
-from nevo.domain.permissions.vocabulary import AdminAccessLevel, PermissionScope
 from nevo.domain.permissions.entities import (
     AcceptedInvitation,
     AdminTeamMember,
     InvitationDraft,
     PermissionSnapshot,
 )
+from nevo.domain.permissions.vocabulary import AdminAccessLevel, PermissionScope
 from nevo.permissions.errors import (
     AdminSeatLimitReachedError,
     LastAdminLearningSupportHolderError,

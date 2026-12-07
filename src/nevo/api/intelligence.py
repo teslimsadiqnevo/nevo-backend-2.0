@@ -15,6 +15,22 @@ from nevo.db.models.account import User
 from nevo.db.models.content import LessonSegment
 from nevo.db.models.product import LessonQuestionAttempt
 from nevo.db.models.signal_event import AdaptationDecision, LessonSession
+from nevo.domain.intelligence.entities import (
+    AccommodationAnalysis,
+    AccommodationSignal,
+    AdaptationPlan,
+    BreakThresholdResult,
+    ContentSegment,
+    ModalitySuggestion,
+    ProactiveAdjustment,
+    RuntimeSignals,
+    ScaffoldConceptState,
+    ScaffoldDecision,
+    ScaffoldProblemAttempt,
+    ScaffoldProblemLogEntry,
+    SegmentAdaptation,
+    TriggerSignal,
+)
 from nevo.domain.intelligence.vocabulary import (
     AccommodationType,
     AdaptationMode,
@@ -33,22 +49,6 @@ from nevo.domain.learner_profiles.vocabulary import ConfidenceLevel
 from nevo.intelligence.accommodation_service import AccommodationInferenceService
 from nevo.intelligence.adaptation import AdaptationEngineService
 from nevo.intelligence.comprehension import ComprehensionGate, gate_for_position
-from nevo.domain.intelligence.entities import (
-    AccommodationAnalysis,
-    AccommodationSignal,
-    AdaptationPlan,
-    BreakThresholdResult,
-    ContentSegment,
-    ModalitySuggestion,
-    ProactiveAdjustment,
-    RuntimeSignals,
-    ScaffoldConceptState,
-    ScaffoldDecision,
-    ScaffoldProblemAttempt,
-    ScaffoldProblemLogEntry,
-    SegmentAdaptation,
-    TriggerSignal,
-)
 from nevo.intelligence.scaffold_service import ScaffoldFadingService
 
 router = APIRouter(prefix="/api/intelligence", tags=["intelligence"])

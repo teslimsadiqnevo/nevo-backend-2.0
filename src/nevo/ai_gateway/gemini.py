@@ -4,12 +4,12 @@ from urllib.parse import quote
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from nevo.domain.ai_gateway.entities import ProviderRequest, ProviderResponse
 from nevo.ai_gateway.errors import (
     ProviderNotConfiguredError,
     ProviderResponseError,
     ProviderUnavailableError,
 )
+from nevo.domain.ai_gateway.entities import ProviderRequest, ProviderResponse
 from nevo.domain.ai_gateway.vocabulary import AiProviderName
 
 

@@ -7,10 +7,10 @@ from nevo.api.ask_nevo import router
 from nevo.api.auth import authenticated_principal
 from nevo.api.consent import require_learning_consent_if_student
 from nevo.api.dependencies import database_session
-from nevo.domain.ask_nevo.entities import AskNevoResponse
 from nevo.ask_nevo.service import AskNevoService
-from nevo.domain.auth.entities import AuthPrincipal
+from nevo.domain.ask_nevo.entities import AskNevoResponse
 from nevo.domain.ask_nevo.vocabulary import AskNevoQuestionCategory
+from nevo.domain.auth.entities import AuthPrincipal
 
 INTERACTION_ID = UUID("00000000-0000-4000-8000-000000000001")
 CALL_ID = UUID("00000000-0000-4000-8000-000000000002")

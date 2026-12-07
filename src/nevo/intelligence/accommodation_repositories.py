@@ -8,15 +8,15 @@ from nevo.db.models.account import User
 from nevo.db.models.content import Lesson, LessonSegment
 from nevo.db.models.product import LessonQuestionAttempt
 from nevo.db.models.signal_event import LessonSession, SignalEvent
-from nevo.domain.intelligence.vocabulary import AccommodationType
-from nevo.domain.signal_events.vocabulary import (
-    LessonCompletionStatus,
-    SignalEventType,
-)
 from nevo.domain.intelligence.entities import (
     AccommodationAnalysis,
     AccommodationSignal,
     BehaviourPatternAggregate,
+)
+from nevo.domain.intelligence.vocabulary import AccommodationType
+from nevo.domain.signal_events.vocabulary import (
+    LessonCompletionStatus,
+    SignalEventType,
 )
 
 

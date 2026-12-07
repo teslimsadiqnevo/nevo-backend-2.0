@@ -9,7 +9,6 @@ from dataclasses import replace
 from datetime import timedelta
 from uuid import UUID
 
-from nevo.domain.ai_gateway.entities import AiGenerationRequest
 from nevo.ai_gateway.errors import AiGatewayError
 from nevo.ai_gateway.service import AiGatewayService
 from nevo.api.lesson_contracts import (
@@ -27,6 +26,11 @@ from nevo.content_parsing.depth import (
     DepthVariantService,
 )
 from nevo.content_parsing.descriptions import clean_lesson_description
+from nevo.content_parsing.failures import failure_reason, new_incident
+from nevo.content_parsing.levels import LEVEL_RULE
+from nevo.content_parsing.repositories import SqlAlchemyContentParsingRepository
+from nevo.domain.ai_gateway.entities import AiGenerationRequest
+from nevo.domain.ai_gateway.vocabulary import AiService
 from nevo.domain.content_parsing.entities import (
     ContentParseRequest,
     ParsedLesson,
@@ -36,10 +40,6 @@ from nevo.domain.content_parsing.entities import (
     SourcePage,
     StoredParsedLesson,
 )
-from nevo.content_parsing.failures import failure_reason, new_incident
-from nevo.content_parsing.levels import LEVEL_RULE
-from nevo.content_parsing.repositories import SqlAlchemyContentParsingRepository
-from nevo.domain.ai_gateway.vocabulary import AiService
 from nevo.domain.intelligence.vocabulary import (
     ContentModality,
     LessonContentType,

@@ -6,12 +6,6 @@ from uuid import uuid4
 import pytest
 
 from nevo.ai_gateway.compliance import ZeroTagCompliancePolicy
-from nevo.domain.ai_gateway.entities import (
-    AiGenerationRequest,
-    AiRequestContext,
-    PromptTemplate,
-    ProviderResponse,
-)
 from nevo.ai_gateway.errors import (
     PromptTemplateNotFoundError,
     PromptVariablesError,
@@ -20,6 +14,12 @@ from nevo.ai_gateway.errors import (
 from nevo.ai_gateway.fallback import RuleBasedFallbackGenerator
 from nevo.ai_gateway.prompts import PromptRenderer
 from nevo.ai_gateway.service import AiGatewayService
+from nevo.domain.ai_gateway.entities import (
+    AiGenerationRequest,
+    AiRequestContext,
+    PromptTemplate,
+    ProviderResponse,
+)
 from nevo.domain.ai_gateway.vocabulary import (
     AiCallStatus,
     AiPriority,

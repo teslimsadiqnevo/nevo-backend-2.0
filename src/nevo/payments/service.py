@@ -11,9 +11,9 @@ from nevo.domain.billing.vocabulary import (
     PaymentTransactionStatus,
     WebhookEventStatus,
 )
+from nevo.domain.payments.entities import CheckoutSession, PaymentOutcome, ProviderTransaction
 from nevo.me.references import is_individual_reference
 from nevo.payments.config import PaystackSettings
-from nevo.domain.payments.entities import CheckoutSession, PaymentOutcome, ProviderTransaction
 from nevo.payments.errors import (
     InvalidWebhookSignatureError,
     InvoiceNotPayableError,

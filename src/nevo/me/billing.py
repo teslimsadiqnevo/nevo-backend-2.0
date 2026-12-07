@@ -36,10 +36,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from nevo.db.models.account import User
 from nevo.db.models.me import MePurchase
 from nevo.domain.billing.vocabulary import PaymentTransactionStatus, PricingCurrency
+from nevo.domain.payments.entities import PaymentOutcome, ProviderTransaction
 from nevo.me import tiers
 from nevo.me.references import REFERENCE_PREFIX
 from nevo.me.tiers import Tier
-from nevo.domain.payments.entities import PaymentOutcome, ProviderTransaction
 from nevo.payments.errors import PaymentNotFoundError
 from nevo.payments.paystack import PaystackClient, to_minor_units
 from nevo.synthetic import is_live_paystack_key

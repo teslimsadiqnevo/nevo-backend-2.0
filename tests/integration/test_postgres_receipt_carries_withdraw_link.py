@@ -6,11 +6,11 @@ from datetime import UTC, datetime, timedelta
 import asyncpg
 import pytest
 
-from nevo.domain.consent.entities import ConsentActor
 from nevo.consent.repositories import SqlAlchemyConsentRepository
 from nevo.consent.service import ConsentService
 from nevo.db.session import create_engine, create_session_factory
 from nevo.domain.accounts.vocabulary import ConsentType
+from nevo.domain.consent.entities import ConsentActor
 from nevo.domain.consent.vocabulary import ParentContactMethod
 from nevo.notifications import links
 from tests.consent.fakes import FixedConsentTokenService

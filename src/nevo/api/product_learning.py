@@ -90,7 +90,6 @@ from nevo.api.response_models import (
 from nevo.content_parsing.activity import activity_for_delivery
 from nevo.content_parsing.chunks import reading_chunks, reading_groups
 from nevo.content_parsing.concept_names import readable_concept_name
-from nevo.domain.content_parsing.entities import SourcePage
 from nevo.content_parsing.failures import (
     UploadReasonCode,
     failure_code,
@@ -123,6 +122,7 @@ from nevo.db.models.signal_event import LessonSession, SignalEvent
 from nevo.db.models.sso import SchoolSsoConfiguration
 from nevo.domain.accounts.age_bands import band_for_year_group, coerce_band
 from nevo.domain.accounts.vocabulary import SsoConnectionStatus, SsoProvider, UserRole
+from nevo.domain.content_parsing.entities import SourcePage
 from nevo.domain.intelligence.vocabulary import (
     AssignmentStatus,
     ContentParseStatus,

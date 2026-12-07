@@ -11,11 +11,11 @@ from nevo.db.models.frontend_support import LessonAssignment
 from nevo.db.models.mastery import StudentConceptScaffoldState
 from nevo.db.models.product import LessonQuestionAttempt
 from nevo.db.models.signal_event import LessonSession, SignalEvent
+from nevo.domain.intelligence.entities import AdaptationRequest, ContentSegment
 from nevo.domain.intelligence.vocabulary import AdaptationMode, ContentModality, ContentSegmentType
 from nevo.domain.signal_events.vocabulary import LessonCompletionStatus, SignalEventType
 from nevo.intelligence.adaptation import ADAPTATION_HISTORY_EVENT_TYPES
 from nevo.intelligence.delivery_preferences import segment_choice
-from nevo.domain.intelligence.entities import AdaptationRequest, ContentSegment
 from nevo.intelligence.learning_runtime import ensure_onboarding
 
 

@@ -4,12 +4,6 @@ from datetime import UTC, datetime
 from typing import Never
 from uuid import UUID, uuid4
 
-from nevo.domain.auth.entities import (
-    AuthPrincipal,
-    AuthUser,
-    IssuedSession,
-    SessionDraft,
-)
 from nevo.auth.errors import (
     AccountClosedError,
     AccountPausedError,
@@ -34,6 +28,12 @@ from nevo.auth.ports import (
     SessionRepository,
     TokenService,
     UserRepository,
+)
+from nevo.domain.auth.entities import (
+    AuthPrincipal,
+    AuthUser,
+    IssuedSession,
+    SessionDraft,
 )
 
 ACTIVE_STATUS = "active"

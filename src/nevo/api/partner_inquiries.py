@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.permissions import RequireScope
+from nevo.domain.partner_inquiries.entities import PartnerInquiryView
 from nevo.domain.partner_inquiries.vocabulary import (
     PartnerInquiryContactMethod,
     PartnerInquiryIntent,
@@ -16,11 +17,10 @@ from nevo.domain.partner_inquiries.vocabulary import (
     PartnerInquirySource,
     parse_role,
 )
+from nevo.domain.permissions.entities import PermissionSnapshot
 from nevo.domain.permissions.vocabulary import PermissionScope
-from nevo.domain.partner_inquiries.entities import PartnerInquiryView
 from nevo.partner_inquiries.errors import PartnerInquiryError
 from nevo.partner_inquiries.service import PartnerInquiryService
-from nevo.domain.permissions.entities import PermissionSnapshot
 
 router = APIRouter(prefix="/api/v1", tags=["partner inquiries"])
 # Mounted at exactly the path agreed with the frontend for the event, rather

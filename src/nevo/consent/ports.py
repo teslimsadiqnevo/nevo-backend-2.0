@@ -2,6 +2,7 @@ from datetime import date, datetime
 from typing import Protocol
 from uuid import UUID
 
+from nevo.domain.accounts.vocabulary import ConsentMethod, ConsentStatus, ConsentType
 from nevo.domain.consent.entities import (
     ConsentAlreadyGiven,
     ConsentRecordView,
@@ -15,7 +16,6 @@ from nevo.domain.consent.entities import (
     ParentRightOutcome,
     QueuedParentConsentRequest,
 )
-from nevo.domain.accounts.vocabulary import ConsentMethod, ConsentStatus, ConsentType
 from nevo.domain.consent.vocabulary import ParentRightType
 
 

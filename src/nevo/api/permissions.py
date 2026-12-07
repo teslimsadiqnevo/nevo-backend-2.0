@@ -10,15 +10,15 @@ from nevo.api.auth import PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.product_common import refuse_unconfirmed_write
 from nevo.domain.accounts.vocabulary import UserRole, UserStatus
-from nevo.domain.permissions.vocabulary import (
-    AdminAccessLevel,
-    PermissionScope,
-    navigation_for,
-)
 from nevo.domain.permissions.entities import (
     AdminTeamMember,
     IssuedInvitation,
     PermissionSnapshot,
+)
+from nevo.domain.permissions.vocabulary import (
+    AdminAccessLevel,
+    PermissionScope,
+    navigation_for,
 )
 from nevo.permissions.errors import (
     AdminSeatLimitReachedError,

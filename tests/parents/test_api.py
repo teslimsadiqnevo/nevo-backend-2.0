@@ -9,9 +9,9 @@ from fastapi.testclient import TestClient
 
 from nevo.api.auth import authenticated_principal
 from nevo.api.parents import router
+from nevo.domain.accounts.vocabulary import UserStatus
 from nevo.domain.auth.entities import AuthPrincipal
 from nevo.domain.consent.entities import ParentChildView
-from nevo.domain.accounts.vocabulary import UserStatus
 from nevo.domain.parents.entities import GrowthSignals
 from nevo.parents.errors import ChildNotLinkedError
 from nevo.parents.service import ParentInsightService

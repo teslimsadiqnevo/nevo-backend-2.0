@@ -7,13 +7,13 @@ import pytest
 
 from nevo.api import product_learning
 from nevo.api.product_learning import _failed_pages
-from nevo.domain.content_parsing.entities import SourcePage
 from nevo.content_parsing.service import (
     MAX_CHUNK_CHARS,
     _chunks,
     _fallback_segments,
     _missing_text_pages,
 )
+from nevo.domain.content_parsing.entities import SourcePage
 
 
 @pytest.mark.parametrize("separator", ["\n", "\n\n", " ", ""])

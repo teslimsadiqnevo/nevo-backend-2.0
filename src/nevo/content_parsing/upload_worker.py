@@ -8,9 +8,9 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import or_, select
 
-from nevo.domain.content_parsing.entities import ContentParseRequest
 from nevo.content_parsing.failures import failure_reason, new_incident
 from nevo.db.models.product import UploadJob, UploadSourceBlob
+from nevo.domain.content_parsing.entities import ContentParseRequest
 from nevo.domain.intelligence.vocabulary import LessonSourceType, UploadStage
 
 logger = logging.getLogger(__name__)

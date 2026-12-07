@@ -10,13 +10,13 @@ from nevo.api.lesson_contracts import TextVariant
 from nevo.api.response_models import LessonSummaryResponse
 from nevo.content_parsing.delivery import validated_delivery
 from nevo.content_parsing.descriptions import clean_lesson_description
-from nevo.domain.content_parsing.entities import ContentParseRequest, ParsedLesson
 from nevo.content_parsing.repositories import SqlAlchemyContentParsingRepository
 from nevo.content_parsing.service import (
     _normalize_segment,
     _segment_from_payload,
     _without_contents_pages,
 )
+from nevo.domain.content_parsing.entities import ContentParseRequest, ParsedLesson
 from nevo.domain.intelligence.vocabulary import LessonSourceType
 
 

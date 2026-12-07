@@ -8,7 +8,6 @@ from pydantic import AliasChoices, BaseModel, EmailStr, Field
 
 from nevo.api.account_scope import enforce_account_scope
 from nevo.api.casing import CAMEL_CONFIG
-from nevo.domain.auth.entities import AuthPrincipal, IssuedSession
 from nevo.auth.errors import (
     AuthError,
     EmailUnverifiedError,
@@ -19,6 +18,7 @@ from nevo.auth.errors import (
 from nevo.auth.policies import absolute_lifetime_for_role
 from nevo.auth.service import AuthService
 from nevo.domain.accounts.vocabulary import UserRole
+from nevo.domain.auth.entities import AuthPrincipal, IssuedSession
 
 router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
 bearer = HTTPBearer(auto_error=False)

@@ -10,13 +10,6 @@ from nevo.api.lesson_contracts import checkpoint_payloads
 from nevo.content_parsing.chunks import reading_chunks
 from nevo.content_parsing.delivery import validated_delivery
 from nevo.content_parsing.descriptions import clean_lesson_description
-from nevo.domain.content_parsing.entities import (
-    ContentParseRequest,
-    ParsedLesson,
-    ParsedLessonSegment,
-    ParseRunState,
-    StoredParsedLesson,
-)
 from nevo.content_parsing.failures import new_incident
 from nevo.content_parsing.key_points import confidence as key_point_confidence
 from nevo.db.models.account import User
@@ -33,6 +26,13 @@ from nevo.db.models.product import LessonModule, UploadJob, UploadSourceBlob
 from nevo.db.models.safety import ContentSafetyEvent
 from nevo.db.models.subject import SchoolSubject
 from nevo.domain.accounts.vocabulary import UserStatus
+from nevo.domain.content_parsing.entities import (
+    ContentParseRequest,
+    ParsedLesson,
+    ParsedLessonSegment,
+    ParseRunState,
+    StoredParsedLesson,
+)
 from nevo.domain.intelligence.vocabulary import (
     ContentModality,
     ContentParseStatus,

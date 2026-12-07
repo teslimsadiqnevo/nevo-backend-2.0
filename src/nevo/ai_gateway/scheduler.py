@@ -4,9 +4,9 @@ from collections import deque
 from dataclasses import dataclass, field
 from itertools import count
 
-from nevo.domain.ai_gateway.entities import ProviderResponse
 from nevo.ai_gateway.errors import SchedulerClosedError
 from nevo.ai_gateway.ports import ProviderOperation
+from nevo.domain.ai_gateway.entities import ProviderResponse
 from nevo.domain.ai_gateway.vocabulary import AiPriority
 
 

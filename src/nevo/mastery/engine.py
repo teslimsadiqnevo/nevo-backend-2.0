@@ -1,13 +1,13 @@
 from uuid import UUID
 
 from nevo.domain.accounts.age_bands import AgeBand, coerce_band
-from nevo.domain.mastery.vocabulary import FailureAttribution
 from nevo.domain.mastery.entities import (
     BaselineMasterySeed,
     MasteryState,
     MasteryUpdate,
     MasteryUpdateResult,
 )
+from nevo.domain.mastery.vocabulary import FailureAttribution
 
 DEFAULT_GUESS_PROBABILITY = 0.2
 DEFAULT_SLIP_PROBABILITY = 0.1

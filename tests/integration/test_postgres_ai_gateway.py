@@ -5,13 +5,13 @@ from decimal import Decimal
 import asyncpg
 import pytest
 
-from nevo.domain.ai_gateway.entities import AiCallAudit
 from nevo.ai_gateway.errors import InvalidAiContextError
 from nevo.ai_gateway.repositories import (
     SqlAlchemyAiCallRepository,
     SqlAlchemyPromptTemplateRepository,
 )
 from nevo.db.session import create_engine, create_session_factory
+from nevo.domain.ai_gateway.entities import AiCallAudit
 from nevo.domain.ai_gateway.vocabulary import (
     AiCallStatus,
     AiPriority,

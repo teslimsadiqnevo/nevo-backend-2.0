@@ -2,13 +2,13 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from nevo.domain.permissions.vocabulary import AdminAccessLevel, PermissionScope
 from nevo.domain.permissions.entities import (
     AcceptedInvitation,
     AdminTeamMember,
     InvitationDraft,
     PermissionSnapshot,
 )
+from nevo.domain.permissions.vocabulary import AdminAccessLevel, PermissionScope
 
 
 class PermissionRepository(Protocol):

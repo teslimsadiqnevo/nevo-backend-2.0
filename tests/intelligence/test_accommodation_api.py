@@ -6,9 +6,9 @@ from fastapi.testclient import TestClient
 from nevo.api.auth import authenticated_principal
 from nevo.api.intelligence import router
 from nevo.domain.auth.entities import AuthPrincipal
+from nevo.domain.intelligence.entities import AccommodationAnalysis, AccommodationSignal
 from nevo.domain.intelligence.vocabulary import AccommodationType
 from nevo.intelligence.accommodation_service import AccommodationInferenceService
-from nevo.domain.intelligence.entities import AccommodationAnalysis, AccommodationSignal
 
 
 class FakeAccommodationInferenceService(AccommodationInferenceService):

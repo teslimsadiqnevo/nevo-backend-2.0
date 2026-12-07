@@ -12,8 +12,8 @@ from nevo.db.models.mastery import StudentConceptScheduling
 from nevo.db.models.product import LessonQuestionAttempt
 from nevo.db.models.review_evidence import ConceptReviewEvidence
 from nevo.db.models.signal_event import LessonSession
-from nevo.intelligence.learner_scope import concept_reachable
 from nevo.domain.scheduler.entities import ConceptSchedule
+from nevo.intelligence.learner_scope import concept_reachable
 from nevo.scheduler.fsrs import initial_schedule, update_schedule
 
 

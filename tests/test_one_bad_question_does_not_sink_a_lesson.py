@@ -134,8 +134,8 @@ async def test_a_payload_dropping_cannot_fix_still_returns_the_teaching_text():
 
     from uuid import uuid4
 
-    from nevo.domain.content_parsing.entities import ContentParseRequest
     from nevo.content_parsing.service import ContentParsingService
+    from nevo.domain.content_parsing.entities import ContentParseRequest
     from nevo.domain.intelligence.vocabulary import LessonSourceType
     from tests.content_parsing.test_service import FakeGateway, FakeRepository
 

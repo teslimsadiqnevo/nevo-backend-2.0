@@ -1,8 +1,8 @@
 from uuid import uuid4
 
+from nevo.domain.intelligence.entities import BehaviourPatternAggregate
 from nevo.domain.intelligence.vocabulary import AccommodationType
 from nevo.intelligence.accommodations import UdlAccommodationInferenceEngine
-from nevo.domain.intelligence.entities import BehaviourPatternAggregate
 
 
 def test_reading_accommodation_requires_three_aligned_signals_over_five_lessons() -> None:

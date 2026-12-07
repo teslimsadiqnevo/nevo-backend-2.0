@@ -22,9 +22,9 @@ from nevo.ask_nevo.allowance import (
     school_day,
     units_for,
 )
-from nevo.domain.ask_nevo.entities import AskNevoContextIds, AskNevoRequest
 from nevo.ask_nevo.errors import AskNevoDailyLimitError
 from nevo.ask_nevo.service import AskNevoService
+from nevo.domain.ask_nevo.entities import AskNevoContextIds, AskNevoRequest
 from nevo.domain.ask_nevo.vocabulary import AskNevoRole
 from nevo.main import app
 from tests.ask_nevo.test_service import ACTOR_ID, FakeGateway, FakeRepository

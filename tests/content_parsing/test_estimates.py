@@ -1,10 +1,10 @@
 """Segment duration estimate tests."""
 
-from nevo.domain.content_parsing.entities import ParsedLessonSegment
 from nevo.content_parsing.service import (
     WORDS_READ_PER_MINUTE,
     estimate_segment_minutes,
 )
+from nevo.domain.content_parsing.entities import ParsedLessonSegment
 from nevo.domain.intelligence.vocabulary import ContentModality, LessonContentType
 
 

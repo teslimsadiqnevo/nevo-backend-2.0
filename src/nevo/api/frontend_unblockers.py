@@ -105,7 +105,6 @@ from nevo.api.response_models import (
 )
 from nevo.content_parsing.activity import activity_for_delivery
 from nevo.content_parsing.chunks import reading_chunks, reading_groups
-from nevo.domain.content_parsing.entities import ContentParseRequest, SourcePage
 from nevo.content_parsing.service import ContentParsingService
 from nevo.content_parsing.upload_reuse import find_reusable_upload, record_reused_media
 from nevo.db.models.account import Class, School, StudentClassEnrollment, User
@@ -142,10 +141,12 @@ from nevo.domain.accounts.vocabulary import (
     UserStatus,
     notification_category,
 )
+from nevo.domain.content_parsing.entities import ContentParseRequest, SourcePage
 from nevo.domain.intelligence.vocabulary import (
     LessonScope,
     LessonSourceType,
 )
+from nevo.domain.permissions.entities import PermissionSnapshot
 from nevo.domain.permissions.vocabulary import IMPLICIT_SCOPES_BY_ROLE, PermissionScope
 from nevo.domain.signal_events.vocabulary import (
     LearnerObservationPattern,
@@ -156,7 +157,6 @@ from nevo.intelligence.baseline import build_baseline_profile, reduce_trials
 from nevo.notifications.branding import render_email
 from nevo.notifications.email import EmailDeliveryUnavailableError, ResendEmailDelivery
 from nevo.notifications.links import password_reset_url
-from nevo.domain.permissions.entities import PermissionSnapshot
 from nevo.permissions.errors import PermissionError as NevoPermissionError
 from nevo.storage.media import LessonMediaService
 

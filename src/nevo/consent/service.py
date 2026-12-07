@@ -3,22 +3,6 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid4
 
-from nevo.domain.auth.entities import AuthPrincipal
-from nevo.domain.consent.entities import (
-    ConsentActor,
-    ConsentAlreadyGiven,
-    ConsentGate,
-    ConsentRecordView,
-    ParentAccount,
-    ParentChildView,
-    ParentConsentCompletion,
-    ParentConsentRequestDraft,
-    ParentInvitationView,
-    ParentLinkView,
-    ParentRightLogEntry,
-    ParentRightOutcome,
-    QueuedParentConsentRequest,
-)
 from nevo.consent.errors import (
     ConsentAlreadyGivenError,
     ConsentError,
@@ -37,6 +21,22 @@ from nevo.domain.accounts.vocabulary import (
     ConsentMethod,
     ConsentStatus,
     ConsentType,
+)
+from nevo.domain.auth.entities import AuthPrincipal
+from nevo.domain.consent.entities import (
+    ConsentActor,
+    ConsentAlreadyGiven,
+    ConsentGate,
+    ConsentRecordView,
+    ParentAccount,
+    ParentChildView,
+    ParentConsentCompletion,
+    ParentConsentRequestDraft,
+    ParentInvitationView,
+    ParentLinkView,
+    ParentRightLogEntry,
+    ParentRightOutcome,
+    QueuedParentConsentRequest,
 )
 from nevo.domain.consent.vocabulary import (
     REQUIRED_LEARNING_CONSENT,

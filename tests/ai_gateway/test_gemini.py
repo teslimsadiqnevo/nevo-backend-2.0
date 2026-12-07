@@ -1,7 +1,7 @@
 import httpx
 
-from nevo.domain.ai_gateway.entities import ProviderRequest
 from nevo.ai_gateway.gemini import GeminiRestProvider
+from nevo.domain.ai_gateway.entities import ProviderRequest
 from nevo.domain.ai_gateway.vocabulary import AiProviderName
 
 

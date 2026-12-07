@@ -1,15 +1,15 @@
 import logging
 import re
 
+from nevo.domain.partner_inquiries.entities import (
+    PartnerInquiryDraft,
+    PartnerInquiryView,
+)
 from nevo.domain.partner_inquiries.vocabulary import (
     PartnerInquiryContactMethod,
     PartnerInquiryIntent,
     PartnerInquiryRole,
     PartnerInquirySource,
-)
-from nevo.domain.partner_inquiries.entities import (
-    PartnerInquiryDraft,
-    PartnerInquiryView,
 )
 from nevo.partner_inquiries.errors import InvalidPartnerContactError, MissingContactError
 from nevo.partner_inquiries.notifier import LeadEmailNotifier

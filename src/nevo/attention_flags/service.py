@@ -2,9 +2,9 @@ import json
 from collections.abc import Iterable, Mapping
 from uuid import UUID
 
-from nevo.domain.ai_gateway.entities import AiGenerationRequest
 from nevo.ai_gateway.service import AiGatewayService
 from nevo.attention_flags.ports import AttentionFlagRepository
+from nevo.domain.ai_gateway.entities import AiGenerationRequest
 from nevo.domain.ai_gateway.vocabulary import AiService
 from nevo.domain.attention_flags.entities import (
     AttentionFlagDraft,

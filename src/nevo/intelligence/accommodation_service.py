@@ -1,8 +1,8 @@
 from typing import Protocol
 from uuid import UUID
 
-from nevo.intelligence.accommodations import UdlAccommodationInferenceEngine
 from nevo.domain.intelligence.entities import AccommodationAnalysis, BehaviourPatternAggregate
+from nevo.intelligence.accommodations import UdlAccommodationInferenceEngine
 
 
 class AccommodationPatternRepository(Protocol):

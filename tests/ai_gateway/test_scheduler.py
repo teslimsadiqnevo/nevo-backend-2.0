@@ -1,7 +1,7 @@
 import asyncio
 
-from nevo.domain.ai_gateway.entities import ProviderResponse
 from nevo.ai_gateway.scheduler import PriorityRateLimitedScheduler
+from nevo.domain.ai_gateway.entities import ProviderResponse
 from nevo.domain.ai_gateway.vocabulary import AiPriority, AiProviderName
 
 

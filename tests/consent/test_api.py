@@ -6,15 +6,15 @@ from fastapi.testclient import TestClient
 
 from nevo.api.auth import authenticated_principal
 from nevo.api.consent import router
-from nevo.domain.auth.entities import AuthPrincipal
-from nevo.domain.consent.entities import ConsentRecordView
 from nevo.consent.service import ConsentService
 from nevo.domain.accounts.vocabulary import (
     ConsentStatus,
     ConsentType,
 )
-from nevo.domain.permissions.vocabulary import PermissionScope
+from nevo.domain.auth.entities import AuthPrincipal
+from nevo.domain.consent.entities import ConsentRecordView
 from nevo.domain.permissions.entities import PermissionSnapshot
+from nevo.domain.permissions.vocabulary import PermissionScope
 from nevo.permissions.service import PermissionService
 from tests.permissions.fakes import (
     DeterministicInvitationTokens,

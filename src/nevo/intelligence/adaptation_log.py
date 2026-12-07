@@ -2,8 +2,8 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from nevo.domain.signal_events.vocabulary import SignalEventType
 from nevo.domain.intelligence.entities import AdaptationEventLogRecord
+from nevo.domain.signal_events.vocabulary import SignalEventType
 
 ADAPTATION_EVENT_TYPES = {
     SignalEventType.SIMPLIFY_TRIGGER,

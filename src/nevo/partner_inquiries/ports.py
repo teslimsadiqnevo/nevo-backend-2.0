@@ -1,10 +1,10 @@
 from typing import Protocol
 
-from nevo.domain.partner_inquiries.vocabulary import PartnerInquirySource
 from nevo.domain.partner_inquiries.entities import (
     PartnerInquiryDraft,
     PartnerInquiryView,
 )
+from nevo.domain.partner_inquiries.vocabulary import PartnerInquirySource
 
 
 class PartnerInquiryRepository(Protocol):

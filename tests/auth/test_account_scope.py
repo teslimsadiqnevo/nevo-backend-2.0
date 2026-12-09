@@ -120,6 +120,7 @@ def test_school_account_is_refused_on_an_individual_route():
         ("GET", "/api/v1/parents/me/children", RouteAudience.SCHOOL_ONLY),
         ("GET", "/api/v1/auth/session", RouteAudience.SHARED),
         ("get", "/api/v1/auth/session", RouteAudience.SHARED),
+        ("POST", "/api/v1/client-errors", RouteAudience.SHARED),
     ],
 )
 def test_classification(method, path, expected):

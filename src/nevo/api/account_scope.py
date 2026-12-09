@@ -62,6 +62,9 @@ SHARED_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", f"{API_PREFIX}/auth/me"),
         ("POST", f"{API_PREFIX}/auth/session/refresh"),
         ("POST", f"{API_PREFIX}/auth/logout"),
+        # A crash report reads nothing at all, by school or otherwise, so a
+        # /me crash is kept rather than refused (ME-K20).
+        ("POST", f"{API_PREFIX}/client-errors"),
         # Phase 2: the learner's home, lesson list and onboarding, each read
         # and made to work with no school (nevo.intelligence.learner_scope).
         ("GET", f"{API_PREFIX}/students/me/dashboard"),

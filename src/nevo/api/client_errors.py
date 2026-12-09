@@ -49,7 +49,7 @@ class ClientErrorReport(BaseModel):
     app_version: Annotated[str | None, Field(default=None, alias="appVersion", max_length=80)] = (
         None
     )
-    surface: Literal["student", "teacher", "admin", "parent", "unknown"] = "unknown"
+    surface: Literal["student", "teacher", "admin", "parent", "me", "unknown"] = "unknown"
     #: The reference the screen already showed the person, where it had one.
     #: Sent back so a report and the 500 that caused it meet in the log.
     incident_id: Annotated[str | None, Field(default=None, alias="incidentId", max_length=40)] = (

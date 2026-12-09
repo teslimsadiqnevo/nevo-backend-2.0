@@ -135,8 +135,10 @@ async def test_a_withdraw_link_withdraws_its_one_consent_once_within_seven_days(
             student = await session.get(User, child)
             assert student is not None and student.status is UserStatus.DEACTIVATED
             row = await session.scalar(
+                # By this link's own token: with the withdraw path set,
+                # consenting has already issued the receipt's link as well.
                 select(ConsentWithdrawLink).where(
-                    ConsentWithdrawLink.consent_record_id == record_id
+                    ConsentWithdrawLink.token_digest == service.token_digest(withdraw_token)
                 )
             )
             assert row is not None and row.parent_data_request_id == used.request_id

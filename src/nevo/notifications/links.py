@@ -43,10 +43,10 @@ PASSWORD_RESET_PATH = "/reset-password"
 
 #: Where a parent's one-time withdraw link lands (L40, T20).
 #:
-#: None until the app's route for the page is confirmed. Nothing sends a
-#: withdraw link while it is None, so no parent is sent a link to a page that
-#: does not exist; the API it would call is live.
-PARENT_WITHDRAW_PATH: str | None = None
+#: The app's page has been live at /parent/withdraw/<token> since 6 Dec (Yinka,
+#: 9 Dec), so the consent receipt carries the link. Set it back to None to stop
+#: sending it; parent_withdraw_url adds the token itself.
+PARENT_WITHDRAW_PATH: str | None = "/parent/withdraw"
 
 
 def _url(base_url: str, path: str, **query: str) -> str:

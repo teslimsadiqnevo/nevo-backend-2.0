@@ -247,6 +247,33 @@ def test_renewing_early_queues_the_next_month_behind_this_one(paying):
     assert "doublePayment" not in client.get("/api/v1/me/subscription", headers=auth).json()
 
 
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        (("monthly_25", ("success", 699_900, "NGN")), ("monthly_12", ("success", 249_900, "NGN"))),
+        (("monthly_12", ("success", 249_900, "NGN")), ("monthly_25", ("success", 699_900, "NGN"))),
+    ],
+)
+def test_a_different_plan_waits_its_turn_and_no_day_is_lost(paying, first, second):
+    """Lydia's M11, 8 Dec (ME-K17): any plan bought mid-month starts when the running one ends."""
+    client, mailer, _, fake = paying
+    _, auth = _signed_in(client, mailer)
+    running = _buy(client, auth, fake, *first)
+    _webhook(client, running)
+    running_end = client.get(f"/api/v1/me/checkout/{running}", headers=auth).json()["periodEnd"]
+
+    queued = _buy(client, auth, fake, *second)
+    _webhook(client, queued)
+    status = client.get(f"/api/v1/me/checkout/{queued}", headers=auth).json()
+
+    assert datetime.fromisoformat(status["periodStart"]) == datetime.fromisoformat(running_end)
+    subscription = client.get("/api/v1/me/subscription", headers=auth).json()
+    assert subscription["tier"] == first[0], "the month already running stays in force"
+    assert subscription["periodEnd"] == status["periodEnd"], "paid access runs to the queued end"
+    allowance = {"monthly_12": 12, "monthly_25": 25}[first[0]]
+    assert client.get("/api/v1/me/usage", headers=auth).json()["allowance"] == allowance
+
+
 def test_a_month_that_ran_out_says_when_it_ended(paying):
     """56 Subscription and Lapsed: "Ended on [date]" needs the date, and a
     learner who never paid must not read as one whose month ended."""

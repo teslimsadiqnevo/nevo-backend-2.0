@@ -4482,7 +4482,16 @@ def _extract_pdf_pages(content: bytes, page_numbers: list[int]) -> list[SourcePa
     return pages
 
 
-@router.post("/uploads/{upload_id}/confirm", response_model=UploadConfirmedResponse)
+@router.post(
+    "/uploads/{upload_id}/confirm",
+    response_model=UploadConfirmedResponse,
+    responses={
+        409: {
+            "description": "removed_section_has_learner_work: a section left out of every "
+            "lesson has a child's paper work on it, so nothing was confirmed."
+        }
+    },
+)
 async def confirm_upload(
     upload_id: UUID,
     principal: PrincipalDependency,
@@ -4527,6 +4536,10 @@ async def confirm_upload(
 
     lesson_ids: list[UUID] = []
     pending_module_segments: list[tuple[LessonModule, list[str]]] = []
+    # Before anything is renumbered: a removed section still holds its old
+    # position, and the kept ones moving into it would collide.
+    claimed_keys = {key for entry in entries for key in _entry_keys(entry, entries, segments)}
+    await _drop_removed_sections(session, entries, segments, claimed_keys)
     for index, entry in enumerate(entries):
         modules = [item for item in entry.get("modules", []) if isinstance(item, dict)]
         entry_id = _uuid(entry.get("lessonId"))
@@ -4553,15 +4566,7 @@ async def confirm_upload(
             lesson.title = edited_title.strip()
         lesson_ids.append(lesson.id)
 
-        claimed = [
-            segments[key]
-            for key in (
-                [key for module in modules for key in module.get("segmentIds", [])]
-                if modules
-                else entry.get("segmentIds") or (list(segments) if len(entries) == 1 else [])
-            )
-            if isinstance(key, str) and key in segments
-        ]
+        claimed = [segments[key] for key in _entry_keys(entry, entries, segments)]
         for position, segment in enumerate(claimed, start=1):
             segment.lesson_id = lesson.id
             segment.sequence_order = position
@@ -4605,6 +4610,76 @@ async def confirm_upload(
         "lessonIds": [str(item) for item in lesson_ids],
         "status": job.status,
     }
+
+
+def _entry_keys(
+    entry: dict[str, object], entries: list[dict[str, object]], segments: dict[str, LessonSegment]
+) -> list[str]:
+    """The sections one lesson of a confirmed upload claims, in order."""
+
+    def listed(item: dict[str, object]) -> list[object]:
+        value = item.get("segmentIds")
+        return value if isinstance(value, list) else []
+
+    raw = entry.get("modules")
+    modules = [item for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
+    keys: list[object] = (
+        [key for module in modules for key in listed(module)]
+        if modules
+        else listed(entry) or (list(segments) if len(entries) == 1 else [])
+    )
+    return [key for key in keys if isinstance(key, str) and key in segments]
+
+
+async def _drop_removed_sections(
+    session: DatabaseSession,
+    entries: list[dict[str, object]],
+    segments: dict[str, LessonSegment],
+    claimed_keys: set[str],
+) -> None:
+    """A section the teacher removed in the structure editor is gone (S68).
+
+    The editor removes a section by leaving it out of every lesson's
+    segmentIds. Confirm used to move only what was listed, so a removed
+    section stayed on the first lesson at its old position and reached
+    children. Only when the teacher sent the lists: a structure without them
+    (an older console) keeps every section, as before. A section with a
+    child's paper work on it is refused rather than deleting that work;
+    attempts survive deletion with no section, so they do not block it.
+    """
+
+    from nevo.db.models.paper_work import PaperWorkEvidence
+
+    def listed(item: dict[str, object]) -> bool:
+        return isinstance(item.get("segmentIds"), list)
+
+    def modules(entry: dict[str, object]) -> list[object]:
+        value = entry.get("modules")
+        return value if isinstance(value, list) else []
+
+    explicit = any(
+        listed(entry)
+        or any(isinstance(module, dict) and listed(module) for module in modules(entry))
+        for entry in entries
+    )
+    removed = [item for key, item in segments.items() if key not in claimed_keys]
+    if not explicit or not removed:
+        return
+    ids = [item.id for item in removed]
+    if await session.scalar(
+        select(PaperWorkEvidence.id).where(PaperWorkEvidence.segment_id.in_(ids)).limit(1)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "removed_section_has_learner_work",
+                "message": "A section you removed has children's work on it, so it was kept.",
+            },
+        )
+    await session.execute(delete(LessonSegment).where(LessonSegment.id.in_(ids)))
+    await session.flush()
+    for key in [key for key in segments if key not in claimed_keys]:
+        del segments[key]
 
 
 def _structure_lessons(structure: dict[str, object]) -> list[dict[str, object]]:

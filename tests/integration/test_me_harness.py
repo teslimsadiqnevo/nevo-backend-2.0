@@ -935,3 +935,60 @@ def test_at_a_co_construction_block_the_learner_enters_and_leaves_it(me):
     ]
     assert mechanisms[0] == "co_construction", f"{name}: did not start in the block {mechanisms}"
     assert mechanisms[-1] == "explanation", f"{name}: never left the block {mechanisms}"
+
+
+def test_a_section_removed_in_the_structure_editor_is_gone_after_confirm(me):
+    """S68: confirm used to leave a removed section on the lesson, where children saw it."""
+
+    from uuid import uuid4
+
+    from nevo.db.models.content import LessonSegment
+    from nevo.db.models.product import UploadJob
+
+    client, _, sessions = me
+    seeded, _ = _seed(sessions, "team-2")
+    lesson_id = seeded.lessons["interest"]
+
+    async def keys(session):
+        return list(
+            await session.scalars(
+                select(LessonSegment.segment_key)
+                .where(LessonSegment.lesson_id == lesson_id)
+                .order_by(LessonSegment.sequence_order)
+            )
+        )
+
+    before = _in_db(sessions, keys)
+    assert len(before) >= 3, before
+    kept = [before[0], *before[2:]]  # the teacher removed the second section
+
+    def job(lessons):
+        async def add(session):
+            upload = UploadJob(
+                id=uuid4(),
+                requested_by_id=seeded.user_id,
+                scope="lesson",
+                filename="notes.txt",
+                status="parsed",
+                structure={"lessonId": str(lesson_id), "lessons": lessons},
+            )
+            session.add(upload)
+            await session.commit()
+            return upload.id
+
+        return _in_db(sessions, add)
+
+    auth = _signed_in(client, seeded)
+    # An older console that sends no lists keeps every section, as before.
+    unlisted = job([{"lessonId": str(lesson_id), "title": "Simple interest"}])
+    assert client.post(f"/api/v1/uploads/{unlisted}/confirm", headers=auth).status_code == 200
+    assert _in_db(sessions, keys) == before
+
+    listed = job([{"lessonId": str(lesson_id), "segmentIds": kept}])
+    confirmed = client.post(f"/api/v1/uploads/{listed}/confirm", headers=auth)
+
+    assert confirmed.status_code == 200, confirmed.text
+    assert _in_db(sessions, keys) == kept
+    shown = client.get(f"/api/v1/lessons/{lesson_id}", headers=auth).json()["segments"]
+    assert before[1] not in {item.get("segmentKey") for item in shown}
+    assert len(shown) == len(kept)

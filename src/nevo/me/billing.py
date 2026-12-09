@@ -143,13 +143,12 @@ async def subscription_for(
             ended_tier=last[1] if last else None,
         )
     # When the learner's paid access actually ends: the last month queued
-    # behind this one of the same tier, if they renewed early.
+    # behind this one, of any plan, since every month now waits its turn.
     queued_end = await session.scalar(
         select(MePurchase.period_end)
         .where(
             MePurchase.learner_id == learner_id,
             MePurchase.status == "success",
-            MePurchase.tier_key == best.tier_key,
         )
         .order_by(MePurchase.period_end.desc())
         .limit(1)
@@ -383,12 +382,15 @@ class IndividualSettler:
 
             if status is PaymentTransactionStatus.SUCCESS:
                 now = transaction.paid_at or datetime.now(UTC)
+                # Every month waits its turn behind the paid time already
+                # running, whatever its plan, so no day paid for is lost
+                # (Lydia's M11, 8 Dec; ME-K17). A different plan used to start
+                # at once underneath, and the days they overlapped were lost.
                 queued_behind = await session.scalar(
                     select(MePurchase.period_end)
                     .where(
                         MePurchase.learner_id == purchase.learner_id,
                         MePurchase.status == "success",
-                        MePurchase.tier_key == purchase.tier_key,
                         MePurchase.period_end > now,
                     )
                     .order_by(MePurchase.period_end.desc())

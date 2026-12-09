@@ -86,7 +86,11 @@ class MeCheckoutStatusResponse(CamelResponse):
     #: month is granted. failed: genuinely did not go through (a wrong amount,
     #: Paystack's fraud check).
     status: billing.LearnerStatus
-    #: When the month bought by this payment ends. Only on success.
+    #: When the month bought by this payment starts and ends. Only on
+    #: success. Later than now when it is queued behind a month already
+    #: running, for "Your new month starts on {date}, when your current one
+    #: ends." (Lydia's M11; ME-K17).
+    period_start: datetime | None = None
     period_end: datetime | None = None
     #: Paystack's page for this checkout, to finish it. Only when abandoned,
     #: and only for checkouts started from 28 November, when it began to be kept.
@@ -248,6 +252,7 @@ async def me_checkout_status(
         reference=purchase.reference,
         tier=purchase.tier_key,
         status=state,
+        period_start=purchase.period_start if state == "success" else None,
         period_end=purchase.period_end if state == "success" else None,
         payment_url=purchase.checkout_url if state == "abandoned" else None,
         paid_twice=(

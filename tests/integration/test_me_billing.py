@@ -153,6 +153,14 @@ def test_tiers_are_the_configured_prices(paying):
     ]
     assert body["purchasable"] is True
     assert body["aboveTopTier"] == "contact"
+    # ME-K7, ME-K15, ME-K29: names, the one recommended, and how far back.
+    assert [
+        (t["name"], t["recommended"], t["history"], t.get("historyDays")) for t in body["tiers"]
+    ] == [
+        ("Free", False, "none", None),
+        ("Standard", True, "rolling", 90),
+        ("Full", False, "all", None),
+    ]
 
 
 def test_checkout_is_pending_until_the_webhook_grants_the_month(paying):
@@ -275,6 +283,7 @@ def test_a_month_that_ran_out_says_when_it_ended(paying):
     assert lapsed["tier"] == "free"
     assert "periodEnd" not in lapsed
     assert datetime.fromisoformat(lapsed["endedAt"]) == ended
+    assert lapsed["endedTier"] == "monthly_12"  # ME-K16
 
 
 def test_the_top_tier_lifts_the_allowance_to_twenty_five(paying):

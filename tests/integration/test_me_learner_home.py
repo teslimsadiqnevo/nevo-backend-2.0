@@ -135,6 +135,8 @@ def test_the_lesson_list_is_the_learners_own_and_omits_school_keys(me):
     for item in listed:
         for key in ("assignmentCount", "classNames", "canAssign", "createdById"):
             assert key not in item
+        # ME-K18: each lesson's own progress, started or not.
+        assert item["progress"]["status"] in {"not_started", "in_progress", "completed"}
 
 
 def test_the_scope_reaches_own_completed_lessons_and_their_concepts_only(me):

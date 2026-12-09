@@ -18,6 +18,7 @@ Tier keys are neutral identifiers. What a learner reads them as is Lydia's.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
 
 @dataclass(frozen=True)
@@ -26,14 +27,36 @@ class Tier:
     lessons_per_month: int
     #: Whole naira. None for the free tier.
     price_naira: int | None
+    #: What a learner reads it as (Lydia's M16, 8 Dec; ME-K7).
+    name: str = ""
+    #: How far back progress shows: "none" (locked), "rolling" (history_days
+    #: back) or "all" (ME-K29). The rule itself is nevo.me.mastery's.
+    history: Literal["none", "rolling", "all"] = "none"
+    history_days: int | None = None
 
 
-FREE = Tier(key="free", lessons_per_month=3, price_naira=None)
-TWELVE = Tier(key="monthly_12", lessons_per_month=12, price_naira=2_499)
-TWENTY_FIVE = Tier(key="monthly_25", lessons_per_month=25, price_naira=6_999)
+#: The rolling progress window for a tier that has one (nevo.me.mastery).
+ROLLING_DAYS = 90
+
+FREE = Tier(key="free", lessons_per_month=3, price_naira=None, name="Free")
+TWELVE = Tier(
+    key="monthly_12",
+    lessons_per_month=12,
+    price_naira=2_499,
+    name="Standard",
+    history="rolling",
+    history_days=ROLLING_DAYS,
+)
+TWENTY_FIVE = Tier(
+    key="monthly_25", lessons_per_month=25, price_naira=6_999, name="Full", history="all"
+)
 
 TIERS: tuple[Tier, ...] = (FREE, TWELVE, TWENTY_FIVE)
 TOP = TWENTY_FIVE
+
+#: The tier the tiers screen gives the navy button (Lydia, 6 Dec; her M12 has
+#: the server name it, ME-K15). Standard until she says otherwise.
+RECOMMENDED = TWELVE
 
 
 def by_key(key: str) -> Tier | None:

@@ -432,7 +432,9 @@ class AuthService:
     async def create_password_reset_token(self, *, email: str) -> str | None:
         return await self._users.create_password_reset_token(email)
 
-    async def complete_password_reset(self, *, token_digest: str, new_password: str) -> None:
+    async def complete_password_reset(self, *, token_digest: str, new_password: str) -> str:
+        """Reset the password; the account's type, so the page signs it in the right place."""
+
         completed = await self._users.complete_password_reset(
             token_digest=token_digest,
             password_hash=await self._credential_hasher.hash_password_async(new_password),
@@ -440,6 +442,7 @@ class AuthService:
         )
         if not completed:
             raise ResetLinkInvalidError
+        return completed
 
     async def _complete_login(
         self,

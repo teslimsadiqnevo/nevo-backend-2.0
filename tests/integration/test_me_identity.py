@@ -8,7 +8,7 @@ the attempt counting - live in the database.
 import asyncio
 import os
 import re
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -300,8 +300,23 @@ def test_password_reset_reaches_an_individual_account(me):
         json={"token": token, "password": "a brand new passphrase"},
     )
     assert done.status_code == 200
+    assert done.json() == {"status": "password_updated", "accountType": "individual"}  # ME-K19
     signed_in = client.post(
         "/api/v1/auth/login/password",
         json={"email": email, "password": "a brand new passphrase"},
     )
     assert signed_in.status_code == 200
+
+
+def test_the_two_date_of_birth_refusals_have_their_own_codes(me):
+    """ME-K23: the sign-up screen tells them apart by type, not by wording."""
+    client, _, _ = me
+
+    def refused(born):
+        response = _register(client, _address(), born=born)
+        assert response.status_code == 422, response.text
+        (error,) = [e for e in response.json()["detail"] if e["loc"][-1] == "dateOfBirth"]
+        return error["type"]
+
+    assert refused(date.today() + timedelta(days=1)) == "date_of_birth_in_future"
+    assert refused(date(1880, 1, 1)) == "date_of_birth_implausible"

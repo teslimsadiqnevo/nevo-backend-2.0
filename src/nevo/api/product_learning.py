@@ -2,6 +2,7 @@ import hashlib
 import json
 import logging
 import secrets
+from collections.abc import Sequence
 from datetime import UTC, datetime, time, timedelta
 from io import BytesIO
 from time import perf_counter
@@ -1081,17 +1082,41 @@ async def _individual_lessons(session: DatabaseSession, principal) -> JSONRespon
             select(Lesson).where(owned_lessons(actor)).order_by(Lesson.created_at.desc())
         )
     ).all()
+    # The learner's own progress on each, in one read (ME-K18, Lydia's M22):
+    # not_started, in_progress or completed, and when it was finished.
+    progress = (
+        {
+            lesson_id: (state, completed_at)
+            for lesson_id, state, completed_at in (
+                await session.execute(
+                    select(
+                        LessonProgress.lesson_id, LessonProgress.status, LessonProgress.completed_at
+                    ).where(
+                        LessonProgress.student_id == actor.id,
+                        LessonProgress.lesson_id.in_([item.id for item in rows]),
+                    )
+                )
+            ).all()
+        }
+        if rows
+        else {}
+    )
     summaries = []
     for item in rows:
         summary = _lesson_summary(item)
         if summary.get("failureReason") or item.status == "failed":
             # The teacher-facing reason assumes a teacher; a learner reads Lydia's.
             summary["failureReason"] = COULD_NOT_PREPARE
-        summaries.append(
-            LessonSummaryResponse.model_validate(summary).model_dump(
-                mode="json", by_alias=True, exclude=INDIVIDUAL_LESSON_OMITS
-            )
+        body = LessonSummaryResponse.model_validate(summary).model_dump(
+            mode="json", by_alias=True, exclude=INDIVIDUAL_LESSON_OMITS
         )
+        state, completed_at = progress.get(item.id, (None, None))
+        # The values the dashboard's recentProgress already sends.
+        body["progress"] = {
+            "status": state or "not_started",
+            "completedAt": completed_at.isoformat() if completed_at else None,
+        }
+        summaries.append(body)
     return JSONResponse(summaries)
 
 
@@ -1382,6 +1407,63 @@ async def _with_safety_passages(
     for segment in body.get("segments") or []:
         if isinstance(segment, dict) and segment.get("id") in marked:
             segment["safetyFlagged"] = True
+    held = await _held_sections(session, lesson_id, notes or [])
+    if held:
+        body["heldSections"] = held
+
+
+async def _held_sections(
+    session: DatabaseSession, lesson_id: UUID, notes: Sequence[object]
+) -> list[dict[str, object]]:
+    """Where each section held for safety was, for the player to mark (ME-K27).
+
+    A held section never reaches a learner, so it has no entry in segments to
+    carry a flag. Instead: the visible section it came after (null at the
+    start), and Lydia's message where her ruling has one (self-harm, M27).
+    Without a message the app shows her general "held for safety review"
+    line. The parser holds one chunk per refusal note, in order, so the n-th
+    held run is the n-th note; if the two counts ever disagree, no message is
+    attached rather than a wrong one.
+    """
+
+    rows = (
+        await session.execute(
+            select(LessonSegment.id, LessonSegment.review_reasons)
+            .where(LessonSegment.lesson_id == lesson_id)
+            .order_by(LessonSegment.sequence_order)
+        )
+    ).all()
+    runs: list[UUID | None] = []
+    previous: UUID | None = None
+    in_run = False
+    for segment_id, reasons in rows:
+        if "safety_hold" in (reasons or ()):
+            if not in_run:
+                runs.append(previous)
+                in_run = True
+        else:
+            previous, in_run = segment_id, False
+    holds = [
+        note
+        for note in notes
+        if isinstance(note, dict)
+        and note.get("code") in {"lesson_text_refused_hard", "lesson_text_blocked_by_safety"}
+    ]
+    messages = (
+        [
+            note.get("message") if note.get("code") == "lesson_text_refused_hard" else None
+            for note in holds
+        ]
+        if len(holds) == len(runs)
+        else [None] * len(runs)
+    )
+    return [
+        {
+            "afterSegmentId": str(after) if after else None,
+            **({"message": message} if message else {}),
+        }
+        for after, message in zip(runs, messages, strict=True)
+    ]
 
 
 @router.put(
@@ -1838,7 +1920,8 @@ async def _resume_point(
         **LESSON_WITHDRAWN_RESPONSE,
         409: {
             "description": (
-                "onboarding_incomplete or prerequisite_required. "
+                "onboarding_required (with missingModules and navigatesTo) or "
+                "prerequisite_work_required (with conceptIds). "
                 "Completed lessons retain completion and recover their review sitting."
             )
         },
@@ -2281,11 +2364,15 @@ async def _with_calibration(
     body = LessonQuestionAttemptResponse.model_validate(payload).model_dump(
         mode="json", by_alias=True
     )
+    from nevo.mastery.read import level_from_engine
+
+    # The levels' public names, as GET /me/calibration sends them, never the
+    # engine's "knowledge" or "analysis" (ME-K2).
     body["calibration"] = {
         key: value
         for key, value in {
-            "predicted": latest.predicted,
-            "reached": latest.reached,
+            "predicted": level_from_engine(latest.predicted),
+            "reached": level_from_engine(latest.reached) if latest.reached else None,
             "gap": latest.gap,
         }.items()
         if value is not None

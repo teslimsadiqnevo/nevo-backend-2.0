@@ -39,10 +39,19 @@ router = APIRouter(prefix="/api/v1", tags=["me"])
 
 class MeTierResponse(CamelResponse):
     key: str
+    #: Free, Standard or Full (ME-K7).
+    name: str
     lessons_per_month: int
     #: Whole naira; omitted for the free tier.
     price_naira: int | None = None
     currency: Literal["NGN"] = "NGN"
+    #: The one tier given the navy button (ME-K15).
+    recommended: bool = False
+    #: How far back the progress view reaches: none (locked), rolling
+    #: (historyDays back) or all (ME-K29).
+    history: Literal["none", "rolling", "all"]
+    #: Days back, for rolling only.
+    history_days: int | None = None
 
 
 class MeTiersResponse(CamelResponse):
@@ -110,6 +119,10 @@ class MeSubscriptionResponse(CamelResponse):
     #: for "Ended on [date]". Omitted while a month runs and for a learner
     #: who has never paid.
     ended_at: datetime | None = None
+    #: The tier of that last month (monthly_12 or monthly_25), with endedAt
+    #: and never without it, so "Buy another month" can go straight back to
+    #: it (ME-K16).
+    ended_tier: str | None = None
     auto_renews: Literal[False] = False
     #: A payment the learner made that Paystack has not confirmed yet, newest
     #: first. While it is present the app shows "Your payment is still being
@@ -128,8 +141,12 @@ async def me_tiers(principal: PrincipalDependency) -> MeTiersResponse:
         tiers=[
             MeTierResponse(
                 key=tier.key,
+                name=tier.name,
                 lessons_per_month=tier.lessons_per_month,
                 price_naira=tier.price_naira,
+                recommended=tier == tiers.RECOMMENDED,
+                history=tier.history,
+                history_days=tier.history_days,
             )
             for tier in tiers.TIERS
         ],
@@ -262,6 +279,7 @@ async def me_subscription(
         period_end=current.period_end,
         renewal_reminder_sent_at=current.reminder_sent_at,
         ended_at=current.ended_at,
+        ended_tier=current.ended_tier,
         pending_payment=(
             MePendingPayment(reference=still.reference, tier=still.tier_key) if still else None
         ),

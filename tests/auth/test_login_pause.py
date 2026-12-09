@@ -41,3 +41,13 @@ def test_a_right_attempt_clears_the_run():
 
 def test_a_school_network_is_not_locked_out_by_one_childs_typos():
     assert NETWORK_FAILURES >= 20
+
+
+def test_the_reset_receipt_prints_the_links_real_lifetime():
+    """ME-K19: the app prints the receipt's number, so it must be the link's."""
+
+    from nevo.api.frontend_unblockers import ResetReceipt
+    from nevo.auth.repositories import RESET_LINK_LIFETIME
+
+    receipt = ResetReceipt(status="sent", message="-")
+    assert receipt.expires_in_minutes * 60 == RESET_LINK_LIFETIME.total_seconds()

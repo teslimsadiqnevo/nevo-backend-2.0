@@ -152,7 +152,7 @@ def test_the_check_result_carries_the_calibration_gap(me):
     assert body["correct"] is True
     assert body["calibration"] == {
         "predicted": "application",
-        "reached": "knowledge",
+        "reached": "knowing_and_understanding",  # the public name (ME-K2)
         "gap": "over_by_one",
     }
 

@@ -115,7 +115,7 @@ class SqlAlchemyUserRepository:
                 PasswordResetToken(
                     user_id=user.id,
                     token_digest=hashlib.sha256(token.encode()).hexdigest(),
-                    expires_at=datetime.now(UTC) + timedelta(hours=1),
+                    expires_at=datetime.now(UTC) + RESET_LINK_LIFETIME,
                 )
             )
             return token
@@ -126,7 +126,7 @@ class SqlAlchemyUserRepository:
         token_digest: str,
         password_hash: str,
         now: datetime,
-    ) -> bool:
+    ) -> str | None:
         async with self._sessions.begin() as session:
             record = await session.scalar(
                 select(PasswordResetToken).where(
@@ -136,10 +136,10 @@ class SqlAlchemyUserRepository:
                 )
             )
             if record is None:
-                return False
+                return None
             user = await session.get(User, record.user_id)
             if user is None:
-                return False
+                return None
             user.password_hash = password_hash
             user.auth_method = AuthMethod.EMAIL_PASSWORD
             record.used_at = now
@@ -148,7 +148,7 @@ class SqlAlchemyUserRepository:
                 .where(AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None))
                 .values(revoked_at=now, revocation_reason="password_reset")
             )
-            return True
+            return user.account_type or "school"
 
     async def _find(self, statement: Executable) -> AuthUser | None:
         async with self._sessions() as session:
@@ -355,6 +355,10 @@ class SqlAlchemySessionRepository:
 #: Teslim, 7 Dec: three wrong attempts on one account, then three minutes,
 #: then three fresh attempts. It was five in fifteen minutes, timed from the
 #: first failure, which read as a twelve-minute wait.
+#: How long a password reset link works. ResetReceipt.expires_in_minutes in
+#: nevo.api.frontend_unblockers prints it; a test keeps the two equal (ME-K19).
+RESET_LINK_LIFETIME = timedelta(hours=1)
+
 ACCOUNT_ATTEMPTS = 3
 ACCOUNT_PAUSE = timedelta(minutes=3)
 #: The network limit only stops someone guessing across many accounts. It has

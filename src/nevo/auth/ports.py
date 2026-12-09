@@ -33,7 +33,9 @@ class UserRepository(Protocol):
         token_digest: str,
         password_hash: str,
         now: datetime,
-    ) -> bool: ...
+    ) -> str | None:
+        """The account's type ("individual" or "school") once reset, else None."""
+        ...
 
 
 class SessionRepository(Protocol):

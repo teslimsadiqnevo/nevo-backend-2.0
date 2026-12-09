@@ -22,6 +22,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic_core import PydanticCustomError
 
 from nevo.api.account_scope import AccountType
 from nevo.api.auth import (
@@ -75,11 +76,13 @@ class RegisterRequest(BaseModel):
     @field_validator("date_of_birth")
     @classmethod
     def _plausible(cls, value: date) -> date:
+        # Each refusal has its own type in the 422, so the sign-up screen
+        # tells them apart by code, not by the message's words (ME-K23).
         today = datetime.now(UTC).date()
         if value >= today:
-            raise ValueError("must be in the past")
+            raise PydanticCustomError("date_of_birth_in_future", "must be in the past")
         if (age_on(value, today) or 0) > 120:
-            raise ValueError("is not plausible")
+            raise PydanticCustomError("date_of_birth_implausible", "is not plausible")
         return value
 
 

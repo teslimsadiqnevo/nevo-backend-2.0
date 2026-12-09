@@ -117,3 +117,42 @@ def test_an_approval_that_fails_leaves_the_media_for_review_and_the_job_finished
     assert job.status == "awaiting_review"
     assert job.completed_at is not None
     assert segment.visual_variant is None
+
+
+def test_a_held_section_is_placed_after_the_section_it_followed(me):
+    """ME-K27: a held section never reaches the learner, so the detail says where it was."""
+
+    from nevo.api.product_auth import credential_hasher
+    from nevo.api.product_learning import _held_sections
+
+    _, _, sessions = me
+
+    async def run():
+        seeded = await seed(
+            sessions,
+            SCENARIOS["team-2"].state,
+            hash_password=credential_hasher().hash_password,
+            now=datetime.now(UTC),
+            password="seeded-Password-1",
+        )
+        lesson_id = seeded.lessons["interest"]
+        async with sessions.begin() as session:
+            rows = list(
+                await session.scalars(
+                    select(LessonSegment)
+                    .where(LessonSegment.lesson_id == lesson_id)
+                    .order_by(LessonSegment.sequence_order)
+                )
+            )
+            rows[1].review_reasons = [*(rows[1].review_reasons or []), "safety_hold"]
+            first = rows[0].id
+        notes = [{"code": "lesson_text_refused_hard", "message": "Lydia's line."}]
+        async with sessions() as session:
+            with_message = await _held_sections(session, lesson_id, notes)
+            # A count that doesn't match attaches no message rather than a wrong one.
+            mismatched = await _held_sections(session, lesson_id, notes * 2)
+        return first, with_message, mismatched
+
+    first, with_message, mismatched = asyncio.run(run())
+    assert with_message == [{"afterSegmentId": str(first), "message": "Lydia's line."}]
+    assert mismatched == [{"afterSegmentId": str(first)}]

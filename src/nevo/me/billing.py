@@ -31,7 +31,7 @@ from html import escape
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.db.models.account import User
@@ -75,6 +75,9 @@ class Subscription:
     #: lapse is told apart from never having bought (56 Subscription and
     #: Lapsed draws "Ended on [date]").
     ended_at: datetime | None = None
+    #: Which tier that last month was, so "Buy another month" goes straight
+    #: back to it (ME-K16). None whenever ended_at is.
+    ended_tier: str | None = None
 
 
 def add_one_month(moment: datetime) -> datetime:
@@ -120,14 +123,25 @@ async def subscription_for(
     now = now or datetime.now(UTC)
     best = await current_purchase(session, learner_id, now)
     if best is None:
-        ended = await session.scalar(
-            select(func.max(MePurchase.period_end)).where(
-                MePurchase.learner_id == learner_id,
-                MePurchase.status == "success",
-                MePurchase.period_end <= now,
+        last = (
+            await session.execute(
+                select(MePurchase.period_end, MePurchase.tier_key)
+                .where(
+                    MePurchase.learner_id == learner_id,
+                    MePurchase.status == "success",
+                    MePurchase.period_end <= now,
+                )
+                .order_by(MePurchase.period_end.desc())
+                .limit(1)
             )
+        ).first()
+        return Subscription(
+            tier=tiers.FREE,
+            period_end=None,
+            reminder_sent_at=None,
+            ended_at=last[0] if last else None,
+            ended_tier=last[1] if last else None,
         )
-        return Subscription(tier=tiers.FREE, period_end=None, reminder_sent_at=None, ended_at=ended)
     # When the learner's paid access actually ends: the last month queued
     # behind this one of the same tier, if they renewed early.
     queued_end = await session.scalar(

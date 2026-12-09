@@ -609,7 +609,7 @@ async def complete_password_reset(
     auth_service: AuthServiceDependency,
 ) -> dict[str, str]:
     try:
-        await auth_service.complete_password_reset(
+        account_type = await auth_service.complete_password_reset(
             token_digest=_digest(payload.token),
             new_password=payload.password,
         )
@@ -618,7 +618,9 @@ async def complete_password_reset(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=RESET_LINK_INVALID,
         ) from None
-    return {"status": "password_updated"}
+    # Which sign-in to send them to: a /me learner's or a school's (ME-K19).
+    # Only after the token is accepted, so it tells nothing about an address.
+    return {"status": "password_updated", "accountType": account_type}
 
 
 @router.get("/auth/sessions", response_model=list[AuthSessionRecordResponse])

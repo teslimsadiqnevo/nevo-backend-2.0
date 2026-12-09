@@ -36,7 +36,7 @@ LEVELS = read.LEVELS
 
 #: How far back the first paid tier sees. Not set by any ruling yet - the
 #: plan says "a rolling window" without a length. Lydia's to confirm.
-ROLLING_WINDOW = timedelta(days=90)
+ROLLING_WINDOW = timedelta(days=tiers.ROLLING_DAYS)
 
 
 @dataclass(frozen=True)

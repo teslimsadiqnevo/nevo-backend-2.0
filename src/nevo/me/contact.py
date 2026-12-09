@@ -19,7 +19,7 @@ from html import escape
 from uuid import UUID
 
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.db.models.me import MeContactRequest
 from nevo.notifications.email import ResendEmailDelivery
@@ -102,3 +102,50 @@ async def alert_team(delivery: object, request: MeContactRequest) -> None:
             )
         except Exception:
             logger.warning("/me %s alert to %s failed", request.kind, address, exc_info=True)
+
+
+# The waitlist reaches support (ME-K26, Lydia's 8 Dec rulings, section 8):
+# an email per sign-up, and a weekly digest. The table stays the record; the
+# emails are notices of it, sent after the row is committed.
+
+
+async def tell_support_of_sign_up(delivery: object, request: MeContactRequest) -> None:
+    """One sign-up: the address and what they are studying."""
+
+    from nevo.ops.support_alerts import support_alert
+
+    await support_alert(delivery)(
+        f"Waitlist sign-up: {request.email}",
+        [
+            "Someone joined the /me waitlist.",
+            f"Email: {request.email}",
+            f"Studying: {request.note or '-'}",
+        ],
+    )
+
+
+async def send_waitlist_digest(
+    sessions: async_sessionmaker[AsyncSession], delivery: object, *, now: datetime | None = None
+) -> str:
+    """The week's sign-ups: how many, and each row."""
+
+    from nevo.ops.support_alerts import support_alert
+
+    now = now or datetime.now(UTC)
+    since = now - timedelta(days=7)
+    async with sessions() as session:
+        rows = list(
+            await session.scalars(
+                select(MeContactRequest)
+                .where(MeContactRequest.kind == "waitlist", MeContactRequest.created_at >= since)
+                .order_by(MeContactRequest.created_at)
+            )
+        )
+    count = len(rows)
+    lines = [
+        f"{count} waitlist sign-up{'' if count == 1 else 's'} in the week to {now:%d %b %Y}.",
+        "",
+        *(f"{row.created_at:%d %b}  {row.email}  -  {row.note or '-'}" for row in rows),
+    ]
+    await support_alert(delivery)(f"Waitlist this week: {count}", lines)
+    return f"waitlist digest: {count} sign-ups"

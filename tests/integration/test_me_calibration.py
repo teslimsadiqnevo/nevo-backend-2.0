@@ -232,10 +232,10 @@ def _waitlist_notes(sessions, email):
     return asyncio.run(run())
 
 
-def test_the_waitlist_keeps_an_address_once_and_emails_nobody(me, monkeypatch):
-    """Lydia, 7 Dec: one row, two values, nothing derived and no list sync."""
+def test_the_waitlist_keeps_an_address_once_and_tells_support_once(me, monkeypatch):
+    """Lydia, 7 Dec: one row, two values. 8 Dec (ME-K26): each sign-up to support."""
     client, mailer, sessions = me
-    monkeypatch.setenv("LEAD_ALERT_RECIPIENTS", "team@nevolearning-tests.com")
+    monkeypatch.setenv("SUPPORT_ALERT_RECIPIENTS", "support@nevolearning-tests.com")
     email = _address()
 
     first = client.post("/api/v1/me/waitlist", json={"email": email, "note": "Exam in May"})
@@ -243,7 +243,32 @@ def test_the_waitlist_keeps_an_address_once_and_emails_nobody(me, monkeypatch):
 
     assert first.status_code == again.status_code == 202
     assert _waitlist_notes(sessions, email) == ["Exam in May"]
-    assert not [item for item in mailer.sent if email in item.get("subject", "")]
+    told = [item for item in mailer.sent if email in item.get("subject", "")]
+    assert len(told) == 1, "the repeat is not a new sign-up"
+    assert told[0]["to"] == "support@nevolearning-tests.com"
+    assert "Studying: Exam in May" in told[0]["text"]
+
+
+def test_the_weekly_digest_counts_the_weeks_sign_ups(me, monkeypatch):
+    import asyncio
+    from datetime import UTC, datetime, timedelta
+
+    from nevo.me.contact import send_waitlist_digest
+
+    client, mailer, sessions = me
+    monkeypatch.setenv("SUPPORT_ALERT_RECIPIENTS", "support@nevolearning-tests.com")
+    emails = [_address(), _address()]
+    for email in emails:
+        assert client.post("/api/v1/me/waitlist", json={"email": email}).status_code == 202
+
+    summary = asyncio.run(send_waitlist_digest(sessions, mailer, now=datetime.now(UTC)))
+    digest = [item for item in mailer.sent if item["subject"].startswith("Waitlist this week")]
+    assert summary.startswith("waitlist digest:")
+    assert all(email in digest[-1]["text"] for email in emails)
+
+    later = datetime.now(UTC) + timedelta(days=8)
+    asyncio.run(send_waitlist_digest(sessions, mailer, now=later))
+    assert not any(email in mailer.sent[-1]["text"] for email in emails), "last week's rows"
 
 
 def test_the_waitlist_takes_an_empty_second_answer(me):

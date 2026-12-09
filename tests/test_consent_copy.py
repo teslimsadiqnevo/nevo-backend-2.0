@@ -48,7 +48,19 @@ def test_the_old_ask_is_gone() -> None:
     # It asked for confirmation without saying what it decided.
     assert "learning data is used" not in body
     assert URL in body
-    assert "expires in 7 days" in body
+    assert "7 days" not in body
+
+
+def test_the_link_gives_its_own_date_not_a_number_of_days() -> None:
+    """S91: it said "7 days" while every link lasted 30."""
+
+    from datetime import UTC, datetime
+    from html import unescape
+
+    expires = datetime(2027, 1, 8, 23, 30, tzinfo=UTC)  # 9 January in Lagos
+    assert "This link expires on 9 January 2027." in consent_message(URL, "Zainab", expires)
+    assert "This link expires on 9 January 2027." in unescape(consent_html(URL, "Zainab", expires))
+    assert "7 days" not in unescape(consent_html(URL, "Zainab", expires))
 
 
 def test_the_struck_sentence_is_not_left_in_the_preview_line() -> None:

@@ -146,7 +146,12 @@ async def send_renewal_reminders(
                     subject = me_copy.LAPSED_SUBJECT
                     paragraphs = me_copy.lapsed_paragraphs(first_name=learner.first_name)
                     footnote = None
-                lines = [*paragraphs, f"{me_copy.RENEWAL_CTA}: {link}"]
+                # Frame 56: the seven-day email has the button and the line
+                # under it; the lapsed one has neither (ME-K25).
+                cta = (me_copy.RENEWAL_CTA, link) if kind == "ending" else None
+                lines = [*paragraphs]
+                if cta:
+                    lines.append(f"{cta[0]}: {cta[1]}")
                 if footnote:
                     lines.append(footnote)
                 text = "\n\n".join(lines)
@@ -158,7 +163,7 @@ async def send_renewal_reminders(
                         html=render_email(
                             heading=subject,
                             paragraphs=paragraphs,
-                            cta=(me_copy.RENEWAL_CTA, link),
+                            cta=cta,
                             footnote=footnote,
                         ),
                     )

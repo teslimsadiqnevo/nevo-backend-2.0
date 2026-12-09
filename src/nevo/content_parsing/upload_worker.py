@@ -9,17 +9,21 @@ from uuid import UUID, uuid4
 from sqlalchemy import or_, select
 
 from nevo.content_parsing.failures import failure_reason, new_incident
+from nevo.db.models.account import School
 from nevo.db.models.product import UploadJob, UploadSourceBlob
 from nevo.domain.content_parsing.entities import ContentParseRequest
 from nevo.domain.intelligence.vocabulary import LessonSourceType, UploadStage
+from nevo.ops.support_alerts import Alert
 
 logger = logging.getLogger(__name__)
 LEASE = timedelta(minutes=2)
 
 
 class UploadParsingWorker:
-    def __init__(self, sessions, parser):
+    def __init__(self, sessions, parser, alert: Alert | None = None):
         self.sessions, self.parser = sessions, parser
+        #: Tells support a lesson failed to process (S124). None sends nothing.
+        self.alert = alert
         self.tasks: list[asyncio.Task] = []
 
     def start(self):
@@ -179,6 +183,7 @@ class UploadParsingWorker:
                 error = TimeoutError("Upload preparation timed out after 20 minutes")
             incident = new_incident()
             logger.exception("Upload parse %s failed, incident %s", upload_id, incident)
+            alert_lines: list[str] | None = None
             async with self.sessions.begin() as session:
                 job = await session.get(UploadJob, upload_id)
                 if job is not None and job.parse_lease_token == token:
@@ -196,6 +201,21 @@ class UploadParsingWorker:
                     job.parse_lease_token = None
                     job.parse_lease_until = None
                     job.completed_at = datetime.now(UTC)
+                    school = await session.get(School, job.school_id) if job.school_id else None
+                    alert_lines = [
+                        "A lesson upload failed to process.",
+                        f"Reference: {incident}",
+                        f"Upload: {upload_id}",
+                        f"School: {school.name if school else 'none (a /me learner)'}",
+                        f"Stage reached: {job.stage or '-'}",
+                        f"Failure: {type(error).__name__}",
+                        f"What the uploader was told: {job.failure_reason}",
+                    ]
+            if alert_lines is not None and self.alert is not None:
+                try:
+                    await self.alert(f"Lesson upload failed, reference {incident}", alert_lines)
+                except Exception:
+                    logger.warning("Upload failure alert not sent", exc_info=True)
         finally:
             heartbeat.cancel()
             with suppress(asyncio.CancelledError, Exception):

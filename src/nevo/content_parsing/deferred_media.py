@@ -553,3 +553,38 @@ class DeferredMediaWorker:
                 return
             job.result, job.failure_code = result, failure
             job.status = "failed" if failure else "awaiting_review"
+            if job.status == "awaiting_review":
+                await self._approve_for_own_lesson(session, job)
+
+    @staticmethod
+    async def _approve_for_own_lesson(session: AsyncSession, job: DeferredLessonMedia) -> None:
+        """A /me learner's own lesson has no teacher to approve its media (ME-K12).
+
+        Approved the moment it is ready, through the same approval a teacher's
+        click runs, with the learner as approver - so it still refuses
+        anything without the current safety stamp. Anything it refuses stays
+        awaiting review, as before. A school lesson is untouched.
+        """
+        from fastapi import HTTPException
+
+        from nevo.db.models.account import User
+        from nevo.media_review.service import _approve
+
+        # Read before approving: a rolled-back approval expires the row, and
+        # reading it then would itself fail.
+        job_id, lesson_id = job.id, job.lesson_id
+        lesson = await session.get(Lesson, lesson_id)
+        if lesson is None or lesson.school_id is not None:
+            return
+        learner = await session.get(User, lesson.created_by_user_id)
+        if learner is None or learner.school_id is not None:
+            return
+        try:
+            async with session.begin_nested():
+                await _approve(session, learner, lesson_id, job_id)
+        except HTTPException as refused:
+            logger.info("Own-lesson media %s left for review: %s", job_id, refused.detail)
+        except Exception:
+            # Never let approving break the job's own finish: the media is
+            # kept, awaiting review, exactly as before this existed.
+            logger.exception("Own-lesson media %s could not be approved", job_id)

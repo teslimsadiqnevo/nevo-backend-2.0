@@ -125,6 +125,7 @@ from nevo.ops.provider_health import (
 )
 from nevo.ops.scheduled_jobs import build_scheduled_jobs
 from nevo.ops.schema_version import schema_state, warn_if_behind
+from nevo.ops.support_alerts import support_alert
 from nevo.ops.wiring import build_heartbeat_loop, build_self_ping_loop
 from nevo.parents.wiring import build_parent_insight_service
 from nevo.partner_inquiries.wiring import build_partner_inquiry_service
@@ -277,6 +278,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.upload_parsing_worker = UploadParsingWorker(
         sessions,
         app.state.content_parsing_service,
+        alert=support_alert(app.state.email_delivery),
     )
     start_background(app.state.upload_parsing_worker)
     app.state.deferred_media_worker = None

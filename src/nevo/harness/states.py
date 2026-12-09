@@ -70,6 +70,25 @@ READY = (
 )
 STANDARD = Purchase(tier="monthly_12", starts=-10, ends=20)
 FULL = Purchase(tier="monthly_25", starts=-10, ends=20)
+TEAM_MONTH = Purchase(tier="monthly_25", starts=-0.01, ends=30)
+TEAM_LESSONS = (
+    OwnLesson(
+        key="interest",
+        title="Simple interest",
+        subject="Mathematics",
+        blocks=(
+            Block("What interest is", check=True),
+            Block("Working out simple interest", "co_construction"),
+            Block("Where it is used", check=True),
+        ),
+    ),
+    OwnLesson(
+        key="revolution",
+        title="The French Revolution",
+        subject="History",
+        blocks=(Block("Causes", check=True), Block("The Terror"), Block("Napoleon")),
+    ),
+)
 
 _all: list[tuple[str, Scenario]] = [
     # Account.
@@ -682,6 +701,24 @@ _all: list[tuple[str, Scenario]] = [
             "A renewal payment confirming while the seven-day reminder is due.",
             tags=("interaction",),
         ),
+    ),
+    # Team testing from Thu 10 Dec (ME-K8). Each a confirmed, onboarded adult
+    # on Full with a fresh month, so the allowance is 25 real uploads, and two
+    # unstarted lessons so a new tester's library isn't empty.
+    *(
+        (
+            f"team-{number}",
+            Scenario(
+                LearnerState(
+                    f"team-{number}",
+                    purchases=(TEAM_MONTH,),
+                    lessons=TEAM_LESSONS,
+                ),
+                "A team tester: Full, a month just begun, two lessons ready.",
+                tags=("team",),
+            ),
+        )
+        for number in range(1, 7)
     ),
 ]
 

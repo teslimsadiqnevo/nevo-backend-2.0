@@ -163,19 +163,28 @@ async def calibration_history(
 
 
 @router.post("/me/waitlist", response_model=Accepted, status_code=status.HTTP_202_ACCEPTED)
-async def join_waitlist(payload: WaitlistRequest, session: DatabaseSession) -> Accepted:
+async def join_waitlist(
+    payload: WaitlistRequest, session: DatabaseSession, request: Request
+) -> Accepted:
     """Lydia, 7 Dec: one table, two values, nothing derived from either.
 
     The address and what they are studying, which is optional and stored as
-    nothing when left empty. No team email per sign-up: that would copy the
-    list somewhere it is not the record. An address already on the list is
-    accepted and not added twice. The page comes down at launch; the rows
-    stay, so nothing here assumes the page is up.
+    nothing when left empty. An address already on the list is accepted and
+    not added twice. The page comes down at launch; the rows stay, so nothing
+    here assumes the page is up.
+
+    Lydia, 8 Dec (ME-K26): each new sign-up is emailed to support, after the
+    row is committed, and a weekly digest follows (me.waitlist_digest). The
+    table stays the record.
     """
     note = (payload.note or "").strip() or None
-    await contact.record(
+    saved = await contact.record(
         session, kind="waitlist", email=str(payload.email), note=note, once_per_address=True
     )
+    if saved is not None:
+        await contact.tell_support_of_sign_up(
+            getattr(request.app.state, "email_delivery", None), saved
+        )
     return Accepted()
 
 

@@ -95,16 +95,20 @@ def renewal_paragraphs(*, first_name: str | None, ends_on: str) -> list[str]:
     ]
 
 
-RENEWAL_FOOTNOTE = "Your work and your progress stay where they are either way."
+#: Under the button. Frame 56's words, which win over the 24 Nov sheet
+#: (Lydia's M17, 8 Dec; ME-K25).
+RENEWAL_FOOTNOTE = "Nothing is deleted either way."
 
 LAPSED_SUBJECT = "Your Nevo month ended today"
 
 
 def lapsed_paragraphs(*, first_name: str | None) -> list[str]:
+    """Frame 56, verbatim (M17, ME-K25). It carries no button."""
+
     return [
-        f"Hello {first_name or 'there'}, your Nevo month ended today. Your work and your "
-        "progress are all still here. Buy another month whenever you are ready and you "
-        "pick up exactly where you left off."
+        f"Hello {first_name or 'there'}, your Nevo month ended today. Your lessons are "
+        "all still here and you can keep opening them, and your progress comes back "
+        "into view when you buy another month."
     ]
 
 

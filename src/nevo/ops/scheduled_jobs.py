@@ -100,6 +100,11 @@ def build_scheduled_jobs(
                     )
         return f"queued {queued} invoice reminder emails"
 
+    async def waitlist_digest() -> str:
+        from nevo.me.contact import send_waitlist_digest
+
+        return await send_waitlist_digest(sessions, email_delivery)
+
     async def attention_digests() -> str:
         return await send_attention_digests(sessions)
 
@@ -211,6 +216,8 @@ def build_scheduled_jobs(
         ScheduledJob(
             name="me.double_payment_alerts", interval=HOURLY, run=me_double_payment_alerts
         ),
+        # ME-K26: the week's waitlist sign-ups, to support.
+        ScheduledJob(name="me.waitlist_digest", interval=WEEKLY, run=waitlist_digest),
     )
 
 

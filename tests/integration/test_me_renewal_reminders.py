@@ -102,7 +102,7 @@ def test_a_month_ending_soon_is_reminded_once(me, billing_on):
     message = _sent_to(mailer, email)[0]
     assert "Nothing renews on its own" in message["text"]
     assert "Buy another month: " in message["text"]
-    assert "Your work and your progress stay where they are either way." in message["text"]
+    assert "Nothing is deleted either way." in message["text"]
 
 
 def test_a_month_with_time_left_is_not_reminded_yet(me, billing_on):
@@ -199,7 +199,12 @@ def test_the_day_it_lapses_gets_its_own_notice_once(me, billing_on):
 
     notices = _lapse_notices(mailer, email)
     assert len(notices) == 1
-    assert "Your work and your progress are all still here." in notices[0]["text"]
+    # Frame 56, verbatim, and no button (ME-K25).
+    assert (
+        "your Nevo month ended today. Your lessons are all still here and you can keep "
+        "opening them, and your progress comes back into view when you buy another month."
+    ) in notices[0]["text"]
+    assert "Buy another month:" not in notices[0]["text"]
     assert _sent_to(mailer, email) == []  # the seven-day one is for a month still running
 
     from nevo.db.models.me import MePurchase

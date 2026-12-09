@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
@@ -27,6 +28,7 @@ from nevo.domain.sso.entities import (
     SsoReauthorisation,
     SsoStart,
 )
+from nevo.ops.support_alerts import Throttle, support_alert
 from nevo.sso.service import (
     DEFAULT_SYNC_HISTORY_WINDOW_DAYS,
     MAX_SYNC_HISTORY_WINDOW_DAYS,
@@ -34,6 +36,7 @@ from nevo.sso.service import (
     SsoService,
 )
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["sso"])
 
 
@@ -368,6 +371,7 @@ async def start_sso_alias(
 async def sso_callback(
     provider: SsoProvider,
     service: SsoDependency,
+    request: Request,
     code: str = Query(min_length=1),
     state: str = Query(min_length=3),
 ) -> SsoCallbackResponse:
@@ -381,18 +385,49 @@ async def sso_callback(
             code=code,
         )
     except (LookupError, ValueError) as error:
+        await _tell_support(request, state, provider, error)
         raise _public_sso_error(error) from error
     return SsoCallbackResponse.from_result(result)
+
+
+#: One email per school and provider per quarter hour: a broken connection
+#: fails every teacher who tries, and support needs to hear once, promptly.
+_SSO_ALERTS = Throttle(timedelta(minutes=15))
+
+
+async def _tell_support(
+    request: Request, state: str, provider: SsoProvider, error: Exception
+) -> None:
+    """S124: a school sign-in failing reaches someone at Nevo."""
+
+    school_slug = state.split(":", maxsplit=1)[0][:80]
+    if not _SSO_ALERTS.allow(f"{school_slug}:{provider.value}"):
+        return
+    alert = support_alert(getattr(request.app.state, "email_delivery", None))
+    try:
+        await alert(
+            f"School sign-in failing: {school_slug} ({provider.value})",
+            [
+                "A school sign-in (SSO) failed. Teachers at this school may be locked out.",
+                f"School: {school_slug}",
+                f"Provider: {provider.value}",
+                f"What they were told: {error}",
+                "Further failures for this school are not emailed for 15 minutes.",
+            ],
+        )
+    except Exception:
+        logger.warning("SSO failure alert not sent", exc_info=True)
 
 
 @router.get("/auth/sso/callback", response_model=SsoCallbackResponse)
 async def sso_callback_alias(
     service: SsoDependency,
+    request: Request,
     provider: ProviderQuery,
     code: str = Query(min_length=1),
     state: str = Query(min_length=3),
 ) -> SsoCallbackResponse:
-    return await sso_callback(provider, service, code, state)
+    return await sso_callback(provider, service, request, code, state)
 
 
 @router.post(

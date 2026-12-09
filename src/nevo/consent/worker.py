@@ -2,6 +2,7 @@ import asyncio
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -43,15 +44,35 @@ def opening_line(child_name: str | None) -> str:
     )
 
 
-def consent_message(consent_url: str, child_name: str | None = None) -> str:
+LAGOS = ZoneInfo("Africa/Lagos")
+
+
+def expiry_line(expires_at: datetime | None) -> str:
+    """The link's own date (S91). It said "in 7 days" while links lasted 30.
+
+    A date stays true whatever the lifetime is, and Lagos is where the parent
+    reads it.
+    """
+
+    if expires_at is None:
+        return ""
+    day = expires_at.astimezone(LAGOS)
+    return f"This link expires on {day.day} {day:%B %Y}. "
+
+
+def consent_message(
+    consent_url: str, child_name: str | None = None, expires_at: datetime | None = None
+) -> str:
     return (
         f"{opening_line(child_name)} "
         f"Review and respond here: {consent_url}\n\n"
-        "This link expires in 7 days. If you did not expect this, ignore this message."
+        f"{expiry_line(expires_at)}If you did not expect this, ignore this message."
     )
 
 
-def consent_html(consent_url: str, child_name: str | None = None) -> str:
+def consent_html(
+    consent_url: str, child_name: str | None = None, expires_at: datetime | None = None
+) -> str:
     """The same words as the plain-text version, in Nevo's shell.
 
     This is the message most likely to be mistaken for a phishing attempt: it
@@ -65,11 +86,11 @@ def consent_html(consent_url: str, child_name: str | None = None) -> str:
         # carried the same sentence the new copy replaced, so leaving it would
         # have put the struck wording back in front of every parent, in the
         # one line they read first.
-        preheader="Nothing starts until you give permission. The link expires in 7 days.",
+        preheader=f"Nothing starts until you give permission. {expiry_line(expires_at)}".strip(),
         paragraphs=[opening_line(child_name)],
         cta=("Review and respond", consent_url),
         footnote=(
-            "This link expires in 7 days. If you did not expect this, you can "
+            f"{expiry_line(expires_at)}If you did not expect this, you can "
             "ignore this message, and nothing about your child changes."
         ),
     )
@@ -158,10 +179,12 @@ class ConsentDeliveryWorker:
         claimed = await self._claim()
         if claimed is None:
             return False
-        outbox_id, _method, destination, consent_url, kind, child_name = claimed
+        outbox_id, _method, destination, consent_url, kind, child_name, expires_at = claimed
         is_receipt = kind is ConsentNotificationKind.RECEIPT
         message = (
-            receipt_message(consent_url) if is_receipt else consent_message(consent_url, child_name)
+            receipt_message(consent_url)
+            if is_receipt
+            else consent_message(consent_url, child_name, expires_at)
         )
         try:
             await self._email.send(
@@ -171,7 +194,7 @@ class ConsentDeliveryWorker:
                 html=(
                     receipt_html(consent_url)
                     if is_receipt
-                    else consent_html(consent_url, child_name)
+                    else consent_html(consent_url, child_name, expires_at)
                 ),
             )
         except Exception as error:
@@ -187,7 +210,18 @@ class ConsentDeliveryWorker:
 
     async def _claim(
         self,
-    ) -> tuple[UUID, ParentContactMethod, str, str, ConsentNotificationKind, str | None] | None:
+    ) -> (
+        tuple[
+            UUID,
+            ParentContactMethod,
+            str,
+            str,
+            ConsentNotificationKind,
+            str | None,
+            datetime | None,
+        ]
+        | None
+    ):
         now = datetime.now(UTC)
         async with self._sessions.begin() as session:
             record = await session.scalar(
@@ -216,11 +250,14 @@ class ConsentDeliveryWorker:
             record.last_error = None
             # The child's own name, so the email can say whose learning is
             # waiting. One join, inside the claim that is already open.
-            child_name = await session.scalar(
-                select(User.first_name)
-                .join(ConsentInvitation, ConsentInvitation.student_id == User.id)
-                .where(ConsentInvitation.id == record.invitation_id)
-            )
+            named = (
+                await session.execute(
+                    select(User.first_name, ConsentInvitation.expires_at)
+                    .join(ConsentInvitation, ConsentInvitation.student_id == User.id)
+                    .where(ConsentInvitation.id == record.invitation_id)
+                )
+            ).first()
+            child_name, expires_at = named if named is not None else (None, None)
             return (
                 record.id,
                 record.contact_method,
@@ -228,6 +265,7 @@ class ConsentDeliveryWorker:
                 record.consent_url,
                 record.kind,
                 child_name,
+                expires_at,
             )
 
     async def _sent(self, outbox_id: UUID) -> None:

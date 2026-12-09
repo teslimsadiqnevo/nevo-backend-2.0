@@ -359,7 +359,7 @@ def test_signing_up_again_before_verifying_sends_a_fresh_code(me):
     assert verified.status_code == 200, (first, verified.text)
 
 
-def test_signing_up_with_a_verified_address_tells_its_owner_once_approved(me, monkeypatch):
+def test_signing_up_with_a_verified_address_tells_its_owner(me, monkeypatch):
     """ME-K21: the screen's 202 is unchanged; the owner's inbox gets the answer."""
     from nevo.auth import individual
     from nevo.notifications import me_copy
@@ -371,7 +371,8 @@ def test_signing_up_with_a_verified_address_tells_its_owner_once_approved(me, mo
     client.post("/api/v1/auth/verify-email", json={"email": email, "code": mailer.code_for(email)})
     sent = len(mailer.sent)
 
-    # The wording is a draft until Lydia approves it: nothing goes out.
+    # The switch stops every send.
+    monkeypatch.setattr(me_copy, "ALREADY_REGISTERED_APPROVED", False)
     assert _register(client, email).status_code == 202
     assert len(mailer.sent) == sent
 

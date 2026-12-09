@@ -71,6 +71,7 @@ class ResendEmailDelivery:
             logger.info("Not sending to reserved address %s: %s", to, subject)
             return
         if self._settings.resend_api_key is None:
+            logger.error("Email not sent, Resend is not configured: %s", subject)
             raise EmailDeliveryUnavailableError("Resend email delivery is not configured")
         try:
             async with httpx.AsyncClient(timeout=20) as client:
@@ -103,6 +104,12 @@ class ResendEmailDelivery:
                     },
                 )
         except httpx.HTTPError as error:
+            # Logged here, once, because most callers catch this and carry on
+            # (a sign-up is not failed over the email provider), which left a
+            # failed send with no trace anywhere.
+            logger.error(
+                "Email not sent, Resend unreachable (%s): %s", type(error).__name__, subject
+            )
             # A timeout or a refused connection is the email being unavailable,
             # same as Resend saying no - and it has to say so in those terms.
             # Escaping uncaught, it reached the client as a bare 500 with no
@@ -112,6 +119,15 @@ class ResendEmailDelivery:
                 f"Resend could not be reached: {type(error).__name__}"
             ) from error
         if response.is_error:
+            # Resend's own reason (a domain not verified, a key revoked, a
+            # rate limit). The body never carries the key; the address is
+            # left out so the log holds no personal data.
+            logger.error(
+                "Email not sent, Resend refused it with %s: %s (%s)",
+                response.status_code,
+                subject,
+                response.text[:300],
+            )
             raise EmailDeliveryUnavailableError(
                 f"Resend rejected the email with status {response.status_code}"
             )

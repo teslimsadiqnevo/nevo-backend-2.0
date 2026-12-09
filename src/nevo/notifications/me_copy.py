@@ -33,9 +33,10 @@ def verify_text(*, first_name: str | None, code: str, minutes: int) -> str:
 
 # -- Signing up with an address already in use (ME-K21) ----------------------
 
-#: DRAFT, not on Lydia's sheet yet. Nothing sends it while this is False;
-#: flip it when she approves the wording (or replace the wording with hers).
-ALREADY_REGISTERED_APPROVED = False
+#: DRAFT, not on Lydia's sheet yet. Switched on by Teslim on 10 Dec so a
+#: sign-up with a registered address is answered at all; the wording is
+#: replaced with hers when she replies (asked 9 Dec). False stops every send.
+ALREADY_REGISTERED_APPROVED = True
 
 ALREADY_REGISTERED_SUBJECT = "You already have a Nevo account"
 

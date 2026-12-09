@@ -109,6 +109,8 @@ class AdaptationEngineService:
             candidate = _proactive_adjustment(
                 signals=request.signals, profile=profile, segment=_current_segment(request)
             )
+            if candidate is not None and candidate.action == "expand":
+                fallback_plan = replace(fallback_plan, under_challenged=True)
             if candidate and fallback_plan.proactive_adjustment is None:
                 attempt = _suppression_attempt(
                     request=request,

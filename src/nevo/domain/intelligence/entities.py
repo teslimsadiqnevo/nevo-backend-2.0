@@ -198,6 +198,10 @@ class AdaptationPlan:
     modality_suggestion: ModalitySuggestion | None
     source: str
     suppressed_attempt: SuppressedAdaptationAttempt | None = None
+    #: The engine judged this child under-challenged on this part (its expand
+    #: judgement), whether or not expand itself could be served: a part with
+    #: no longer text withholds expand, but the judgement stands (S75).
+    under_challenged: bool = False
 
 
 @dataclass(frozen=True, slots=True)

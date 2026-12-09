@@ -176,7 +176,7 @@ RETIRED_COLUMNS = frozenset({"guardian_phone", "parent_phone", "phone", "parent_
 TERM_LABEL = "Term {term} · {session}"
 
 
-def _quote(school: School, student_count: int) -> PerStudentQuote:
+def _quote(school: School, student_count: int, plan: PricingPlan | None = None) -> PerStudentQuote:
     """Price a headcount the way an invoice run does.
 
     The same function the scheduled billing uses, so what a school is quoted
@@ -184,7 +184,7 @@ def _quote(school: School, student_count: int) -> PerStudentQuote:
     """
 
     return quote_per_student(
-        plan=school.pricing_plan,
+        plan=plan or school.pricing_plan,
         student_count=student_count,
         rate_type=(RateType.FOUNDING_PARTNER if school.is_founding_partner else RateType.STANDARD),
         per_student_rate=school.per_student_rate,

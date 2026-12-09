@@ -13,6 +13,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, status
 from pydantic import Field
 
+from nevo.api import me_responses
 from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.response_models import CamelResponse
@@ -65,7 +66,12 @@ async def _learner(session: DatabaseSession, principal):
     return user
 
 
-@router.get("/me/mastery", response_model=MasteryResponse, response_model_exclude_none=True)
+@router.get(
+    "/me/mastery",
+    response_model=MasteryResponse,
+    response_model_exclude_none=True,
+    responses=me_responses.STUDENT_REQUIRED,
+)
 async def my_mastery(principal: PrincipalDependency, session: DatabaseSession) -> MasteryResponse:
     learner = await _learner(session, principal)
     return MasteryResponse(
@@ -82,7 +88,12 @@ async def my_mastery(principal: PrincipalDependency, session: DatabaseSession) -
     )
 
 
-@router.get("/me/progress", response_model=ProgressResponse, response_model_exclude_none=True)
+@router.get(
+    "/me/progress",
+    response_model=ProgressResponse,
+    response_model_exclude_none=True,
+    responses=me_responses.STUDENT_REQUIRED,
+)
 async def my_progress(principal: PrincipalDependency, session: DatabaseSession) -> ProgressResponse:
     """Progress across time. On the free tier, a locked body with a 200."""
 

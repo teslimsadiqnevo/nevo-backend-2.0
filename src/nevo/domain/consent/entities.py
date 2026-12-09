@@ -197,10 +197,14 @@ class ConsentAlreadyGiven:
     """
 
     consent_types: frozenset[ConsentType]
+    #: When it was decided: agreed, or for "withdrawn" when it was withdrawn.
     confirmed_at: datetime
     parent_contact: str
     parent_contact_method: ParentContactMethod
     parent_account_ready: bool
+    #: "withdrawn": the parent agreed and later withdrew (S90), so the page
+    #: says that rather than offering a fresh link the resend would refuse.
+    decision: str = "given"
 
 
 @dataclass(frozen=True, slots=True)

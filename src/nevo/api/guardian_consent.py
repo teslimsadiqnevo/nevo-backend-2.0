@@ -13,6 +13,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
+from nevo.api import me_responses
 from nevo.api.auth import PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.dependencies import DatabaseSession
@@ -142,7 +143,12 @@ async def _send(
         return
 
 
-@router.get("/me/consent", response_model=ConsentResponse, response_model_exclude_none=True)
+@router.get(
+    "/me/consent",
+    response_model=ConsentResponse,
+    response_model_exclude_none=True,
+    responses=me_responses.STUDENT_REQUIRED,
+)
 async def my_consent(principal: PrincipalDependency, session: DatabaseSession) -> ConsentResponse:
     learner = await _learner(session, principal)
     return _view(await guardian.consent_view(session, learner))
@@ -153,6 +159,7 @@ async def my_consent(principal: PrincipalDependency, session: DatabaseSession) -
     response_model=ConsentResponse,
     response_model_exclude_none=True,
     status_code=status.HTTP_201_CREATED,
+    responses=me_responses.GUARDIAN_INVITE,
 )
 async def invite_guardian(
     payload: GuardianInviteRequest,
@@ -176,6 +183,7 @@ async def invite_guardian(
     "/me/guardian-invite/resend",
     response_model=ConsentResponse,
     response_model_exclude_none=True,
+    responses=me_responses.GUARDIAN_INVITE,
 )
 async def resend_guardian_invite(
     principal: PrincipalDependency,
@@ -192,7 +200,9 @@ async def resend_guardian_invite(
     return _view(await guardian.consent_view(session, learner))
 
 
-@router.get("/guardian/{token}", response_model=GuardianLinkResponse)
+@router.get(
+    "/guardian/{token}", response_model=GuardianLinkResponse, responses=me_responses.GUARDIAN_LINK
+)
 async def guardian_link(token: str, session: DatabaseSession) -> GuardianLinkResponse:
     """The guardian's own view of the request. No session, no school."""
 
@@ -207,7 +217,11 @@ async def guardian_link(token: str, session: DatabaseSession) -> GuardianLinkRes
     )
 
 
-@router.post("/guardian/{token}/consent", response_model=GuardianConsentResult)
+@router.post(
+    "/guardian/{token}/consent",
+    response_model=GuardianConsentResult,
+    responses=me_responses.GUARDIAN_LINK,
+)
 async def guardian_consents(
     token: str,
     payload: GuardianConsentRequest,

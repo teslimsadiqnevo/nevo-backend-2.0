@@ -78,6 +78,9 @@ class SqlAlchemyBillingRepository:
                 )
                 or 0
             )
+            from nevo.onboarding.repositories import pay_step_quotes
+
+            at_pay_step = await pay_step_quotes(session, school)
         visible, message = _renewal_notice(school.contract_end, self._today())
         return SubscriptionRecord(
             school_id=school.id,
@@ -97,6 +100,9 @@ class SqlAlchemyBillingRepository:
                 ),
                 per_student_rate=school.per_student_rate,
                 rate_locked_until=school.price_lock_expiry,
+            ),
+            pay_step_quotes=(
+                {plan.value: quote for plan, quote in at_pay_step.items()} if at_pay_step else None
             ),
         )
 

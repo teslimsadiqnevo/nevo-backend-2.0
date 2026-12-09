@@ -28,6 +28,7 @@ from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.access import accessible_lessons
+from nevo.api import me_responses
 from nevo.api.auth import OptionalPrincipalDependency, PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.consent import StudentLearningConsent
@@ -3735,7 +3736,12 @@ async def _queue_upload(
     return {"uploadId": str(job.id), "status": job.status, "stage": job.stage}
 
 
-@router.post("/uploads", response_model=UploadCreatedResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/uploads",
+    response_model=UploadCreatedResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses=me_responses.UPLOAD,
+)
 async def staged_file_upload(
     principal: PrincipalDependency,
     session: DatabaseSession,

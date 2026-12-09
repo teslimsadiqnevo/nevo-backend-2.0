@@ -23,6 +23,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel
 
+from nevo.api import me_responses
 from nevo.api.auth import PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.dependencies import DatabaseSession
@@ -138,7 +139,12 @@ class MeSubscriptionResponse(CamelResponse):
     double_payment: MeDoublePayment | None = None
 
 
-@router.get("/me/tiers", response_model=MeTiersResponse, response_model_exclude_none=True)
+@router.get(
+    "/me/tiers",
+    response_model=MeTiersResponse,
+    response_model_exclude_none=True,
+    responses=me_responses.NOT_FOUND,
+)
 async def me_tiers(principal: PrincipalDependency) -> MeTiersResponse:
     del principal
     return MeTiersResponse(
@@ -158,7 +164,12 @@ async def me_tiers(principal: PrincipalDependency) -> MeTiersResponse:
     )
 
 
-@router.post("/me/checkout", response_model=MeCheckoutResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/me/checkout",
+    response_model=MeCheckoutResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses=me_responses.CHECKOUT,
+)
 async def me_checkout(
     payload: MeCheckoutRequest,
     principal: PrincipalDependency,
@@ -229,6 +240,7 @@ async def me_checkout(
     "/me/checkout/{reference}",
     response_model=MeCheckoutStatusResponse,
     response_model_exclude_none=True,
+    responses=me_responses.NOT_FOUND,
 )
 async def me_checkout_status(
     reference: str,
@@ -262,7 +274,10 @@ async def me_checkout_status(
 
 
 @router.get(
-    "/me/subscription", response_model=MeSubscriptionResponse, response_model_exclude_none=True
+    "/me/subscription",
+    response_model=MeSubscriptionResponse,
+    response_model_exclude_none=True,
+    responses=me_responses.NOT_FOUND,
 )
 async def me_subscription(
     principal: PrincipalDependency, session: DatabaseSession, request: Request

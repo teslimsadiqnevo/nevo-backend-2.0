@@ -295,4 +295,7 @@ def test_an_enquiry_needs_no_account_and_says_who(me, monkeypatch):
     assert _requests(sessions, email, "enquiry") == 1
     alert = [item for item in mailer.sent if email in item["subject"]][-1]
     assert "tutorial_centre" in alert["text"]
-    assert client.post("/api/v1/me/enquiry", json={"email": email}).status_code == 422
+    # ME-K11: who is optional and means a learner when left out.
+    assert client.post("/api/v1/me/enquiry", json={"email": email}).status_code == 202
+    assert "learner" in [item for item in mailer.sent if email in item["subject"]][-1]["text"]
+    assert client.post("/api/v1/me/enquiry", json={"who": "learner"}).status_code == 422

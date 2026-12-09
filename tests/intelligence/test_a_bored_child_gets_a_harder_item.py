@@ -94,3 +94,68 @@ def test_with_nothing_harder_it_says_so(runtime):
     assert response.status_code == 200, response.text
     assert response.json()["available"] is False
     assert response.json().get("question") is None
+
+
+def _flying(runtime, sitting, monkeypatch):
+    """The engine judges this child under-challenged: its expand decision."""
+    from nevo.domain.intelligence.entities import ProactiveAdjustment, TriggerSignal
+    from nevo.intelligence import adaptation
+
+    def under_challenged(*, signals, profile, segment=None):
+        del profile, segment
+        return ProactiveAdjustment(
+            action="expand",
+            segment_id=signals.current_segment_id,
+            reason="Engagement and comprehension are both above the current baseline.",
+            confidence=0.8,
+            trigger_signals=(
+                TriggerSignal(
+                    category="engagement", name="engagement_above_baseline", confidence=0.8
+                ),
+                TriggerSignal(category="comprehension", name="above_average", confidence=0.8),
+            ),
+        )
+
+    monkeypatch.setattr(adaptation, "_proactive_adjustment", under_challenged)
+    return runtime.client.post(
+        "/api/intelligence/adapt",
+        json={
+            "lessonId": str(runtime.ids["lesson"]),
+            "sessionId": sitting,
+            "mode": "in_lesson",
+            "segments": [
+                {
+                    "id": str(runtime.ids["segment"]),
+                    "segmentType": "explanation",
+                    "availableModalities": ["text"],
+                }
+            ],
+            "signals": {
+                "currentSegmentId": str(runtime.ids["segment"]),
+                "currentModality": "text",
+            },
+        },
+    )
+
+
+def test_the_engine_says_when_to_step_up(runtime, monkeypatch):
+    """S75: the under-challenged judgement is the engine's, sent on the adapt reply."""
+    _add_harder(runtime)
+    sitting = start(runtime)
+
+    reply = _flying(runtime, sitting, monkeypatch)
+
+    assert reply.status_code == 200, reply.text
+    body = reply.json()
+    # No longer text exists, so expand itself is withheld; the judgement is not.
+    assert body["suppressedAttempt"]["reason"] == "depth_variant_unavailable", body
+    assert body["stepUp"] is True
+    assert _step_up(runtime, sitting).json()["available"] is True
+
+
+def test_no_step_up_is_signalled_when_nothing_harder_exists(runtime, monkeypatch):
+    sitting = start(runtime)
+
+    body = _flying(runtime, sitting, monkeypatch).json()
+
+    assert body["stepUp"] is False

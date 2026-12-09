@@ -390,8 +390,26 @@ class ConsentAlreadyGivenDetail(BaseModel):
     )
 
 
+class ConsentWithdrawnDetail(BaseModel):
+    """A dead link whose parent agreed and later withdrew (S90).
+
+    Its own answer, so the page can say so truthfully: a fresh link would be
+    refused (parent_already_refused), so it must not promise one.
+    """
+
+    model_config = CAMEL_CONFIG
+
+    code: str = Field(default="consent_withdrawn")
+    message: str
+    consent_types: list[ConsentType]
+    decided_at: datetime = Field(description="When the consent was withdrawn.")
+    parent_contact: str = Field(description="What the sign-in screen pre-fills.")
+    parent_contact_method: ParentContactMethod
+    parent_account_ready: bool
+
+
 class ConsentAlreadyGivenBody(BaseModel):
-    detail: ConsentAlreadyGivenDetail
+    detail: ConsentAlreadyGivenDetail | ConsentWithdrawnDetail
 
 
 CONSENT_ALREADY_GIVEN_RESPONSE: dict[int | str, dict[str, object]] = {
@@ -399,14 +417,29 @@ CONSENT_ALREADY_GIVEN_RESPONSE: dict[int | str, dict[str, object]] = {
         "model": ConsentAlreadyGivenBody,
         "description": (
             "The link no longer works (used, expired, or replaced by a newer "
-            "send), and everything it asked has already been agreed. Offer "
-            "sign-in rather than 'ask your school for a new link'."
+            "send). consent_already_given: everything it asked has been agreed; "
+            "offer sign-in rather than 'ask your school for a new link'. "
+            "consent_withdrawn: the parent agreed and later withdrew, with "
+            "decidedAt; do not offer a fresh link."
         ),
     }
 }
 
 
 def consent_already_given_error(given: ConsentAlreadyGiven) -> HTTPException:
+    if given.decision == "withdrawn":
+        withdrawn = ConsentWithdrawnDetail(
+            message="You withdrew consent for your child.",
+            consent_types=sorted(given.consent_types, key=lambda item: item.value),
+            decided_at=given.confirmed_at,
+            parent_contact=given.parent_contact,
+            parent_contact_method=given.parent_contact_method,
+            parent_account_ready=given.parent_account_ready,
+        )
+        return HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail=withdrawn.model_dump(mode="json", by_alias=True),
+        )
     detail = ConsentAlreadyGivenDetail(
         message="You have already given consent. Sign in to see your child's learning.",
         consent_types=sorted(given.consent_types, key=lambda item: item.value),

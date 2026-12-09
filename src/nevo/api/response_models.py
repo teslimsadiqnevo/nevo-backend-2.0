@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import (
@@ -73,6 +73,49 @@ def _camel(value: str) -> str:
 
 class CamelResponse(BaseModel):
     model_config = ConfigDict(alias_generator=_camel, populate_by_name=True)
+
+
+def _sent_only_when_set() -> Any:
+    """A field that is in the schema but left out of the body when None.
+
+    For the fields a /me response gains after its model (ME-K4): documented
+    here so the app's contract check sees them, without a school response
+    gaining a key of nulls it never had.
+    """
+
+    return Field(default=None, exclude_if=lambda value: value is None)
+
+
+class SafetyPassage(CamelResponse):
+    """A passage the safety check flagged or refused, on a /me learner's own lesson."""
+
+    pages: list[int]
+    category: str | None = None
+    #: Lydia's message for the learner, on a refused passage where her ruling has one.
+    message: str | None = _sent_only_when_set()
+
+
+class HeldSection(CamelResponse):
+    """Where a section held for safety was. It never reaches the learner (ME-K27)."""
+
+    #: The visible section it came after; null when it was the first.
+    after_segment_id: UUID | None
+    message: str | None = _sent_only_when_set()
+
+
+class AttemptCalibration(CamelResponse):
+    """A /me learner's prediction against what this check showed (ruling D1)."""
+
+    predicted: str
+    reached: str | None = _sent_only_when_set()
+    gap: str | None = _sent_only_when_set()
+
+
+class OwnLessonProgress(CamelResponse):
+    """A /me learner's progress on one of their own lessons (ME-K18)."""
+
+    status: Literal["not_started", "in_progress", "completed"]
+    completed_at: datetime | None = None
 
 
 class LibraryTotalsResponse(CamelResponse):
@@ -591,6 +634,8 @@ class ParentRightResponse(CamelResponse):
 
 
 class LessonSummaryResponse(CamelResponse):
+    #: /me only: the learner's own progress on the lesson.
+    progress: OwnLessonProgress | None = _sent_only_when_set()
     can_assign: bool = False
     id: UUID
     title: str
@@ -653,6 +698,9 @@ class ClassPractical(CamelResponse):
 
 
 class LessonSegmentResponse(CamelResponse):
+    #: /me only, and only when true: the safety check flagged this section
+    #: and it was released to the learner (ruling A).
+    safety_flagged: bool | None = _sent_only_when_set()
     id: UUID
     segment_key: str
     sequence_order: int
@@ -779,6 +827,10 @@ class LessonClassResponse(CamelResponse):
 
 
 class LessonDetailResponse(LessonSummaryResponse):
+    #: /me only, each only when there is one: what the safety check did.
+    flagged_passages: list[SafetyPassage] | None = _sent_only_when_set()
+    refused_passages: list[SafetyPassage] | None = _sent_only_when_set()
+    held_sections: list[HeldSection] | None = _sent_only_when_set()
     confirmation_summary: str | None
     #: Written for the child. confirmationSummary is the parser talking to a
     #: teacher about its own confidence; this is what a learner reads when the
@@ -939,6 +991,8 @@ class SocraticHandoffPrompt(CamelResponse):
 
 
 class LessonQuestionAttemptResponse(CamelResponse):
+    #: /me only, when the learner predicted before this check.
+    calibration: AttemptCalibration | None = _sent_only_when_set()
     id: UUID
     lesson_id: UUID
     session_id: UUID

@@ -576,13 +576,18 @@ async def billing_plan_options(
     service: BillingDependency,
 ) -> list[BillingPlanOptionResponse]:
     """Published rates and this school's cost on each; switching is confirmed
-    through the relationship manager. Nothing here charges anything."""
+    through the relationship manager. Nothing here charges anything.
+
+    Before activation each schoolCost is what the pay step would invoice on
+    that plan: the confirmed headcount at the school's own rate (S73).
+    """
 
     try:
         record = await service.subscription(_school_id(actor))
     except BillingError as error:
         raise public_billing_error(error) from error
     current = record.quote
+    at_pay_step = record.pay_step_quotes
     options = []
     plans: tuple[tuple[PricingPlan, str, Literal["year", "term"]], ...] = (
         (PricingPlan.ANNUAL, "Annual", "year"),
@@ -590,7 +595,9 @@ async def billing_plan_options(
     )
     for plan, name, period in plans:
         quote = (
-            current
+            at_pay_step[plan.value]
+            if at_pay_step is not None
+            else current
             if plan is current.pricing_plan
             else quote_per_student(
                 plan=plan, student_count=current.student_count, rate_type=RateType.STANDARD

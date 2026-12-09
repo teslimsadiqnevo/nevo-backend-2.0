@@ -9,6 +9,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, HTTPException, status
 
+from nevo.api import me_responses
 from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.response_models import CamelResponse
@@ -27,7 +28,7 @@ class UsageResponse(CamelResponse):
     resets_at: datetime
 
 
-@router.get("/me/usage", response_model=UsageResponse)
+@router.get("/me/usage", response_model=UsageResponse, responses=me_responses.NOT_FOUND)
 async def my_usage(principal: PrincipalDependency, session: DatabaseSession) -> UsageResponse:
     user = await load_learner(session, principal.user_id)
     if user is None:

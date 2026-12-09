@@ -24,6 +24,7 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from pydantic_core import PydanticCustomError
 
+from nevo.api import me_responses
 from nevo.api.account_scope import AccountType
 from nevo.api.auth import (
     AuthServiceDependency,
@@ -99,8 +100,13 @@ class VerificationResendRequest(BaseModel):
     email: EmailStr
 
 
-class Accepted(CamelResponse):
+class CodeSent(CamelResponse):
     status: Literal["accepted"] = "accepted"
+    #: How long the code screen counts down before Resend is offered again
+    #: (ME-K9). The same number for every address, known or not, held or
+    #: not, so it says nothing about which addresses are registered; a press
+    #: during a hold is answered with the same countdown and sends nothing.
+    resend_after_seconds: int = int(individual.RESEND_INTERVAL.total_seconds())
 
 
 class ConsentState(CamelResponse):
@@ -159,12 +165,17 @@ def _too_many(retry_at: datetime) -> HTTPException:
 # Routes
 
 
-@router.post("/register", response_model=Accepted, status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "/register",
+    response_model=CodeSent,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=me_responses.REGISTER,
+)
 async def register(
     payload: RegisterRequest,
     request: Request,
     session: DatabaseSession,
-) -> Accepted:
+) -> CodeSent:
     """Create an unverified individual account and email it a code."""
 
     _closed_unless_enabled()
@@ -178,10 +189,10 @@ async def register(
         password_hash=password_hash,
         date_of_birth=payload.date_of_birth,
     )
-    return Accepted()
+    return CodeSent()
 
 
-@router.post("/verify-email", response_model=SessionResponse)
+@router.post("/verify-email", response_model=SessionResponse, responses=me_responses.VERIFY_EMAIL)
 async def verify_individual_email(
     payload: VerifyRequest,
     request: Request,
@@ -215,22 +226,27 @@ async def verify_individual_email(
     return SessionResponse.from_issued(issued)
 
 
-@router.post("/verify-email/resend", response_model=Accepted, status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "/verify-email/resend",
+    response_model=CodeSent,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=me_responses.NOT_FOUND,
+)
 async def resend_verification(
     payload: VerificationResendRequest,
     request: Request,
     session: DatabaseSession,
-) -> Accepted:
+) -> CodeSent:
     """Send a fresh code.
 
     Always 202: for an unknown address, an already-verified one, and one the
     mail limiter is holding. A 429 only for known addresses would say which
-    addresses are registered; the app keeps its own countdown instead.
+    addresses are registered; the app counts down resendAfterSeconds instead.
     """
 
     _closed_unless_enabled()
     await individual.resend_verification(session, request, email=str(payload.email))
-    return Accepted()
+    return CodeSent()
 
 
 @router.get("/me", response_model=WhoAmI, response_model_exclude_none=True)

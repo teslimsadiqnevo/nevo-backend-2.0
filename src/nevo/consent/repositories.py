@@ -629,6 +629,29 @@ class SqlAlchemyConsentRepository:
                     .limit(1)
                 )
             ).first()
+            if row is not None and row[0].status is UserStatus.INVITED:
+                # S71: a parent who consented by a link that has since expired
+                # or been replaced. Only the token path used to make them
+                # active, so they were sent a code sign-in then refused. Their
+                # own confirmed consent is what the token proved, so it does
+                # the same here; an invited parent who agreed to nothing stays
+                # invited.
+                agreed = await session.scalar(
+                    select(ConsentRecord.id)
+                    .where(
+                        ConsentRecord.confirmed_by_parent_id == row[0].id,
+                        ConsentRecord.status == ConsentStatus.CONFIRMED,
+                    )
+                    .limit(1)
+                )
+                if agreed is not None:
+                    row[0].status = UserStatus.ACTIVE
+                    row[0].deactivated_at = None
+                    await session.execute(
+                        update(ParentLink)
+                        .where(ParentLink.parent_id == row[0].id)
+                        .values(account_created=True)
+                    )
         if row is None:
             return None
         parent, contact_method = row
@@ -1055,6 +1078,32 @@ class SqlAlchemyConsentRepository:
             )
             if not consent_types:
                 return None
+            withdrawn = (
+                await session.execute(
+                    select(
+                        func.max(
+                            func.coalesce(ConsentRecord.last_changed_at, ConsentRecord.updated_at)
+                        )
+                    ).where(
+                        ConsentRecord.subject_user_id == invitation.student_id,
+                        ConsentRecord.consent_type.in_(consent_types),
+                        ConsentRecord.status == ConsentStatus.WITHDRAWN,
+                    )
+                )
+            ).scalar()
+            if withdrawn is not None:
+                link = await session.get(ParentLink, invitation.parent_link_id)
+                if link is None:
+                    return None
+                parent = await session.get(User, link.parent_id) if link.parent_id else None
+                return ConsentAlreadyGiven(
+                    consent_types=consent_types,
+                    confirmed_at=withdrawn,
+                    parent_contact=link.parent_contact,
+                    parent_contact_method=link.contact_method,
+                    parent_account_ready=parent_can_sign_in(parent),
+                    decision="withdrawn",
+                )
             confirmed = (
                 await session.execute(
                     select(ConsentRecord.consent_type, ConsentRecord.confirmed_at).where(

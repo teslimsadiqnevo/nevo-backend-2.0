@@ -70,6 +70,9 @@ class SubscriptionRecord:
     payment_method: PaymentMethodRecord | None
     quote: PerStudentQuote
     billing_contacts: tuple[BillingContactRecord, ...] = ()
+    #: Before activation: what the pay step would invoice on each plan,
+    #: keyed by the plan's value (S73). None once the school is active.
+    pay_step_quotes: dict[str, PerStudentQuote] | None = None
 
 
 @dataclass(frozen=True, slots=True)

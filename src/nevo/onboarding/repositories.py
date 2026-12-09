@@ -45,6 +45,7 @@ from nevo.domain.accounts.classes import (
     school_academic_session,
 )
 from nevo.domain.accounts.vocabulary import AuthMethod, UserRole, UserStatus
+from nevo.domain.billing.entities import PerStudentQuote
 from nevo.domain.billing.vocabulary import InvoiceStatus, PricingPlan
 from nevo.domain.onboarding.entities import OnboardingSnapshot
 from nevo.domain.onboarding.vocabulary import OnboardingRowKind, OnboardingStage
@@ -718,3 +719,32 @@ async def _hold_enrollment(session: AsyncSession, student_id: UUID, class_id: UU
     )
     if found is None:
         session.add(StudentClassEnrollment(student_id=student_id, class_id=class_id))
+
+
+async def pay_step_quotes(
+    session: AsyncSession, school: School
+) -> dict[PricingPlan, PerStudentQuote] | None:
+    """What the pay step would invoice on each plan, until the school is activated (S73).
+
+    The plan panel used the subscription's headcount, which before activation
+    counts a held roster rather than the one just confirmed, and quoted the
+    plan the school is not on at the standard rate. The pay step prices
+    neither way: it counts the confirmed rows and uses the school's own rate
+    on whichever plan is chosen. This prices both plans exactly as choose_plan
+    would, so the panel matches the invoice. None once the school is active,
+    or before it has confirmed anything.
+    """
+
+    record = await session.scalar(
+        select(SchoolOnboarding).where(SchoolOnboarding.school_id == school.id)
+    )
+    if record is None or record.stage not in {
+        OnboardingStage.CONFIRMED,
+        OnboardingStage.AWAITING_PAYMENT,
+    }:
+        return None
+    rows = await _rows(session, record.id)
+    headcount = sum(1 for row in rows if row.countable and row.kind is OnboardingRowKind.STUDENT)
+    return {
+        plan: _quote(school, headcount, plan) for plan in (PricingPlan.ANNUAL, PricingPlan.PER_TERM)
+    }

@@ -15,6 +15,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, EmailStr, Field
 
+from nevo.api import me_responses
 from nevo.api.auth import PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.dependencies import DatabaseSession
@@ -81,7 +82,9 @@ class EnquiryRequest(BaseModel):
 
     email: EmailStr
     name: Annotated[str, Field(min_length=1, max_length=255)] | None = None
-    who: Literal["learner", "lesson_teacher", "tutorial_centre", "school", "other"]
+    #: Optional, "learner" when left out: every way into the form is from a
+    #: signed-in learner and the design has no such field (ME-K11, Lydia's M19).
+    who: Literal["learner", "lesson_teacher", "tutorial_centre", "school", "other"] = "learner"
     note: Annotated[str, Field(max_length=2000)] | None = None
 
 
@@ -108,6 +111,7 @@ async def _own_lesson(session: DatabaseSession, principal, lesson_id: UUID):
     response_model=CalibrationResponse,
     response_model_exclude_none=True,
     status_code=status.HTTP_201_CREATED,
+    responses=me_responses.OWN_LESSON,
 )
 async def predict(
     lesson_id: UUID,
@@ -134,6 +138,7 @@ async def predict(
     "/me/checks/{lesson_id}/prediction",
     response_model=CalibrationResponse,
     response_model_exclude_none=True,
+    responses=me_responses.PREDICTION_OUTCOME,
 )
 async def prediction_outcome(
     lesson_id: UUID, principal: PrincipalDependency, session: DatabaseSession

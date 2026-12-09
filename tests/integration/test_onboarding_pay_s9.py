@@ -130,3 +130,46 @@ def test_the_plan_is_one_of_two(me):
     admin_id, _ = _uploaded_school(sessions)
     app = _client(sessions, admin_id)
     assert _post(app, "/api/v1/onboarding/pay", {"plan": "monthly"}).status_code == 422
+
+
+def test_the_plan_panel_quotes_what_the_pay_step_will_invoice(me):
+    """S73: the confirmed headcount, at the school's own rate, on both plans."""
+    from decimal import Decimal
+
+    from sqlalchemy import update
+
+    from nevo.billing.repositories import SqlAlchemyBillingRepository
+    from nevo.db.models.account import School
+    from nevo.db.models.billing import Invoice
+
+    _, _, sessions = me
+    admin_id, school_id = _uploaded_school(sessions)
+    app = _client(sessions, admin_id)
+
+    async def founding_partner():
+        async with sessions.begin() as session:
+            await session.execute(
+                update(School)
+                .where(School.id == school_id)
+                .values(is_founding_partner=True, per_student_rate=Decimal("1000"))
+            )
+
+    asyncio.run(founding_partner())
+    assert _call(app, "POST", "/api/v1/onboarding/confirm").status_code == 200
+
+    record = asyncio.run(SqlAlchemyBillingRepository(sessions).subscription(school_id))
+    quotes = record.pay_step_quotes
+    assert quotes is not None
+    for plan in ("annual", "per_term"):
+        assert quotes[plan].student_count == 3, plan  # the roster just confirmed
+        assert quotes[plan].per_student_rate == Decimal("1000"), plan  # its own rate
+
+    assert _post(app, "/api/v1/onboarding/pay", {"plan": "per_term"}).status_code == 200
+
+    async def invoiced():
+        async with sessions() as session:
+            return await session.scalar(
+                select(Invoice.amount).where(Invoice.school_id == school_id)
+            )
+
+    assert asyncio.run(invoiced()) == quotes["per_term"].total_with_vat

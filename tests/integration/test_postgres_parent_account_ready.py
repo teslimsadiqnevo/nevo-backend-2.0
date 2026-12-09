@@ -151,3 +151,54 @@ async def test_ready_follows_the_sign_in_rule_through_every_state() -> None:
         assert disabled.parent_account_ready is False
     finally:
         await engine.dispose()
+
+
+async def test_a_parent_who_consented_can_sign_in_by_code_after_the_link_dies() -> None:
+    """S71: the expired link fell back to the contact lookup and left them invited."""
+
+    from sqlalchemy import select
+
+    from nevo.db.models.account import User
+
+    assert TEST_DATABASE_URL is not None
+    school_id, admin_id, child, _ = await _school_with_two_children()
+    engine = create_engine(TEST_DATABASE_URL)
+    sessions = create_session_factory(engine)
+    tokens = FixedConsentTokenService()
+    agreed_email = f"agreed-{uuid.uuid4().hex[:12]}@example.com"
+    service = ConsentService(
+        repository=SqlAlchemyConsentRepository(sessions),
+        token_service=tokens,
+        public_base_url="https://app.nevo.test",
+        now=lambda: datetime(2026, 7, 4, 12, 0, tzinfo=UTC),
+    )
+    actor = ConsentActor(user_id=admin_id, school_id=school_id)
+    token = FixedConsentTokenService.token
+
+    async def ask(student, email):
+        tokens.digest_value = f"s71-{uuid.uuid4().hex}"
+        await service.request_parent_consent(
+            actor,
+            student_id=student,
+            parent_name="Ada Parent",
+            parent_contact=email,
+            contact_method=ParentContactMethod.EMAIL,
+            consent_types=frozenset({ConsentType.DATA_PROCESSING}),
+        )
+
+    try:
+        await ask(child, agreed_email)
+        completion = await service.complete_parent_consent(
+            token=token, granted_types=frozenset({ConsentType.DATA_PROCESSING})
+        )
+        assert completion is not None and completion.parent_account_ready is False
+
+        # The link is dead (expired or replaced): no token reaches the lookup.
+        found = await service.parent_for_login(contact=agreed_email, token=None)
+
+        assert found is not None
+        async with sessions() as session:
+            parent = await session.scalar(select(User).where(User.id == completion.parent_id))
+        assert parent is not None and parent.status.value == "active"
+    finally:
+        await engine.dispose()

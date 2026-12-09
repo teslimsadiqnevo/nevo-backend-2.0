@@ -470,6 +470,17 @@ class AdaptResponse(BaseModel):
     cooldown_until: datetime | None = None
     support_grace_until: datetime | None = None
     comprehension_gate: ComprehensionGate | None = None
+    step_up: bool = Field(
+        default=False,
+        description=(
+            "S75, L112 (f): the engine judges this child under-challenged on this part "
+            "(its expand judgement: engagement and comprehension both above this "
+            "sitting's baseline, sent even where expand itself is withheld for want "
+            "of longer text) and a harder approved item exists for it. Call POST "
+            "/lessons/{id}/sessions/{sessionId}/step-up for the item. Nothing is "
+            "decided on the device."
+        ),
+    )
 
     @classmethod
     def from_plan(cls, plan: AdaptationPlan) -> "AdaptResponse":
@@ -1124,6 +1135,10 @@ async def adapt_lesson(
             },
             used=[f"{item['category']}:{item['name']}" for item in decision.trigger_signals],
         )
+    if sitting is not None and current_row is not None and plan.under_challenged:
+        from nevo.intelligence.step_up import harder_item
+
+        response.step_up = await harder_item(session, sitting, current_row) is not None
     if sitting:
         if (
             response.adjustment_disposition == "apply"

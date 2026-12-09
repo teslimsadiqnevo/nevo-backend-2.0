@@ -180,7 +180,7 @@ def test_an_address_in_use_gets_the_same_answer_and_no_second_account(me):
     again = _register(client, email.upper())
 
     assert again.status_code == 202
-    assert again.json() == {"status": "accepted"}
+    assert again.json() == {"status": "accepted", "resendAfterSeconds": 120}
     assert len(mailer.sent) == sent
 
     from nevo.db.models.account import User
@@ -383,3 +383,16 @@ def test_signing_up_with_a_verified_address_tells_its_owner_once_approved(me, mo
     told = [item for item in mailer.sent[sent:] if item["to"] == email]
     assert [item["subject"] for item in told] == [me_copy.ALREADY_REGISTERED_SUBJECT]
     assert "already have one" in told[0]["text"]
+
+
+def test_the_code_screen_is_told_how_long_to_count_down(me):
+    """ME-K9: the same number for every address, so it gives nothing away."""
+    client, _, _ = me
+    email = _address()
+
+    registered = _register(client, email).json()
+    known = client.post("/api/v1/auth/verify-email/resend", json={"email": email}).json()
+    unknown = client.post("/api/v1/auth/verify-email/resend", json={"email": _address()}).json()
+
+    assert registered["resendAfterSeconds"] == 120
+    assert known == unknown == {"status": "accepted", "resendAfterSeconds": 120}

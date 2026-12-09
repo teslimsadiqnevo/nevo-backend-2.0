@@ -7,10 +7,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
 from nevo.consent.errors import (
+    ConsentBelongsToAnotherGuardianError,
     GuardianAlreadyLinkedError,
     ParentAccountConflictError,
     ParentAlreadyRefusedError,
     StudentNotFoundError,
+    may_withdraw,
 )
 from nevo.consent.expiry import already_refused
 from nevo.consent.withdraw_links import issue_withdraw_link
@@ -967,6 +969,15 @@ class SqlAlchemyConsentRepository:
                     )
                 )
             ).first()
+            # S89: Withdraw is offered only to a guardian the token route
+            # would let use it, by the same rule.
+            learning_given_by = await session.scalar(
+                select(ConsentRecord.confirmed_by_parent_id).where(
+                    ConsentRecord.subject_user_id == invitation.student_id,
+                    ConsentRecord.consent_type == REQUIRED_LEARNING_CONSENT,
+                    ConsentRecord.status != ConsentStatus.WITHDRAWN,
+                )
+            )
             # A parent arriving on a held child needs the recheck screen, not
             # the consent form, and this read was the only thing they had to
             # route on. None means no check has been raised.
@@ -1011,6 +1022,9 @@ class SqlAlchemyConsentRepository:
             # that has no way in yet, and a parent sent to sign in with it
             # is refused (S36). Ready means the sign-in rule would let them.
             parent_account_ready=parent_can_sign_in(parent_user),
+            can_withdraw=may_withdraw(
+                learning_given_by, parent_link.parent_id if parent_link else None
+            ),
             age_check_state=age_check[0] if age_check is not None else None,
             age_check_hold_reasons=tuple(age_check[1] or ()) if age_check is not None else (),
         )
@@ -1094,6 +1108,20 @@ class SqlAlchemyConsentRepository:
             link = await session.get(ParentLink, invitation.parent_link_id)
             if link is None:
                 return None
+            if request_type is ParentRightType.WITHDRAW_CONSENT:
+                # S89: a link held by a second guardian, or forwarded to
+                # someone, used to switch the child off whoever had given
+                # the consent. Checked before anything is written. A link
+                # with no account behind it cannot be the one that gave it.
+                given_by = await session.scalar(
+                    select(ConsentRecord.confirmed_by_parent_id).where(
+                        ConsentRecord.subject_user_id == link.student_id,
+                        ConsentRecord.consent_type == REQUIRED_LEARNING_CONSENT,
+                        ConsentRecord.status != ConsentStatus.WITHDRAWN,
+                    )
+                )
+                if not may_withdraw(given_by, link.parent_id):
+                    raise ConsentBelongsToAnotherGuardianError
             parent_id = link.parent_id
             if parent_id is None:
                 # A parent who never completed the link still holds rights over

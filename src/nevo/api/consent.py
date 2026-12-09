@@ -316,6 +316,16 @@ class ParentConsentInvitationResponse(BaseModel):
             "is not ready."
         ),
     )
+    can_withdraw: bool = Field(
+        default=True,
+        alias="canWithdraw",
+        description=(
+            "Whether this guardian may withdraw consent from this link. False "
+            "when another guardian gave it: only they can take it back, and "
+            "the rights route refuses with 403 consent_belongs_to_another_guardian "
+            "(S89). Leave Withdraw out when false."
+        ),
+    )
     age_check: AgeCheckState | None = Field(
         default=None,
         alias="ageCheck",
@@ -355,6 +365,7 @@ class ParentConsentInvitationResponse(BaseModel):
             decidedAt=invitation.decided_at,
             declinedAt=invitation.declined_at,
             parentAccountReady=invitation.parent_account_ready,
+            canWithdraw=invitation.can_withdraw,
             ageCheck=invitation.age_check_state,
             ageCheckHoldReasons=list(invitation.age_check_hold_reasons),
         )

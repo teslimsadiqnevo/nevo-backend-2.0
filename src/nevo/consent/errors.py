@@ -94,3 +94,27 @@ class GuardianAlreadyLinkedError(ConsentError):
 
     code = "guardian_already_linked"
     public_message = "That email already belongs to one of this learner's guardians."
+
+
+class ConsentBelongsToAnotherGuardianError(ConsentError):
+    """Only the guardian who gave a consent may withdraw it (S89, SCRUM-306).
+
+    The same rule, and the same words, as the signed-in route in
+    nevo.api.parent_rights, so a link can no longer do what an account can't.
+    """
+
+    code = "consent_belongs_to_another_guardian"
+    public_message = (
+        "Another of this child's grown-ups gave this permission, so "
+        "only they can take it back. Speak to them, or to the school."
+    )
+
+
+def may_withdraw(confirmed_by_parent_id: object, parent_id: object) -> bool:
+    """Whether this guardian may withdraw a consent.
+
+    Where no parent gave it (the school recorded it, or confirmed it itself),
+    any linked guardian may, or it could never be withdrawn by anybody.
+    """
+
+    return confirmed_by_parent_id is None or confirmed_by_parent_id == parent_id

@@ -174,6 +174,9 @@ class ParentInvitationView:
     #: rather than through setting a password they already have. A linked but
     #: invited account is not ready: it has no password and no verified code.
     parent_account_ready: bool = False
+    #: Whether this link's guardian may withdraw: false when another guardian
+    #: gave the consent, which only they can take back (S89).
+    can_withdraw: bool = True
     #: Where the child's date of birth stands between the school and this
     #: parent, or None when no check has been raised. A parent arriving on a
     #: held child needs the recheck screen, not the consent form, and the

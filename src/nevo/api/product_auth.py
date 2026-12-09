@@ -45,7 +45,7 @@ from nevo.auth.config import AuthSettings
 from nevo.auth.errors import AuthError, RateLimitExceededError
 from nevo.auth.parent_codes import ParentLoginCodes
 from nevo.auth.security import Argon2idCredentialHasher
-from nevo.consent.errors import ConsentError
+from nevo.consent.errors import ConsentBelongsToAnotherGuardianError, ConsentError
 from nevo.consent.service import ConsentService
 from nevo.db.models.account import (
     Class,
@@ -67,7 +67,11 @@ from nevo.domain.accounts.vocabulary import (
     UserStatus,
 )
 from nevo.domain.consent.entities import ConsentActor, ParentAccount
-from nevo.domain.consent.vocabulary import ParentContactMethod, ParentRightType
+from nevo.domain.consent.vocabulary import (
+    REQUIRED_LEARNING_CONSENT,
+    ParentContactMethod,
+    ParentRightType,
+)
 from nevo.domain.teacher_assignments.vocabulary import (
     TeacherAssignmentRole,
     TeacherAssignmentSource,
@@ -1794,11 +1798,21 @@ async def exercise_parent_right(
                 ),
             },
         )
-    outcome = await service.exercise_parent_right(
-        token=token,
-        request_type=payload.request_type,
-        reason=payload.reason,
-    )
+    try:
+        outcome = await service.exercise_parent_right(
+            token=token,
+            request_type=payload.request_type,
+            reason=payload.reason,
+        )
+    except ConsentBelongsToAnotherGuardianError as error:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": error.code,
+                "message": error.public_message,
+                "consentTypes": [REQUIRED_LEARNING_CONSENT.value],
+            },
+        ) from error
     if outcome is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

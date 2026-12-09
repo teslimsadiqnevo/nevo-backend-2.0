@@ -65,6 +65,12 @@ SHARED_ROUTES: frozenset[tuple[str, str]] = frozenset(
         # A crash report reads nothing at all, by school or otherwise, so a
         # /me crash is kept rather than refused (ME-K20).
         ("POST", f"{API_PREFIX}/client-errors"),
+        # ME-K1 (Teslim, 9 Dec): swept, no school lookups. Change of password
+        # and the learner's own preferences; the other engine routes keep the
+        # /me stand-ins (deliveryState at session start, nextWork).
+        ("POST", f"{API_PREFIX}/auth/password/change"),
+        ("GET", f"{API_PREFIX}/settings/me"),
+        ("PUT", f"{API_PREFIX}/settings/me"),
         # Phase 2: the learner's home, lesson list and onboarding, each read
         # and made to work with no school (nevo.intelligence.learner_scope).
         ("GET", f"{API_PREFIX}/students/me/dashboard"),

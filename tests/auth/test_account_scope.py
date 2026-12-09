@@ -121,6 +121,11 @@ def test_school_account_is_refused_on_an_individual_route():
         ("GET", "/api/v1/auth/session", RouteAudience.SHARED),
         ("get", "/api/v1/auth/session", RouteAudience.SHARED),
         ("POST", "/api/v1/client-errors", RouteAudience.SHARED),
+        # ME-K1: opened to /me; the other engine routes keep their stand-ins.
+        ("POST", "/api/v1/auth/password/change", RouteAudience.SHARED),
+        ("GET", "/api/v1/settings/me", RouteAudience.SHARED),
+        ("PUT", "/api/v1/settings/me", RouteAudience.SHARED),
+        ("POST", "/api/v1/feedback", RouteAudience.SCHOOL_ONLY),
     ],
 )
 def test_classification(method, path, expected):

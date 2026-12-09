@@ -396,3 +396,30 @@ def test_the_code_screen_is_told_how_long_to_count_down(me):
 
     assert registered["resendAfterSeconds"] == 120
     assert known == unknown == {"status": "accepted", "resendAfterSeconds": 120}
+
+
+def test_a_me_learner_can_change_their_password(me):
+    """ME-K1: password change is open to /me (settings: tests/auth/test_account_scope.py)."""
+    client, mailer, _ = me
+    email = _address()
+    _register(client, email)
+    token = client.post(
+        "/api/v1/auth/verify-email", json={"email": email, "code": mailer.code_for(email)}
+    ).json()["accessToken"]
+    auth = {"Authorization": f"Bearer {token}"}
+
+    changed = client.post(
+        "/api/v1/auth/password/change",
+        headers=auth,
+        json={
+            "currentPassword": PASSWORD,
+            "newPassword": "another long passphrase",
+            "endOtherSessions": False,
+        },
+    )
+    assert changed.status_code == 200, changed.text
+    signed_in = client.post(
+        "/api/v1/auth/login/password",
+        json={"email": email, "password": "another long passphrase"},
+    )
+    assert signed_in.status_code == 200

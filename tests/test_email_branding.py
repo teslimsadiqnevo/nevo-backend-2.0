@@ -45,9 +45,9 @@ def test_the_plain_text_part_is_never_dropped() -> None:
 
 class TestTheShell:
     def test_it_carries_the_logo_from_a_url_that_resolves_directly(self) -> None:
-        # nevolearning.com redirects to www, and a mail client that will not
-        # follow a redirect for an image shows a broken one instead.
-        assert LOGO_URL.startswith("https://www.nevolearning.com/")
+        # Served by the API itself, with no redirect: a mail client that will
+        # not follow one for an image shows a broken one instead.
+        assert LOGO_URL.startswith("https://api.nevolearning.com/")
         assert "<img" in render_email(heading="A", paragraphs=["b"])
 
     def test_it_escapes_what_callers_pass_through(self) -> None:
@@ -83,3 +83,46 @@ class TestTheShell:
 
         assert "Expires in 10 minutes" in html
         assert "display:none" in html
+
+
+def test_a_code_stands_alone_and_copies_as_exactly_the_code() -> None:
+    from nevo.notifications.branding import render_email
+
+    html = render_email(heading="Your code", paragraphs=["Enter it:"], code="406942")
+
+    # One unbroken word: the gaps are letter-spacing, so a double-click or a
+    # long press copies 406942 and nothing else.
+    assert ">406942<" in html
+    assert "4 0 6" not in html
+    assert "user-select:all" in html
+
+
+def test_a_code_is_escaped() -> None:
+    from nevo.notifications.branding import render_email
+
+    html = render_email(heading="h", paragraphs=[], code="<b>1</b>")
+
+    assert "<b>1</b>" not in html
+
+
+def test_team_alerts_wear_the_same_shell() -> None:
+    from nevo.notifications.branding import LOGO_URL, render_alert
+
+    html = render_alert(heading="New /me enquiry", lines=["Email: a@b.c", "<script>"])
+
+    assert LOGO_URL in html
+    assert "<script>" not in html
+
+
+def test_the_email_logo_is_served_by_the_api_without_signing_in() -> None:
+    from fastapi.testclient import TestClient
+
+    from nevo.main import app
+    from nevo.notifications.branding import LOGO_ROUTE, LOGO_URL
+
+    response = TestClient(app).get(LOGO_ROUTE)
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/png"
+    assert response.content[:8] == b"\x89PNG\r\n\x1a\n"
+    assert LOGO_URL.startswith("https://api.nevolearning.com/")

@@ -27,7 +27,6 @@ from calendar import monthrange
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
-from html import escape
 from typing import Literal
 from uuid import UUID
 
@@ -41,6 +40,7 @@ from nevo.domain.payments.entities import PaymentOutcome, ProviderTransaction
 from nevo.me import tiers
 from nevo.me.references import REFERENCE_PREFIX
 from nevo.me.tiers import Tier
+from nevo.notifications.branding import render_alert
 from nevo.payments.errors import PaymentNotFoundError
 from nevo.payments.paystack import PaystackClient, to_minor_units
 from nevo.synthetic import is_live_paystack_key
@@ -501,7 +501,9 @@ async def alert_double_payments(
                         to=address,
                         subject=f"/me double payment: {purchase.reference}",
                         text="\n".join(lines),
-                        html="<br>".join(escape(line) for line in lines),
+                        html=render_alert(
+                            heading=f"/me double payment: {purchase.reference}", lines=lines
+                        ),
                     )
                     sent += 1
                 except Exception:

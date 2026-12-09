@@ -1753,9 +1753,10 @@ async def _deliver_parent_code(
                     preheader="Use this code to sign in. It expires in 10 minutes.",
                     paragraphs=[
                         "Enter this code to sign in to Nevo:",
-                        code,
                         "It expires in 10 minutes and can be used once.",
                     ],
+                    code=code,
+                    code_label="Sign-in code",
                     footnote=(
                         "If you did not ask to sign in, you can ignore this "
                         "email. Nobody can use the code without your inbox."

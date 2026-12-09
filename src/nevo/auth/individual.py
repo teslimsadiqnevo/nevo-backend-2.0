@@ -155,6 +155,9 @@ async def send_code(request: Request, user: User, code: str) -> None:
                 paragraphs=me_copy.verify_paragraphs(
                     first_name=user.first_name, code=code, minutes=minutes
                 ),
+                code=code,
+                code_label="Verification code",
+                preheader=f"Your code is {code}. It works for {minutes} minutes.",
             ),
         )
     except EmailDeliveryUnavailableError:

@@ -10,7 +10,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from nevo.ai_gateway.config import AiGatewaySettings
 from nevo.ai_gateway.wiring import build_ai_gateway
@@ -113,6 +113,7 @@ from nevo.learner_profiles.wiring import (
 )
 from nevo.mastery.wiring import build_mastery_service
 from nevo.notification_inbox.wiring import build_notification_inbox_service
+from nevo.notifications.branding import LOGO_PATH, LOGO_ROUTE
 from nevo.notifications.email import EmailSettings, ResendEmailDelivery
 from nevo.notifications.worker import NotificationEmailWorker
 from nevo.ops.config import OpsSettings
@@ -521,6 +522,15 @@ app.include_router(teacher_assignment_router)
 app.include_router(media_ops_router)
 app.include_router(licences_router)
 app.include_router(deferred_media_router)
+
+
+@app.get(LOGO_ROUTE, include_in_schema=False)
+async def email_logo() -> FileResponse:
+    """The logo every email shows. Public, and cached for a day."""
+
+    return FileResponse(
+        LOGO_PATH, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"}
+    )
 
 
 @app.get("/health", tags=["system"])

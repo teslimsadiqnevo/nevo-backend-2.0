@@ -15,13 +15,13 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime, timedelta
-from html import escape
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.db.models.me import MeContactRequest
+from nevo.notifications.branding import render_alert
 from nevo.notifications.email import ResendEmailDelivery
 from nevo.partner_inquiries.notifier import LeadAlertSettings
 
@@ -98,7 +98,7 @@ async def alert_team(delivery: object, request: MeContactRequest) -> None:
                 to=address,
                 subject=f"New /me {label}: {request.email}",
                 text="\n".join(lines),
-                html="<br>".join(escape(line) for line in lines),
+                html=render_alert(heading=f"New /me {label}: {request.email}", lines=lines),
             )
         except Exception:
             logger.warning("/me %s alert to %s failed", request.kind, address, exc_info=True)

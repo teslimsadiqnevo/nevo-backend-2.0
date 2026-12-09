@@ -15,10 +15,11 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
-from html import escape
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from nevo.notifications.branding import render_alert
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +55,7 @@ def support_alert(delivery: object) -> Alert:
                     to=address,
                     subject=subject,
                     text="\n".join(lines),
-                    html="<br>".join(escape(line) for line in lines),
+                    html=render_alert(heading=subject, lines=lines),
                 )
             except Exception:
                 logger.warning("Support alert to %s failed: %s", address, subject, exc_info=True)

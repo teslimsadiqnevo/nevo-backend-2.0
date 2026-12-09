@@ -231,6 +231,10 @@ def runtime(monkeypatch):
     app.state.adaptation_engine_service = build_adaptation_engine_service(sessions, object())
     app.state.accommodation_inference_service = build_accommodation_inference_service(sessions)
     app.state.insights_service = build_insights_service(sessions)
+    # The school child's dashboard lists assignments through this service (S121).
+    from nevo.assignments.wiring import build_assignment_service
+
+    app.state.assignment_service = build_assignment_service(sessions)
     principal = AuthPrincipal(user_id=ids["student"], role="student", session_id=uuid4())
     app.dependency_overrides[authenticated_principal] = lambda: principal
     app.dependency_overrides[require_learning_consent_if_student] = lambda: None

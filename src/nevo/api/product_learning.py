@@ -2918,6 +2918,7 @@ def _join(names: list[str]) -> str:
 async def student_dashboard(
     principal: PrincipalDependency,
     session: DatabaseSession,
+    assignment_service: AssignmentServiceDependency,
 ) -> dict[str, object]:
     actor = await actor_user(session, principal)
     if actor.role != UserRole.STUDENT:
@@ -2941,7 +2942,7 @@ async def student_dashboard(
     individual = is_individual(actor)
     # An individual (/me) learner is never assigned anything, so they get no
     # assignments block at all - omitted, not empty (Yinka's contract point).
-    items = [] if individual else await assignments(principal, session)
+    items = [] if individual else await assignments(principal, session, assignment_service)
     due = [item for item in items if item["status"] != "completed"]
     progress = (
         await session.scalars(

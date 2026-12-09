@@ -31,6 +31,28 @@ def verify_text(*, first_name: str | None, code: str, minutes: int) -> str:
     return "\n\n".join(verify_paragraphs(first_name=first_name, code=code, minutes=minutes)) + "\n"
 
 
+# -- Signing up with an address already in use (ME-K21) ----------------------
+
+#: DRAFT, not on Lydia's sheet yet. Nothing sends it while this is False;
+#: flip it when she approves the wording (or replace the wording with hers).
+ALREADY_REGISTERED_APPROVED = False
+
+ALREADY_REGISTERED_SUBJECT = "You already have a Nevo account"
+
+
+def already_registered_paragraphs(*, first_name: str | None) -> list[str]:
+    return [
+        f"Hello {first_name or 'there'}, someone tried to create a Nevo account with this "
+        "email address, but you already have one. You can sign in with your password, or "
+        "choose Forgot password on the sign-in page to set a new one.",
+        "If this was not you, you can ignore this email. Nothing about your account has changed.",
+    ]
+
+
+def already_registered_text(*, first_name: str | None) -> str:
+    return "\n\n".join(already_registered_paragraphs(first_name=first_name)) + "\n"
+
+
 # -- Guardian consent ---------------------------------------------------------
 
 

@@ -26,6 +26,7 @@ from nevo.domain.accounts.vocabulary import AuthMethod, UserRole, UserStatus
 from nevo.notifications import me_copy
 from nevo.notifications.branding import render_email
 from nevo.notifications.email import EmailDeliveryUnavailableError, ResendEmailDelivery
+from nevo.ops.support_alerts import Throttle
 
 CODE_DIGITS = 6
 CODE_LIFETIME = timedelta(minutes=30)
@@ -171,6 +172,43 @@ async def individual_by_email(session: AsyncSession, email: str) -> User | None:
     )
 
 
+#: One "you already have an account" email per address per hour, so a script
+#: hammering register cannot flood someone's inbox.
+_ALREADY_REGISTERED = Throttle(timedelta(hours=1))
+
+
+async def _tell_the_address_in_use(session: AsyncSession, request: Request, user: User) -> None:
+    """Signing up with an address in use used to leave them waiting for a code (ME-K21).
+
+    The 202 stays the same, so the screen still says nothing about whether
+    the address is registered; the inbox is where the answer goes, which only
+    its owner reads. A /me account that was never verified gets a fresh code,
+    as a resend would. Any other account gets Lydia's "you already have an
+    account" email, once she approves its wording.
+    """
+
+    if user.account_type == AccountType.INDIVIDUAL.value and user.email_confirmed_at is None:
+        await resend_verification(session, request, email=str(user.email))
+        return
+    if not me_copy.ALREADY_REGISTERED_APPROVED or not _ALREADY_REGISTERED.allow(str(user.id)):
+        return
+    mailer = getattr(request.app.state, "email_delivery", None)
+    if not isinstance(mailer, ResendEmailDelivery):
+        return
+    try:
+        await mailer.send(
+            to=str(user.email),
+            subject=me_copy.ALREADY_REGISTERED_SUBJECT,
+            text=me_copy.already_registered_text(first_name=user.first_name),
+            html=render_email(
+                heading=me_copy.ALREADY_REGISTERED_SUBJECT,
+                paragraphs=me_copy.already_registered_paragraphs(first_name=user.first_name),
+            ),
+        )
+    except EmailDeliveryUnavailableError:
+        return
+
+
 async def register(
     session: AsyncSession,
     request: Request,
@@ -190,8 +228,9 @@ async def register(
     """
 
     normalized = _normal(email)
-    taken = await session.scalar(select(User.id).where(func.lower(User.email) == normalized))
+    taken = await session.scalar(select(User).where(func.lower(User.email) == normalized))
     if taken is not None:
+        await _tell_the_address_in_use(session, request, taken)
         return
 
     now = datetime.now(UTC)

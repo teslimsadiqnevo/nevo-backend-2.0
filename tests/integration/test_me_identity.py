@@ -320,3 +320,66 @@ def test_the_two_date_of_birth_refusals_have_their_own_codes(me):
 
     assert refused(date.today() + timedelta(days=1)) == "date_of_birth_in_future"
     assert refused(date(1880, 1, 1)) == "date_of_birth_implausible"
+
+
+def test_signing_up_again_before_verifying_sends_a_fresh_code(me):
+    """ME-K21: they used to wait for a code that never came."""
+    client, mailer, sessions = me
+    email = _address()
+    _register(client, email)
+    first = mailer.code_for(email)
+    # Inside the resend pause nothing more goes out: the first code still works.
+    assert _register(client, email).status_code == 202
+    assert len([item for item in mailer.sent if item["to"] == email]) == 1
+
+    async def past_the_pause():
+        from sqlalchemy import update
+
+        from nevo.auth.individual import RESEND_INTERVAL
+        from nevo.db.models.account import User
+        from nevo.db.models.auth import EmailConfirmation
+
+        async with sessions.begin() as session:
+            owner = select(User.id).where(User.email == email).scalar_subquery()
+            await session.execute(
+                update(EmailConfirmation)
+                .where(EmailConfirmation.user_id == owner)
+                .values(created_at=EmailConfirmation.created_at - RESEND_INTERVAL)
+            )
+
+    asyncio.run(past_the_pause())
+    again = _register(client, email)
+
+    assert again.status_code == 202
+    codes = [item for item in mailer.sent if item["to"] == email]
+    assert len(codes) == 2
+    verified = client.post(
+        "/api/v1/auth/verify-email", json={"email": email, "code": mailer.code_for(email)}
+    )
+    assert verified.status_code == 200, (first, verified.text)
+
+
+def test_signing_up_with_a_verified_address_tells_its_owner_once_approved(me, monkeypatch):
+    """ME-K21: the screen's 202 is unchanged; the owner's inbox gets the answer."""
+    from nevo.auth import individual
+    from nevo.notifications import me_copy
+    from nevo.ops.support_alerts import Throttle
+
+    client, mailer, _ = me
+    email = _address()
+    _register(client, email)
+    client.post("/api/v1/auth/verify-email", json={"email": email, "code": mailer.code_for(email)})
+    sent = len(mailer.sent)
+
+    # The wording is a draft until Lydia approves it: nothing goes out.
+    assert _register(client, email).status_code == 202
+    assert len(mailer.sent) == sent
+
+    monkeypatch.setattr(me_copy, "ALREADY_REGISTERED_APPROVED", True)
+    monkeypatch.setattr(individual, "_ALREADY_REGISTERED", Throttle(timedelta(hours=1)))
+    assert _register(client, email).status_code == 202
+    assert _register(client, email).status_code == 202  # within the hour: no second email
+
+    told = [item for item in mailer.sent[sent:] if item["to"] == email]
+    assert [item["subject"] for item in told] == [me_copy.ALREADY_REGISTERED_SUBJECT]
+    assert "already have one" in told[0]["text"]

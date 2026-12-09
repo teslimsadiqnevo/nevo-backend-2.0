@@ -2916,9 +2916,9 @@ def _join(names: list[str]) -> str:
 
 @router.get("/students/me/dashboard", response_model=StudentDashboardResponse)
 async def student_dashboard(
+    request: Request,
     principal: PrincipalDependency,
     session: DatabaseSession,
-    assignment_service: AssignmentServiceDependency,
 ) -> dict[str, object]:
     actor = await actor_user(session, principal)
     if actor.role != UserRole.STUDENT:
@@ -2942,7 +2942,11 @@ async def student_dashboard(
     individual = is_individual(actor)
     # An individual (/me) learner is never assigned anything, so they get no
     # assignments block at all - omitted, not empty (Yinka's contract point).
-    items = [] if individual else await assignments(principal, session, assignment_service)
+    # The service is fetched only for a school child: a /me learner has no
+    # assignments, and their home must not depend on it (S121).
+    items = (
+        [] if individual else await assignments(principal, session, get_assignment_service(request))
+    )
     due = [item for item in items if item["status"] != "completed"]
     progress = (
         await session.scalars(

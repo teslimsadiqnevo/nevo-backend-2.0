@@ -18,7 +18,6 @@ def test_the_dashboard_passes_assignments_every_dependency_it_needs():
         for name, p in inspect.signature(product_learning.assignments).parameters.items()
         if p.default is inspect.Parameter.empty
     ]
-    dashboard = inspect.signature(product_learning.student_dashboard).parameters
-    assert set(required) <= set(dashboard), required
+    assert required == ["principal", "session", "assignment_service"], required
     source = inspect.getsource(product_learning.student_dashboard)
-    assert f"await assignments({', '.join(required)})" in source
+    assert "await assignments(principal, session, get_assignment_service(request))" in source

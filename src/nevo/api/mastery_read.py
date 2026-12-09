@@ -21,12 +21,14 @@ No probability, score or percentage is returned by either.
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import Field
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
@@ -35,6 +37,7 @@ from nevo.api.response_models import CamelResponse
 from nevo.content_parsing.concept_names import readable_concept_name
 from nevo.db.models.account import Class, StudentClassEnrollment, User
 from nevo.db.models.frontend_support import Concept
+from nevo.db.models.mastery import StudentConceptLevelMastery
 from nevo.db.models.teacher_assignment import TeacherClassAssignment
 from nevo.mastery import read
 from nevo.transformation_metrics.service import REPORTING_FLOOR, WITHHELD_LABEL
@@ -241,4 +244,185 @@ async def year_group_concept_mastery(
         suppressed=False,
         at_level=dict(counts.at_level),
         not_yet=counts.not_yet,
+    )
+
+
+# D09d, Year Group Counts (S122). The shape agreed in
+# docs/plans/year_group_counts_shape.md, with Lydia's answers of 8 Dec.
+
+
+class YearGroupLevelCounts(CamelResponse):
+    knowing_and_understanding: int
+    application: int
+    analysis_and_evaluation: int
+    #: Children with data and no level reached yet ("Not yet at any level").
+    not_yet: int
+    #: Children for whom reading is likely in the way.
+    reading: int
+
+
+class YearGroupCountsRow(CamelResponse):
+    year_group: str
+    suppressed: bool
+    #: Absent on a withheld row: no number under the floor leaves (S37).
+    counts: YearGroupLevelCounts | None = None
+    #: The words drawn in a withheld row's cells.
+    withheld_label: str | None = None
+
+
+class ConceptYearGroupsRead(CamelResponse):
+    concept_id: UUID
+    concept_name: str
+    #: Every year group on the school's active classes, in natural order.
+    #: Empty when no child in any of them has data on the concept: the
+    #: screen's empty state, not a column of withheld rows.
+    rows: list[YearGroupCountsRow]
+
+
+class ReportConcept(CamelResponse):
+    concept_id: UUID
+    concept_name: str
+
+
+class ReportConceptsRead(CamelResponse):
+    #: Concepts at least one child in a year group has data on, by name.
+    concepts: list[ReportConcept]
+
+
+def _label(value: str) -> str:
+    return " ".join(value.split())
+
+
+def _natural(label: str) -> list[tuple[int, int | str]]:
+    """JSS 2 before JSS 10, and Primary before SS only by the letters."""
+
+    return [
+        (0, int(part)) if part.isdigit() else (1, part)
+        for part in re.split(r"(\d+)", label.casefold())
+        if part
+    ]
+
+
+async def _year_groups(session: AsyncSession, school_id: UUID) -> dict[str, tuple[str, set[UUID]]]:
+    """casefolded label -> (label as first written, its learners)."""
+
+    rows = (
+        await session.execute(
+            select(Class.year_group, User.id)
+            .outerjoin(StudentClassEnrollment, StudentClassEnrollment.class_id == Class.id)
+            .outerjoin(
+                User,
+                (User.id == StudentClassEnrollment.student_id) & (User.school_id == school_id),
+            )
+            .where(
+                Class.school_id == school_id,
+                Class.archived_at.is_(None),
+                Class.year_group.is_not(None),
+            )
+        )
+    ).all()
+    groups: dict[str, tuple[str, set[UUID]]] = {}
+    for raw, learner in rows:
+        label = _label(raw or "")
+        if label:
+            group = groups.setdefault(label.casefold(), (label, set()))[1]
+            if learner is not None:
+                group.add(learner)
+    return groups
+
+
+@router.get(
+    "/reports/concepts",
+    response_model=ReportConceptsRead,
+)
+async def report_concepts(
+    principal: PrincipalDependency, session: DatabaseSession
+) -> ReportConceptsRead:
+    """The concepts the year-group counts can be read on: the screen's picker."""
+
+    actor = await require_school_actor(session, principal, roles=STAFF_ROLES)
+    assert actor.school_id is not None
+    learners = {
+        learner
+        for _, group in (await _year_groups(session, actor.school_id)).values()
+        for learner in group
+    }
+    if not learners:
+        return ReportConceptsRead(concepts=[])
+    concepts = (
+        await session.scalars(
+            select(Concept).where(
+                Concept.school_id == actor.school_id,
+                Concept.id.in_(
+                    select(StudentConceptLevelMastery.concept_id).where(
+                        StudentConceptLevelMastery.student_id.in_(learners),
+                        StudentConceptLevelMastery.practice_count > 0,
+                    )
+                ),
+            )
+        )
+    ).all()
+    items = [
+        ReportConcept(concept_id=concept.id, concept_name=readable_concept_name(concept.name))
+        for concept in concepts
+    ]
+    return ReportConceptsRead(concepts=sorted(items, key=lambda item: item.concept_name.casefold()))
+
+
+@router.get(
+    "/reports/concepts/{concept_id}/year-groups",
+    response_model=ConceptYearGroupsRead,
+    response_model_exclude_none=True,
+)
+async def concept_year_groups(
+    concept_id: UUID, principal: PrincipalDependency, session: DatabaseSession
+) -> ConceptYearGroupsRead:
+    """Every year group's counts on one concept (D09d).
+
+    A child counts at every level they have reached; children with data and
+    none reached have their own column; reading counts the children it is
+    likely in the way for. A row with fewer than five children with data is
+    withheld, and once it shows every count shows.
+    """
+
+    actor = await require_school_actor(session, principal, roles=STAFF_ROLES)
+    concept = await session.get(Concept, concept_id)
+    if concept is None or concept.school_id != actor.school_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Not found")
+    assert actor.school_id is not None
+    groups = await _year_groups(session, actor.school_id)
+    reads = await read.read_learners(
+        session,
+        {learner for _, group in groups.values() for learner in group},
+        concepts=Concept.id == concept_id,
+    )
+    rows: list[YearGroupCountsRow] = []
+    anyone = False
+    for label, group in sorted(groups.values(), key=lambda item: _natural(item[0])):
+        counts = read.year_group_counts(
+            item for learner in group for item in reads.get(learner, [])
+        )
+        anyone = anyone or counts.learner_count > 0
+        if counts.learner_count < REPORTING_FLOOR:
+            rows.append(
+                YearGroupCountsRow(year_group=label, suppressed=True, withheld_label=WITHHELD_LABEL)
+            )
+            continue
+        rows.append(
+            YearGroupCountsRow(
+                year_group=label,
+                suppressed=False,
+                counts=YearGroupLevelCounts(
+                    knowing_and_understanding=counts.reached["knowing_and_understanding"],
+                    application=counts.reached["application"],
+                    analysis_and_evaluation=counts.reached["analysis_and_evaluation"],
+                    not_yet=counts.not_yet,
+                    reading=counts.reading_in_the_way,
+                ),
+            )
+        )
+    return ConceptYearGroupsRead(
+        concept_id=concept.id,
+        concept_name=readable_concept_name(concept.name),
+        rows=rows if anyone else [],
     )

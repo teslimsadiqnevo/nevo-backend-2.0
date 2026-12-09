@@ -418,3 +418,109 @@ def test_the_class_has_a_state_per_level_decided_here(me):
     }
     assert summary["reading"] == "support"
     assert _numbers(body) == []
+
+
+# D09d, year-group counts (S122, Lydia's answers of 8 Dec).
+
+
+def _another_year_group(sessions, admin_id, year_group, learners):
+    from nevo.db.models.account import Class, StudentClassEnrollment, User
+
+    async def run():
+        async with sessions.begin() as session:
+            admin = await session.get(User, admin_id)
+            children = [
+                User(
+                    school_id=admin.school_id,
+                    role="student",
+                    status="active",
+                    auth_method="pin",
+                    login_identifier=f"NV-{uuid.uuid4().hex[:6]}",
+                )
+                for _ in range(learners)
+            ]
+            school_class = Class(school_id=admin.school_id, name=year_group, year_group=year_group)
+            session.add_all([school_class, *children])
+            await session.flush()
+            session.add_all(
+                StudentClassEnrollment(class_id=school_class.id, student_id=child.id)
+                for child in children
+            )
+            return [child.id for child in children]
+
+    return asyncio.run(run())
+
+
+def test_every_year_group_is_a_row_counted_at_every_level_reached(me):
+    _, _, sessions = me
+    admin, children, concept = _school_with(sessions, learners=6, year_group="JSS 2")
+    _another_year_group(sessions, admin, "JSS 10", 2)
+    _another_year_group(sessions, admin, "jss 1", 0)
+    reached = (0.9, 2, 0, 3)
+    for child in children[:2]:
+        _levels(sessions, child, concept, {"knowledge": reached}, reading=0.1)
+    _levels(
+        sessions,
+        children[2],
+        concept,
+        {"knowledge": reached, "application": reached, "analysis": reached},
+        reading=0.9,
+    )
+    for child in children[3:6]:
+        _levels(sessions, child, concept, {"knowledge": (0.3, 0, 1, 2)})
+
+    body = _get(
+        sessions, f"/api/v1/reports/concepts/{concept}/year-groups", admin, "senco_admin"
+    ).json()
+
+    assert body["conceptId"] == str(concept)
+    assert [row["yearGroup"] for row in body["rows"]] == ["jss 1", "JSS 2", "JSS 10"]
+    jss1, jss2, jss10 = body["rows"]
+    assert jss2 == {
+        "yearGroup": "JSS 2",
+        "suppressed": False,
+        "counts": {
+            # The child at analysis counts in all three.
+            "knowingAndUnderstanding": 3,
+            "application": 1,
+            "analysisAndEvaluation": 1,
+            "notYet": 3,
+            "reading": 2,
+        },
+    }
+    for withheld in (jss1, jss10):
+        assert withheld == {
+            "yearGroup": withheld["yearGroup"],
+            "suppressed": True,
+            "withheldLabel": "Too few to report",
+        }
+
+
+def test_no_data_anywhere_is_the_empty_state_and_an_empty_picker(me):
+    _, _, sessions = me
+    admin, _, concept = _school_with(sessions, learners=6)
+
+    rows = _get(sessions, f"/api/v1/reports/concepts/{concept}/year-groups", admin, "senco_admin")
+    picker = _get(sessions, "/api/v1/reports/concepts", admin, "senco_admin")
+
+    assert rows.json()["rows"] == []
+    assert picker.json() == {"concepts": []}
+
+
+def test_the_picker_lists_concepts_a_child_has_data_on(me):
+    _, _, sessions = me
+    admin, children, concept = _school_with(sessions, learners=1)
+    _levels(sessions, children[0], concept, {"knowledge": (0.3, 0, 1, 2)})
+
+    body = _get(sessions, "/api/v1/reports/concepts", admin, "senco_admin").json()
+
+    assert [item["conceptId"] for item in body["concepts"]] == [str(concept)]
+    assert body["concepts"][0]["conceptName"]
+
+
+def test_a_child_cannot_read_year_group_counts(me):
+    _, _, sessions = me
+    _, children, concept = _school_with(sessions, learners=1)
+
+    for path in ("/api/v1/reports/concepts", f"/api/v1/reports/concepts/{concept}/year-groups"):
+        assert _get(sessions, path, children[0], "student").status_code == 403

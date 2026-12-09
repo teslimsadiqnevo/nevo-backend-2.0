@@ -345,3 +345,41 @@ def class_concepts(reads: dict[UUID, list[ConceptRead]]) -> list[ConceptRead]:
             )
         )
     return sorted(result, key=lambda item: item.concept_name.casefold())
+
+
+# D09d, the year-group counts screen (S122, Lydia's rulings of 8 Dec). Unlike
+# cohort_counts above, which counts each child once at their highest level:
+#
+#   level columns   a child counts at every level they have reached, so a
+#                   child at analysis is in all three ("reached").
+#   not yet         children with data and no level reached: their own
+#                   column, because they are the children who are stuck.
+#   reading         children for whom reading is likely in the way (`support`).
+#
+# "With data" is level evidence, as the floor counts it on the single
+# year-group read, so the two never disagree about whether a row shows.
+
+
+@dataclass(frozen=True)
+class YearGroupCounts:
+    learner_count: int
+    reached: dict[Level, int]
+    not_yet: int
+    reading_in_the_way: int
+
+
+def year_group_counts(reads: Iterable[ConceptRead]) -> YearGroupCounts:
+    """Counts over the children of one year group, each read on one concept."""
+
+    with_data = [item for item in reads if item.levels]
+    return YearGroupCounts(
+        learner_count=len(with_data),
+        reached={
+            level: sum(1 for item in with_data if item.levels.get(level) == "reached")
+            for level in LEVELS
+        },
+        not_yet=sum(
+            1 for item in with_data if not any(s == "reached" for s in item.levels.values())
+        ),
+        reading_in_the_way=sum(1 for item in with_data if item.reading == "support"),
+    )

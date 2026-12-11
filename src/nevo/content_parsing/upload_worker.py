@@ -160,6 +160,7 @@ class UploadParsingWorker:
                     parse_run_id=upload_id,
                     on_stage=note_stage,
                 )
+            await self._add_transfer_sets(parsed, actor_id)
             async with self.sessions.begin() as session:
                 job = await session.get(UploadJob, upload_id)
                 if job is None or job.parse_lease_token != token:
@@ -221,6 +222,29 @@ class UploadParsingWorker:
             with suppress(asyncio.CancelledError, Exception):
                 await heartbeat
         return True
+
+    async def _add_transfer_sets(self, parsed, actor_id: UUID) -> None:
+        """Real-world application sets, before the lesson reads ready. Never its failure."""
+
+        from nevo.ai_gateway.service import AiGatewayService
+        from nevo.core.config import get_settings
+
+        gateway = getattr(self.parser, "_ai_gateway", None)
+        lesson_id = getattr(parsed, "lesson_id", None)
+        if (
+            not get_settings().auto_transfer_sets_enabled
+            or not isinstance(gateway, AiGatewayService)
+            or lesson_id is None
+        ):
+            return
+        from nevo.content_parsing.transfer_sets import add_transfer_sets
+
+        try:
+            async with asyncio.timeout(5 * 60):
+                added = await add_transfer_sets(self.sessions, gateway, lesson_id, actor_id)
+            logger.info("Transfer sets added lesson=%s sets=%s", lesson_id, added)
+        except Exception:
+            logger.warning("Transfer sets not added lesson=%s", lesson_id, exc_info=True)
 
     async def _release(self, upload_id: UUID, token: UUID):
         async with self.sessions.begin() as session:

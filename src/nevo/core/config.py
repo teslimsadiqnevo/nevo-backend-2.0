@@ -95,6 +95,14 @@ class Settings(BaseSettings):
     level_mastery_collection_me: bool = Field(
         default=False, validation_alias="LEVEL_MASTERY_COLLECTION_ME"
     )
+    #: Write the four-part real-world application set for each concept as a
+    #: lesson is prepared (nevo.content_parsing.transfer_sets), instead of
+    #: only when a teacher asks for it. One model call per concept, at most
+    #: eight a lesson. Pending teacher approval in a school, as before;
+    #: delivered on /me, where the lesson stands signed off by its learner.
+    auto_transfer_sets_enabled: bool = Field(
+        default=False, validation_alias="AUTO_TRANSFER_SETS_ENABLED"
+    )
     #: /me, Phase 1. Opens individual registration and email verification.
     #: Off until Lydia has approved the verification email copy in
     #: nevo.notifications.me_copy - with it off, no individual account can be

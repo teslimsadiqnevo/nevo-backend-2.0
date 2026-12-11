@@ -81,7 +81,7 @@ async def add_transfer_sets(
 
     limit = asyncio.Semaphore(CONCURRENCY)
 
-    async def one(concept, parts):
+    async def one(concept: Any, parts: list[Any]) -> tuple[UUID, list[dict[str, Any]] | None]:
         async with limit:
             try:
                 return concept.id, await _generate(gateway, lesson, concept, parts, actor_id)
@@ -101,7 +101,9 @@ async def add_transfer_sets(
     return await _store(sessions, lesson_id, sets)
 
 
-async def _generate(gateway, lesson, concept, parts, actor_id: UUID) -> list[dict[str, Any]]:
+async def _generate(
+    gateway: Any, lesson: Any, concept: Any, parts: list[Any], actor_id: UUID
+) -> list[dict[str, Any]]:
     from nevo.content_parsing.concept_names import readable_concept_name
     from nevo.content_parsing.depth import _json_payload
     from nevo.domain.ai_gateway.entities import AiGenerationRequest
@@ -147,7 +149,11 @@ async def _generate(gateway, lesson, concept, parts, actor_id: UUID) -> list[dic
     return questions
 
 
-async def _store(sessions, lesson_id: UUID, sets) -> int:
+async def _store(
+    sessions: async_sessionmaker[AsyncSession],
+    lesson_id: UUID,
+    sets: list[tuple[UUID, list[dict[str, Any]]]],
+) -> int:
     from nevo.lesson_review import repositories
 
     async with sessions.begin() as session:

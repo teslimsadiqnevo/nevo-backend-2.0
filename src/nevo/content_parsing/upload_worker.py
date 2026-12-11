@@ -223,7 +223,7 @@ class UploadParsingWorker:
                 await heartbeat
         return True
 
-    async def _add_transfer_sets(self, parsed, actor_id: UUID) -> None:
+    async def _add_transfer_sets(self, parsed: object, actor_id: UUID) -> None:
         """Real-world application sets, before the lesson reads ready. Never its failure."""
 
         from nevo.ai_gateway.service import AiGatewayService

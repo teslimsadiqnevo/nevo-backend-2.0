@@ -1,8 +1,10 @@
+import logging
 import re
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid4
 
+from nevo.consent import cross_border
 from nevo.consent.errors import (
     ConsentAlreadyGivenError,
     ConsentError,
@@ -57,6 +59,7 @@ PARENT_CONSENT_LIFETIME = timedelta(days=30)
 #: come from your school again" (S42). Lydia's L108, 1 Dec: data processing
 #: alone at activation; the transfer is asked as its own request.
 DEFAULT_REQUESTED_CONSENT = frozenset({ConsentType.DATA_PROCESSING})
+logger = logging.getLogger(__name__)
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -189,7 +192,7 @@ class ConsentService:
 
         withdraw_token, withdraw_digest = self._token_service.issue()
         withdraw_url = parent_withdraw_url(self._public_base_url, token=withdraw_token)
-        return await self._repository.complete_parent_request(
+        completion = await self._repository.complete_parent_request(
             token_digest=self._token_service.digest(token),
             withdraw_token_digest=withdraw_digest if withdraw_url else None,
             withdraw_url=withdraw_url,
@@ -200,6 +203,37 @@ class ConsentService:
             parent_name=parent_name,
             notice_version=NOTICE_VERSION,
         )
+        if completion is not None and ConsentType.DATA_PROCESSING in completion.confirmed_types:
+            await self._ask_cross_border(completion)
+        return completion
+
+    async def _ask_cross_border(self, completion: ParentConsentCompletion) -> None:
+        """S65: the cross-border question, as its own link, once data processing is given.
+
+        Never allowed to fail the parent's answer, which is already recorded:
+        a request that could not be queued is logged, and the school can send
+        it by hand. Off until Lydia gives the email's words (cross_border).
+        """
+
+        if not cross_border.REQUEST_ON:
+            return
+        try:
+            origin = await self._repository.request_origin(completion.invitation_id)
+            if origin is None:
+                return
+            school_id, requested_by = origin
+            await self.resend_parent_consent(
+                ConsentActor(user_id=requested_by, school_id=school_id),
+                student_id=completion.student_id,
+                parent_link_id=completion.parent_link_id,
+                consent_type=ConsentType.CROSS_BORDER_TRANSFER,
+            )
+        except ConsentAlreadyGivenError:
+            return
+        except Exception:
+            logger.exception(
+                "Cross-border request not queued after consent %s", completion.invitation_id
+            )
 
     async def parent_invitation(
         self,

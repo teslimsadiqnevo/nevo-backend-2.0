@@ -593,6 +593,19 @@ class SqlAlchemyContentParsingRepository:
                     )
                     .values(module_id=module_row.id)
                 )
+            if school_id is None:
+                # A /me learner's own lesson: the safety check approves its
+                # versions, there being no teacher to (ME-K24, Lydia 10 Dec).
+                from nevo.me.own_versions import approve_own_versions
+
+                await session.flush()
+                approve_own_versions(
+                    await session.scalars(
+                        select(LessonSegment).where(LessonSegment.lesson_id == lesson_id)
+                    ),
+                    requested_by_user_id,
+                    datetime.now(UTC),
+                )
             from nevo.harness import trace
 
             trace.lesson_prepared(

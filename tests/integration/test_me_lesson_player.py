@@ -283,3 +283,39 @@ def test_a_learner_can_say_when_they_leave_and_come_back(me):
     assert away.json()["state"] == "away"
     assert back.status_code == 200, back.json()
     assert back.json()["state"] == "returned"
+
+
+def test_an_own_lessons_versions_are_approved_by_the_safety_check(me):
+    """ME-K24 (Lydia, 10 Dec): no teacher on /me, so the screen's pass is the approval."""
+    from nevo.ai_gateway.safety import POLICY_VERSION
+    from nevo.db.models.content import LessonSegment
+
+    client, mailer, sessions = me
+    email, auth = _signed_in(client, mailer)
+    lesson_id, segment_id, _ = _seed_lesson(sessions, email)
+    rewrite = {"reviewStatus": "pending", "safetyPolicyVersion": POLICY_VERSION}
+
+    async def give_versions():
+        async with sessions.begin() as session:
+            segment = await session.get(LessonSegment, segment_id)
+            segment.depth_variants = {
+                "simplified": {**rewrite, "body": "Water moves through a thin skin."},
+                "expanded": {
+                    **rewrite,
+                    "body": "Osmosis is the movement of water across a membrane, "
+                    "from where there is more water to where there is less.",
+                },
+            }
+
+    asyncio.run(give_versions())
+    before = client.get(f"/api/v1/lessons/{lesson_id}", headers=auth).json()
+    started = client.post(f"/api/v1/lessons/{lesson_id}/session", headers=auth, json={})
+    after = client.get(f"/api/v1/lessons/{lesson_id}", headers=auth).json()
+
+    def versions(body):
+        variants = body["segments"][0].get("depthVariants") or {}
+        return {key for key in ("simplified", "expanded") if variants.get(key)}
+
+    assert started.status_code == 201, started.json()
+    assert versions(before) == set()
+    assert versions(after) == {"simplified", "expanded"}

@@ -854,6 +854,19 @@ class SqlAlchemyConsentRepository:
             }
         return [_rights_log_entry(*row) for row in rows], int(total or 0), by_status
 
+    async def request_origin(self, invitation_id: UUID) -> tuple[UUID, UUID] | None:
+        async with self._sessions() as session:
+            row = (
+                await session.execute(
+                    select(
+                        ConsentInvitation.school_id, ConsentInvitation.requested_by_user_id
+                    ).where(ConsentInvitation.id == invitation_id)
+                )
+            ).first()
+        if row is None or row[0] is None or row[1] is None:
+            return None
+        return row[0], row[1]
+
     async def has_confirmed_consent(
         self,
         *,

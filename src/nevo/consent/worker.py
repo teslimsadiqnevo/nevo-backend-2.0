@@ -7,8 +7,14 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from nevo.consent import cross_border
 from nevo.db.models.account import User
-from nevo.db.models.consent import ConsentInvitation, ConsentNotificationOutbox
+from nevo.db.models.consent import (
+    ConsentInvitation,
+    ConsentInvitationItem,
+    ConsentNotificationOutbox,
+)
+from nevo.domain.accounts.vocabulary import ConsentType
 from nevo.domain.consent.vocabulary import (
     ConsentDeliveryStatus,
     ConsentNotificationKind,
@@ -179,24 +185,37 @@ class ConsentDeliveryWorker:
         claimed = await self._claim()
         if claimed is None:
             return False
-        outbox_id, _method, destination, consent_url, kind, child_name, expires_at = claimed
+        (
+            outbox_id,
+            _method,
+            destination,
+            consent_url,
+            kind,
+            child_name,
+            expires_at,
+            cross_border_ask,
+        ) = claimed
         is_receipt = kind is ConsentNotificationKind.RECEIPT
-        message = (
-            receipt_message(consent_url)
-            if is_receipt
-            else consent_message(consent_url, child_name, expires_at)
-        )
-        try:
-            await self._email.send(
-                to=destination,
-                subject=RECEIPT_SUBJECT if is_receipt else EMAIL_SUBJECT,
-                text=message,
-                html=(
-                    receipt_html(consent_url)
-                    if is_receipt
-                    else consent_html(consent_url, child_name, expires_at)
-                ),
+        if is_receipt:
+            subject = RECEIPT_SUBJECT
+            message = receipt_message(consent_url)
+            html = receipt_html(consent_url)
+        elif cross_border_ask:
+            expiry = expiry_line(expires_at)
+            subject = cross_border.SUBJECT
+            message = cross_border.text(consent_url, child_name, expiry)
+            html = render_email(
+                heading=cross_border.HEADING,
+                paragraphs=cross_border.paragraphs(child_name),
+                cta=(cross_border.CTA, consent_url),
+                footnote=cross_border.footnote(expiry),
             )
+        else:
+            subject = EMAIL_SUBJECT
+            message = consent_message(consent_url, child_name, expires_at)
+            html = consent_html(consent_url, child_name, expires_at)
+        try:
+            await self._email.send(to=destination, subject=subject, text=message, html=html)
         except Exception as error:
             await self._failed(outbox_id, error)
         else:
@@ -219,6 +238,7 @@ class ConsentDeliveryWorker:
             ConsentNotificationKind,
             str | None,
             datetime | None,
+            bool,
         ]
         | None
     ):
@@ -258,6 +278,17 @@ class ConsentDeliveryWorker:
                 )
             ).first()
             child_name, expires_at = named if named is not None else (None, None)
+            # A link asks one thing (S42). The cross-border question has its
+            # own words, since the data-processing email's promise is untrue
+            # for it (S65, nevo.consent.cross_border).
+            asks = set(
+                await session.scalars(
+                    select(ConsentInvitationItem.consent_type).where(
+                        ConsentInvitationItem.invitation_id == record.invitation_id
+                    )
+                )
+            )
+            cross_border = asks == {ConsentType.CROSS_BORDER_TRANSFER}
             return (
                 record.id,
                 record.contact_method,
@@ -266,6 +297,7 @@ class ConsentDeliveryWorker:
                 record.kind,
                 child_name,
                 expires_at,
+                cross_border,
             )
 
     async def _sent(self, outbox_id: UUID) -> None:

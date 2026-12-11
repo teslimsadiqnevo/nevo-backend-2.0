@@ -106,6 +106,12 @@ class MemoryConsentRepository:
             expires_at=draft.expires_at,
         )
 
+    async def request_origin(self, invitation_id: UUID) -> tuple[UUID, UUID] | None:
+        for draft in self.requests.values():
+            if draft.invitation_id == invitation_id:
+                return draft.school_id, draft.requested_by_user_id
+        return None
+
     async def complete_parent_request(
         self,
         *,

@@ -1912,6 +1912,26 @@ async def _resume_point(
     }
 
 
+async def _approve_own_versions(session: DatabaseSession, actor: User, lesson_id: UUID) -> None:
+    """ME-K24 for lessons stored before it, or versions written since the upload.
+
+    New uploads are approved when they are saved; this catches the rest when
+    the learner opens their own lesson. It changes nothing the safety screen
+    did not pass (see nevo.me.own_versions), and nothing on a school lesson.
+    """
+
+    from nevo.me.own_versions import approve_own_versions
+
+    lesson = await session.get(Lesson, lesson_id)
+    if lesson is None or lesson.school_id is not None or lesson.created_by_user_id != actor.id:
+        return
+    segments = await session.scalars(
+        select(LessonSegment).where(LessonSegment.lesson_id == lesson_id).with_for_update()
+    )
+    if approve_own_versions(segments, actor.id, datetime.now(UTC)):
+        await session.flush()
+
+
 @router.post(
     "/lessons/{lesson_id}/session",
     response_model=LessonSessionResponse,
@@ -1950,6 +1970,8 @@ async def start_lesson_session(
     if actor.role != UserRole.STUDENT:
         raise HTTPException(status_code=403, detail="Student account required")
     await session.refresh(actor, with_for_update={"key_share": True})
+    if is_individual(actor):
+        await _approve_own_versions(session, actor, lesson_id)
     progress = await session.scalar(
         select(LessonProgress).where(
             LessonProgress.student_id == actor.id,

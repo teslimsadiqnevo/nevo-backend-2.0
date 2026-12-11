@@ -127,6 +127,10 @@ class ConsentRepository(Protocol):
         consent_type: ConsentType,
     ) -> bool: ...
 
+    async def request_origin(self, invitation_id: UUID) -> tuple[UUID, UUID] | None:
+        """The (school_id, requested_by_user_id) of a parent request, if it exists."""
+        ...
+
     async def consent_status(
         self,
         *,

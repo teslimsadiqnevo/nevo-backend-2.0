@@ -76,6 +76,9 @@ SHARED_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", f"{API_PREFIX}/students/me/dashboard"),
         ("GET", f"{API_PREFIX}/lessons"),
         ("GET", f"{API_PREFIX}/students/me/onboarding"),
+        # Answered from the learner's own consent (adult: not required;
+        # under eighteen: their guardian's), never the school record.
+        ("GET", f"{API_PREFIX}/students/me/consent-gate"),
         # The onboarding assessment's results, which set the baseline band.
         ("POST", "/api/baseline/trials"),
         ("POST", "/api/baseline/submit"),

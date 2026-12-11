@@ -57,6 +57,8 @@ def me(monkeypatch):
     from nevo.api.application_attention import router as attention_router
     from nevo.api.auth import router as auth_router
     from nevo.api.billing import router as billing_router
+    from nevo.api.consent import get_consent_service
+    from nevo.api.consent import router as consent_router
     from nevo.api.dependencies import database_session
     from nevo.api.frontend_unblockers import router as unblockers_router
     from nevo.api.guardian_consent import router as guardian_router
@@ -103,6 +105,10 @@ def me(monkeypatch):
     app.include_router(me_calibration_router)
     app.include_router(mastery_router)
     app.include_router(attention_router)
+    app.include_router(consent_router)
+    # The school consent service is never consulted for a /me learner.
+    app.dependency_overrides[get_consent_service] = lambda: None
+    app.state.db_sessions = sessions
     app.state.mastery_service = build_mastery_service(sessions)
     app.state.auth_service = build_auth_service(sessions, AuthSettings())
     app.state.email_delivery = mailer
@@ -428,3 +434,31 @@ def test_a_me_learner_can_change_their_password(me):
         json={"email": email, "password": "another long passphrase"},
     )
     assert signed_in.status_code == 200
+
+
+def test_the_consent_gate_answers_a_me_learner_from_their_own_consent(me):
+    """An adult needs nobody's consent; one under eighteen waits on a guardian.
+
+    The school answer (no consent record) said every /me learner was blocked.
+    """
+    client, mailer, _ = me
+
+    def gate(born):
+        email = _address()
+        _register(client, email, born=born)
+        token = client.post(
+            "/api/v1/auth/verify-email", json={"email": email, "code": mailer.code_for(email)}
+        ).json()["accessToken"]
+        return client.get(
+            "/api/v1/students/me/consent-gate", headers={"Authorization": f"Bearer {token}"}
+        )
+
+    adult = gate(date(2001, 5, 1))
+    minor = gate(date(date.today().year - 15, 1, 1))
+
+    assert adult.status_code == 200, adult.json()
+    assert adult.json()["granted"] is True and adult.json()["blocked"] is False
+    assert adult.json()["notRequired"] is True
+    assert minor.status_code == 200, minor.json()
+    assert minor.json()["blocked"] is True and minor.json()["status"] == "not_sent"
+    assert "notRequired" not in minor.json()

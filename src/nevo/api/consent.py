@@ -5,10 +5,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
-from nevo.api.dependencies import DatabaseSession
+from nevo.api.dependencies import DatabaseSession, get_session_factory
 from nevo.api.permissions import RequireAnyScope, RequireScope
 from nevo.consent.errors import (
     ConsentAlreadyGivenError,
@@ -49,6 +50,7 @@ from nevo.domain.consent.entities import (
     QueuedParentConsentRequest,
 )
 from nevo.domain.consent.vocabulary import (
+    REQUIRED_LEARNING_CONSENT,
     AgeCheckState,
     ConsentConfirmationSource,
     ConsentDeliveryStatus,
@@ -462,6 +464,9 @@ class ConsentGateResponse(BaseModel):
     blocked: bool = Field(description="True unless required processing consent is confirmed.")
     required_type: ConsentType
     status: ConsentStatus
+    #: /me only: true for an adult, who needs nobody's consent. Left out for
+    #: a school learner and for a /me learner under eighteen.
+    not_required: bool | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @classmethod
     def from_gate(cls, gate: ConsentGate) -> "ConsentGateResponse":
@@ -871,12 +876,51 @@ async def parent_rights_log(
 async def my_consent_gate(
     principal: PrincipalDependency,
     service: ConsentServiceDependency,
+    request: Request,
 ) -> ConsentGateResponse:
+    """Whether this learner's required consent is in place.
+
+    A /me learner has no school consent record: an adult needs nobody's
+    consent, and one under eighteen has a guardian's (GET /me/consent). Asked
+    here, the school answer would have said every /me learner was blocked, so
+    a /me learner is answered from their own consent instead.
+    """
+
+    if principal.account_type == "individual":
+        # Opened only here, so a school learner's gate never needs a database
+        # session of its own: theirs is read through the consent service.
+        async with get_session_factory(request)() as session:
+            return await _individual_gate(session, principal.user_id)
     try:
         gate = await service.student_gate(principal)
     except ConsentError as error:
         raise public_consent_error(error) from error
     return ConsentGateResponse.from_gate(gate)
+
+
+async def _individual_gate(session: AsyncSession, user_id: UUID) -> ConsentGateResponse:
+    from nevo.consent import guardian
+    from nevo.db.models.account import User
+
+    learner = await session.get(User, user_id)
+    if learner is None or learner.role.value != "student":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail={"code": "student_required"})
+    view = await guardian.consent_view(session, learner)
+    granted = view.state in {"not_required", "granted"}
+    return ConsentGateResponse(
+        student_id=learner.id,
+        granted=granted,
+        blocked=not granted,
+        required_type=REQUIRED_LEARNING_CONSENT,
+        status=(
+            ConsentStatus.CONFIRMED
+            if granted
+            else ConsentStatus.PENDING
+            if view.guardian_contact
+            else ConsentStatus.NOT_SENT
+        ),
+        not_required=True if view.state == "not_required" else None,
+    )
 
 
 async def require_learning_consent(

@@ -26,6 +26,7 @@ from nevo.domain.accounts.vocabulary import AuthMethod, UserRole, UserStatus
 from nevo.notifications import me_copy
 from nevo.notifications.branding import render_email
 from nevo.notifications.email import EmailDeliveryUnavailableError, ResendEmailDelivery
+from nevo.notifications.links import me_sign_in_url
 from nevo.ops.support_alerts import Throttle
 
 CODE_DIGITS = 6
@@ -198,14 +199,18 @@ async def _tell_the_address_in_use(session: AsyncSession, request: Request, user
     mailer = getattr(request.app.state, "email_delivery", None)
     if not isinstance(mailer, ResendEmailDelivery):
         return
+    sign_in = me_sign_in_url(mailer.frontend_base_url)
     try:
         await mailer.send(
             to=str(user.email),
             subject=me_copy.ALREADY_REGISTERED_SUBJECT,
-            text=me_copy.already_registered_text(first_name=user.first_name),
+            text=me_copy.already_registered_text(first_name=user.first_name, sign_in_url=sign_in),
             html=render_email(
                 heading=me_copy.ALREADY_REGISTERED_SUBJECT,
                 paragraphs=me_copy.already_registered_paragraphs(first_name=user.first_name),
+                cta=(me_copy.ALREADY_REGISTERED_CTA, sign_in),
+                footnote=me_copy.ALREADY_REGISTERED_FOOTNOTE,
+                preheader="You already have an account. Sign in, or set a new password.",
             ),
         )
     except EmailDeliveryUnavailableError:

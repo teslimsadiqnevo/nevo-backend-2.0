@@ -383,7 +383,11 @@ def test_signing_up_with_a_verified_address_tells_its_owner(me, monkeypatch):
 
     told = [item for item in mailer.sent[sent:] if item["to"] == email]
     assert [item["subject"] for item in told] == [me_copy.ALREADY_REGISTERED_SUBJECT]
-    assert "already have one" in told[0]["text"]
+    # Lydia's wording, with the way in: the button's link is in the text too.
+    assert told[0]["text"].startswith("Hello")
+    assert "You already have a Nevo account with this email address" in told[0]["text"]
+    assert "/me/sign-in" in told[0]["text"]
+    assert "someone tried" not in told[0]["text"]
 
 
 def test_the_code_screen_is_told_how_long_to_count_down(me):

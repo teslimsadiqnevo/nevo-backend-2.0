@@ -33,25 +33,39 @@ def verify_text(*, first_name: str | None, code: str, minutes: int) -> str:
 
 # -- Signing up with an address already in use (ME-K21) ----------------------
 
-#: DRAFT, not on Lydia's sheet yet. Switched on by Teslim on 10 Dec so a
-#: sign-up with a registered address is answered at all; the wording is
-#: replaced with hers when she replies (asked 9 Dec). False stops every send.
+#: Lydia's wording (10 Dec): it opens with the likely reason (they forgot
+#: they signed up), not with "someone tried", which reads as a break-in, and
+#: the sign-in button is the email's whole job. False stops every send.
 ALREADY_REGISTERED_APPROVED = True
 
 ALREADY_REGISTERED_SUBJECT = "You already have a Nevo account"
+ALREADY_REGISTERED_CTA = "Sign in"
+ALREADY_REGISTERED_FOOTNOTE = (
+    "If this was not you, nothing on your account has changed and you can ignore this email."
+)
 
 
 def already_registered_paragraphs(*, first_name: str | None) -> list[str]:
     return [
-        f"Hello {first_name or 'there'}, someone tried to create a Nevo account with this "
-        "email address, but you already have one. You can sign in with your password, or "
-        "choose Forgot password on the sign-in page to set a new one.",
-        "If this was not you, you can ignore this email. Nothing about your account has changed.",
+        f"Hello {first_name or 'there'},",
+        "You already have a Nevo account with this email address, so we could not "
+        "create a new one.",
+        "Sign in with your password, or choose Forgot password on the sign-in page to "
+        "set a new one.",
     ]
 
 
-def already_registered_text(*, first_name: str | None) -> str:
-    return "\n\n".join(already_registered_paragraphs(first_name=first_name)) + "\n"
+def already_registered_text(*, first_name: str | None, sign_in_url: str) -> str:
+    return (
+        "\n\n".join(
+            [
+                *already_registered_paragraphs(first_name=first_name),
+                f"{ALREADY_REGISTERED_CTA}: {sign_in_url}",
+                ALREADY_REGISTERED_FOOTNOTE,
+            ]
+        )
+        + "\n"
+    )
 
 
 # -- Guardian consent ---------------------------------------------------------

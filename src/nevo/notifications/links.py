@@ -96,6 +96,15 @@ def me_tiers_url(base_url: str) -> str:
     return _url(base_url, ME_TIERS_PATH)
 
 
+#: The /me sign-in page. Checked live on 10 Dec: /me/sign-in answers, while
+#: /login and /sign-in are 404 on nevolearning.com.
+ME_SIGN_IN_PATH = "/me/sign-in"
+
+
+def me_sign_in_url(base_url: str) -> str:
+    return _url(base_url, ME_SIGN_IN_PATH)
+
+
 def parent_withdraw_url(base_url: str, *, token: str) -> str | None:
     """The withdraw link's page, or None while the app's route is unconfirmed."""
 

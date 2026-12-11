@@ -260,16 +260,19 @@ class ContentParsingService:
             # is what the record can point at.
             upload_id=str(parse_run_id) if parse_run_id else None,
         )
-        source_checked_by_chunk = (
-            isinstance(self._ai_gateway, AiGatewayService)
-            and self._ai_gateway.safety_guard._policy_v2
-        )
+        from nevo.me import safety as me_safety
+
+        individual = me_safety.for_individual(request.source_metadata)
+        source_checked_by_chunk = isinstance(
+            self._ai_gateway, AiGatewayService
+        ) and self._ai_gateway.safety_guard.uses_v2(individual=individual)
         if isinstance(self._ai_gateway, AiGatewayService) and not source_checked_by_chunk:
             await self._ai_gateway.check_content(
                 source,
                 requester_user_id=requested_by_user_id,
                 phase="lesson_source",
                 lesson_context=lesson_safety_context,
+                individual=individual,
             )
         missing_pages = _missing_text_pages(source)
         source, navigation_pages = _without_contents_pages(source)
@@ -291,6 +294,7 @@ class ContentParsingService:
                         lesson_context=lesson_safety_context.model_copy(
                             update={"section_id": f"source-chunk-{index}"}
                         ),
+                        individual=individual,
                     )
                     return None
                 except SafetyBlocked as error:

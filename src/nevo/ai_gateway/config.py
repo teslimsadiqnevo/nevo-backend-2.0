@@ -24,6 +24,12 @@ class AiGatewaySettings(BaseSettings):
     #: it doubles the checker calls on lesson material, so turning v2
     #: on must not quietly turn a second bill on with it.
     safety_policy_v2_shadow: bool = Field(default=False, validation_alias="SAFETY_POLICY_V2_SHADOW")
+    #: v2 for a /me learner's own upload only (11 Dec). Schools stay on v1
+    #: until v2 has its staged acceptance run and Lydia's sign-off; a /me
+    #: source has no school to review it, and v1 refuses the whole file for
+    #: one passage (a group-work cover page of names and matric numbers),
+    #: where v2 plus Lydia's ruling A releases the rest with that part named.
+    safety_policy_v2_me: bool = Field(default=False, validation_alias="SAFETY_POLICY_V2_ME")
     anthropic_api_key: SecretStr | None = None
     anthropic_model: str = "claude-haiku-4-5"
     anthropic_sonnet_model: str = "claude-sonnet-5"

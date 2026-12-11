@@ -93,6 +93,7 @@ class AiGatewayService:
         student_id: UUID | None = None,
         phase="source",
         lesson_context=None,
+        individual: bool = False,
     ):
         context = await self._calls.resolve_context(
             requester_user_id=requester_user_id, student_id=student_id
@@ -102,7 +103,13 @@ class AiGatewayService:
             pseudonym=self._privacy.pseudonym(student_id or requester_user_id),
             sensitive_terms=context.sensitive_terms,
         )
-        await self._safety.check(safe, phase=phase, context=context, lesson_context=lesson_context)
+        await self._safety.check(
+            safe,
+            phase=phase,
+            context=context,
+            lesson_context=lesson_context,
+            **({"individual": True} if individual else {}),
+        )
         return context
 
     @property

@@ -321,6 +321,7 @@ class ContentSafetyGuard:
         client=None,
         policy_v2=False,
         shadow_v2=False,
+        policy_v2_me=False,
     ):
         self._key, self._base, self._model, self._version = (
             api_key,
@@ -331,11 +332,19 @@ class ContentSafetyGuard:
         self._sessions, self._client = sessions, client
         self._policy_v2 = policy_v2
         self._shadow_v2 = shadow_v2 and not policy_v2
+        self._policy_v2_me = policy_v2_me
         self._semaphore = asyncio.Semaphore(4)
 
     @property
     def configured(self):
         return bool(self._key)
+
+    def uses_v2(self, *, individual: bool = False) -> bool:
+        """Whether lesson material is judged by v2: everyone's, or only /me's."""
+        return bool(
+            getattr(self, "_policy_v2", False)
+            or (individual and getattr(self, "_policy_v2_me", False))
+        )
 
     async def check(
         self,
@@ -345,12 +354,13 @@ class ContentSafetyGuard:
         context=None,
         image=None,
         lesson_context: LessonSafetyContext | None = None,
+        individual: bool = False,
     ):
         if not self.configured:
             raise SafetyUnavailable()
         if not isinstance(text, str) or len(text) > 1_000_000:
             raise SafetyUnavailable()
-        use_v2 = self._policy_v2 and self._is_v2_lesson_material(phase)
+        use_v2 = self.uses_v2(individual=individual) and self._is_v2_lesson_material(phase)
         # A flat 30s covered connect, read and write alike, including on the
         # image phases, which carry a megabyte and a half of PNG as base64.
         # Pushing that in 30s needs a fast uplink and often did not have one:
@@ -399,7 +409,7 @@ class ContentSafetyGuard:
                             operation=f"safety_{phase}",
                             retry_number=1,
                             headers=self._headers(),
-                            json=self._payload(content, phase),
+                            json=self._payload(content, phase, use_v2=use_v2),
                             timeout=request_timeout,
                         )
                     else:
@@ -415,7 +425,7 @@ class ContentSafetyGuard:
                                 operation=f"safety_{phase}",
                                 retry_number=1,
                                 headers=self._headers(),
-                                json=self._payload(content, phase),
+                                json=self._payload(content, phase, use_v2=use_v2),
                             )
                 response.raise_for_status()
                 body = response.json()
@@ -466,7 +476,7 @@ class ContentSafetyGuard:
                     reason=getattr(decision, "reason", "") or "",
                     input_hash=hashlib.sha256(chunk.encode()).hexdigest(),
                     prompt_hash=hashlib.sha256(
-                        self._payload(content, phase)["system"].encode()
+                        self._payload(content, phase, use_v2=use_v2)["system"].encode()
                     ).hexdigest(),
                     chunk_index=chunk_index,
                     chunk_count=len(chunks),
@@ -668,7 +678,7 @@ class ContentSafetyGuard:
                 return phase[len(prefix) :].split(".", 1)[0] in self.V2_EXTRA_LESSON_PROMPTS
         return False
 
-    def _payload(self, content, phase):
+    def _payload(self, content, phase, *, use_v2=None):
         phase_policy = ""
         if self._is_lesson_material(phase):
             phase_policy = (
@@ -691,7 +701,8 @@ class ContentSafetyGuard:
                 "block instructions that direct a child to perform a genuinely hazardous act, "
                 "even if another sentence contains a warning."
             )
-        use_v2 = getattr(self, "_policy_v2", False) and self._is_v2_lesson_material(phase)
+        if use_v2 is None:
+            use_v2 = getattr(self, "_policy_v2", False) and self._is_v2_lesson_material(phase)
         system = (SAFETY_INSTRUCTION_V2 if use_v2 else SAFETY_INSTRUCTION) + phase_policy
         if use_v2:
             system += (
@@ -811,4 +822,5 @@ def safety_from_settings(settings, *, sessions=None):
         sessions=sessions,
         policy_v2=getattr(settings, "safety_policy_v2_enabled", False),
         shadow_v2=getattr(settings, "safety_policy_v2_shadow", False),
+        policy_v2_me=getattr(settings, "safety_policy_v2_me", False),
     )

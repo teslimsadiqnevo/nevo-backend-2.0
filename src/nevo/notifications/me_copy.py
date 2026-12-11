@@ -12,6 +12,9 @@ field, the waiting screen, the 14-day message, the refusals, the locked
 progress screen, calibration) are the app's, built from the same sheet.
 """
 
+from dataclasses import dataclass
+from typing import Literal
+
 APPROVED = True
 
 # -- Identity ---------------------------------------------------------------
@@ -56,15 +59,118 @@ def already_registered_paragraphs(*, first_name: str | None) -> list[str]:
 
 
 def already_registered_text(*, first_name: str | None, sign_in_url: str) -> str:
-    return (
-        "\n\n".join(
-            [
-                *already_registered_paragraphs(first_name=first_name),
-                f"{ALREADY_REGISTERED_CTA}: {sign_in_url}",
-                ALREADY_REGISTERED_FOOTNOTE,
-            ]
+    return already_registered_email("me", first_name=first_name).text(sign_in_url)
+
+
+#: Which account already holds the address, for the email that answers it.
+#: Lydia's wording is the "me" one; the others are DRAFT variants of it (11
+#: Dec), sent now and hers to confirm. Each keeps her shape: the likely reason
+#: first, then the way in, with a button to the right sign-in page.
+AlreadyRegisteredKind = Literal[
+    "me", "school_staff", "staff_invited", "parent", "school_child", "closed"
+]
+
+#: Said to anyone whose account belongs to a school or a family: the /me
+#: account they were trying to make needs an address of its own.
+_DIFFERENT_ADDRESS = (
+    "To use Nevo on your own as well, sign up again with a different email address."
+)
+
+
+@dataclass(frozen=True)
+class AlreadyRegisteredEmail:
+    subject: str
+    paragraphs: list[str]
+    #: The button's label, or None where there is no page to send them to.
+    cta: str | None
+    footnote: str = ALREADY_REGISTERED_FOOTNOTE
+    preheader: str = "You already have an account. Sign in, or set a new password."
+
+    def text(self, sign_in_url: str | None) -> str:
+        lines = list(self.paragraphs)
+        if self.cta and sign_in_url:
+            lines.append(f"{self.cta}: {sign_in_url}")
+        lines.append(self.footnote)
+        return "\n\n".join(lines) + "\n"
+
+
+def already_registered_email(
+    kind: AlreadyRegisteredKind, *, first_name: str | None
+) -> AlreadyRegisteredEmail:
+    hello = f"Hello {first_name or 'there'},"
+    if kind == "me":
+        return AlreadyRegisteredEmail(
+            ALREADY_REGISTERED_SUBJECT,
+            already_registered_paragraphs(first_name=first_name),
+            ALREADY_REGISTERED_CTA,
         )
-        + "\n"
+    if kind == "school_staff":
+        return AlreadyRegisteredEmail(
+            ALREADY_REGISTERED_SUBJECT,
+            [
+                hello,
+                "You already have a Nevo account with this email address through your "
+                "school, so we could not create a new one.",
+                "Sign in to your school account with your password, or choose Forgot "
+                "password on the sign-in page to set a new one.",
+                _DIFFERENT_ADDRESS,
+            ],
+            ALREADY_REGISTERED_CTA,
+        )
+    if kind == "staff_invited":
+        return AlreadyRegisteredEmail(
+            "Your school has already invited you to Nevo",
+            [
+                hello,
+                "Your school has already invited you to Nevo with this email address, "
+                "so we could not create a new account.",
+                "Open the invitation email from your school to finish setting up your "
+                "account. If you cannot find it, ask your school to send it again.",
+                _DIFFERENT_ADDRESS,
+            ],
+            None,
+            preheader="Your school has already invited you. Use their invitation email.",
+        )
+    if kind == "parent":
+        return AlreadyRegisteredEmail(
+            "You already have a Nevo parent account",
+            [
+                hello,
+                "You already have a Nevo parent account with this email address, so we "
+                "could not create a new one.",
+                "Sign in with a code we send to this email address, or with your "
+                "password if you have set one.",
+                _DIFFERENT_ADDRESS,
+            ],
+            ALREADY_REGISTERED_CTA,
+            preheader="You already have a parent account. Sign in with a code.",
+        )
+    if kind == "school_child":
+        return AlreadyRegisteredEmail(
+            ALREADY_REGISTERED_SUBJECT,
+            [
+                hello,
+                "You already have a Nevo account with this email address through your "
+                "school, so we could not create a new one.",
+                "Sign in with your school code and your PIN. If you have forgotten your "
+                "PIN, choose Forgot PIN on the sign-in page.",
+                _DIFFERENT_ADDRESS,
+            ],
+            ALREADY_REGISTERED_CTA,
+            preheader="You already have an account through your school.",
+        )
+    return AlreadyRegisteredEmail(
+        "About your Nevo sign-up",
+        [
+            hello,
+            "This email address belongs to a Nevo account that has been closed, so we "
+            "could not create a new one.",
+            "If you want to use Nevo with this address, write to support@nevolearning.com "
+            "and we will help.",
+        ],
+        None,
+        footnote="If this was not you, you can ignore this email.",
+        preheader="This address belongs to a closed Nevo account.",
     )
 
 

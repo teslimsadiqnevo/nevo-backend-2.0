@@ -105,6 +105,19 @@ def me_sign_in_url(base_url: str) -> str:
     return _url(base_url, ME_SIGN_IN_PATH)
 
 
+#: Each school-side sign-in page, from the app's route list (11 Dec), every
+#: one checked live that day. One door per kind of account: every admin role
+#: shares one, a parent signs in with an emailed code, a child with a PIN.
+ADMIN_SIGN_IN_PATH = "/auth/admin"
+TEACHER_SIGN_IN_PATH = "/auth/teacher"
+PARENT_SIGN_IN_PATH = "/parent-sign-in"
+CHILD_SIGN_IN_PATH = "/auth/login"
+
+
+def sign_in_url(base_url: str, path: str) -> str:
+    return _url(base_url, path)
+
+
 def parent_withdraw_url(base_url: str, *, token: str) -> str | None:
     """The withdraw link's page, or None while the app's route is unconfirmed."""
 

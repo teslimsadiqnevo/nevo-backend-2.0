@@ -26,7 +26,14 @@ from nevo.domain.accounts.vocabulary import AuthMethod, UserRole, UserStatus
 from nevo.notifications import me_copy
 from nevo.notifications.branding import render_email
 from nevo.notifications.email import EmailDeliveryUnavailableError, ResendEmailDelivery
-from nevo.notifications.links import me_sign_in_url
+from nevo.notifications.links import (
+    ADMIN_SIGN_IN_PATH,
+    CHILD_SIGN_IN_PATH,
+    ME_SIGN_IN_PATH,
+    PARENT_SIGN_IN_PATH,
+    TEACHER_SIGN_IN_PATH,
+    sign_in_url,
+)
 from nevo.ops.support_alerts import Throttle
 
 CODE_DIGITS = 6
@@ -181,17 +188,56 @@ async def individual_by_email(session: AsyncSession, email: str) -> User | None:
 _ALREADY_REGISTERED = Throttle(timedelta(hours=1))
 
 
+def already_registered_kind(
+    user: User,
+) -> tuple[me_copy.AlreadyRegisteredKind, str | None]:
+    """Which email answers a sign-up with this account's address, and its sign-in page.
+
+    Every kind of account an address can belong to, so nobody is sent to a
+    door that will not open for them:
+    - closed (deactivated), any kind: no sign-in page, support instead;
+    - a /me learner: /me sign-in (an unverified one never gets here; it is
+      sent a fresh code instead);
+    - a parent: the parent sign-in, by emailed code, which also opens an
+      account consent created and nobody has signed in to yet;
+    - school staff not yet activated: their school's invitation, no page;
+    - school staff: the admin or the teacher sign-in;
+    - a school child: the child sign-in, with school code and PIN.
+    """
+
+    if user.status is UserStatus.DEACTIVATED or user.deactivated_at is not None:
+        return "closed", None
+    if user.account_type == AccountType.INDIVIDUAL.value:
+        return "me", ME_SIGN_IN_PATH
+    role = UserRole(user.role)
+    if role is UserRole.PARENT_GUARDIAN:
+        return "parent", PARENT_SIGN_IN_PATH
+    if role is UserRole.STUDENT:
+        return "school_child", CHILD_SIGN_IN_PATH
+    if user.status is UserStatus.INVITED:
+        return "staff_invited", None
+    if role is UserRole.TEACHER:
+        return "school_staff", TEACHER_SIGN_IN_PATH
+    return "school_staff", ADMIN_SIGN_IN_PATH
+
+
 async def _tell_the_address_in_use(session: AsyncSession, request: Request, user: User) -> None:
     """Signing up with an address in use used to leave them waiting for a code (ME-K21).
 
     The 202 stays the same, so the screen still says nothing about whether
     the address is registered; the inbox is where the answer goes, which only
     its owner reads. A /me account that was never verified gets a fresh code,
-    as a resend would. Any other account gets Lydia's "you already have an
-    account" email, once she approves its wording.
+    as a resend would. Any other account gets the "you already have an
+    account" email that fits it (already_registered_kind), with a button to
+    the sign-in page that will let it in.
     """
 
-    if user.account_type == AccountType.INDIVIDUAL.value and user.email_confirmed_at is None:
+    closed = user.status is UserStatus.DEACTIVATED or user.deactivated_at is not None
+    if (
+        user.account_type == AccountType.INDIVIDUAL.value
+        and user.email_confirmed_at is None
+        and not closed
+    ):
         await resend_verification(session, request, email=str(user.email))
         return
     if not me_copy.ALREADY_REGISTERED_APPROVED or not _ALREADY_REGISTERED.allow(str(user.id)):
@@ -199,18 +245,20 @@ async def _tell_the_address_in_use(session: AsyncSession, request: Request, user
     mailer = getattr(request.app.state, "email_delivery", None)
     if not isinstance(mailer, ResendEmailDelivery):
         return
-    sign_in = me_sign_in_url(mailer.frontend_base_url)
+    kind, path = already_registered_kind(user)
+    email = me_copy.already_registered_email(kind, first_name=user.first_name)
+    sign_in = sign_in_url(mailer.frontend_base_url, path) if path else None
     try:
         await mailer.send(
             to=str(user.email),
-            subject=me_copy.ALREADY_REGISTERED_SUBJECT,
-            text=me_copy.already_registered_text(first_name=user.first_name, sign_in_url=sign_in),
+            subject=email.subject,
+            text=email.text(sign_in),
             html=render_email(
-                heading=me_copy.ALREADY_REGISTERED_SUBJECT,
-                paragraphs=me_copy.already_registered_paragraphs(first_name=user.first_name),
-                cta=(me_copy.ALREADY_REGISTERED_CTA, sign_in),
-                footnote=me_copy.ALREADY_REGISTERED_FOOTNOTE,
-                preheader="You already have an account. Sign in, or set a new password.",
+                heading=email.subject,
+                paragraphs=email.paragraphs,
+                cta=(email.cta, sign_in) if email.cta and sign_in else None,
+                footnote=email.footnote,
+                preheader=email.preheader,
             ),
         )
     except EmailDeliveryUnavailableError:

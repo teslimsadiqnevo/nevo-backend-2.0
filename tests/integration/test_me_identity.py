@@ -462,3 +462,34 @@ def test_the_consent_gate_answers_a_me_learner_from_their_own_consent(me):
     assert minor.status_code == 200, minor.json()
     assert minor.json()["blocked"] is True and minor.json()["status"] == "not_sent"
     assert "notRequired" not in minor.json()
+
+
+def test_a_closed_account_is_told_so_and_never_sent_a_code(me, monkeypatch):
+    """A closed /me account, even one never verified, gets the closed email."""
+    from sqlalchemy import update
+
+    from nevo.auth import individual
+    from nevo.db.models.account import User
+    from nevo.ops.support_alerts import Throttle
+
+    client, mailer, sessions = me
+    email = _address()
+    _register(client, email)
+    monkeypatch.setattr(individual, "_ALREADY_REGISTERED", Throttle(timedelta(hours=1)))
+
+    async def close():
+        async with sessions.begin() as session:
+            await session.execute(
+                update(User)
+                .where(User.email == email)
+                .values(status="deactivated", deactivated_at=datetime.now(UTC))
+            )
+
+    asyncio.run(close())
+    sent = len(mailer.sent)
+    assert _register(client, email).status_code == 202
+
+    told = [item for item in mailer.sent[sent:] if item["to"] == email]
+    assert [item["subject"] for item in told] == ["About your Nevo sign-up"]
+    assert "support@nevolearning.com" in told[0]["text"]
+    assert "Sign in:" not in told[0]["text"]

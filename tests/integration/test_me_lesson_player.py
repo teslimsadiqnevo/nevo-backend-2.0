@@ -319,3 +319,68 @@ def test_an_own_lessons_versions_are_approved_by_the_safety_check(me):
     assert started.status_code == 201, started.json()
     assert versions(before) == set()
     assert versions(after) == {"simplified", "expanded"}
+
+
+def _answer(client, auth, lesson_id, segment_id, checkpoint):
+    session_id = client.post(f"/api/v1/lessons/{lesson_id}/session", headers=auth, json={}).json()[
+        "sessionId"
+    ]
+    return client.post(
+        f"/api/v1/lessons/{lesson_id}/attempts",
+        headers=auth,
+        json={
+            "sessionId": session_id,
+            "questionId": checkpoint["id"],
+            "segmentId": str(segment_id),
+            "answer": checkpoint.get("answerKey", "water"),
+            "responseTimeMs": 9000,
+        },
+    )
+
+
+def _level_rows(sessions, email):
+    from nevo.db.models.account import User
+    from nevo.db.models.mastery import StudentConceptLevelMastery
+
+    async def run():
+        async with sessions() as session:
+            learner = await session.scalar(select(User).where(User.email == email))
+            return list(
+                await session.scalars(
+                    select(StudentConceptLevelMastery).where(
+                        StudentConceptLevelMastery.student_id == learner.id
+                    )
+                )
+            )
+
+    return asyncio.run(run())
+
+
+@pytest.mark.parametrize("switch", ["true", "false"])
+def test_the_me_level_switch_collects_a_learners_levels(me, monkeypatch, switch):
+    """LEVEL_MASTERY_COLLECTION_ME: /me levels without the school device gate."""
+    from nevo.core.config import get_settings
+
+    monkeypatch.setenv("LEVEL_MASTERY_COLLECTION_ME", switch)
+    monkeypatch.setenv("FOCUS_TIMING_VERIFIED", "false")
+    monkeypatch.setenv("LEVEL_MASTERY_COLLECTION_ENABLED", "false")
+    get_settings.cache_clear()
+    try:
+        client, mailer, sessions = me
+        email, auth = _signed_in(client, mailer)
+        lesson_id, segment_id, checkpoint = _seed_lesson(sessions, email)
+
+        assert _answer(client, auth, lesson_id, segment_id, checkpoint).status_code == 201
+        rows = _level_rows(sessions, email)
+        mastery = client.get("/api/v1/me/mastery", headers=auth).json()["concepts"]
+    finally:
+        get_settings.cache_clear()
+
+    if switch == "true":
+        assert [(row.mastery_level, row.independent_pass_count) for row in rows] == [
+            ("knowledge", 1)
+        ]
+        assert mastery[0]["levels"] == {"knowing_and_understanding": "working"}
+    else:
+        assert rows == []
+        assert mastery[0]["levels"] == {}

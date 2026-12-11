@@ -412,7 +412,7 @@ async def apply_marked_attempt(
 
     level = question.get("masteryLevel")
     collect_level = (
-        get_settings().collect_level_mastery
+        get_settings().collects_level_mastery_for(individual=is_individual(user))
         and attempt.source in {"checkpoint", "assessment"}
         and level in {"knowledge", "application", "analysis"}
         and question.get("teacherReviewed") is True

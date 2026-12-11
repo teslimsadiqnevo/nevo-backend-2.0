@@ -86,6 +86,15 @@ class Settings(BaseSettings):
     level_aware_return_enabled: bool = Field(
         default=False, validation_alias="LEVEL_AWARE_RETURN_ENABLED"
     )
+    #: Per-level mastery for a /me learner only (11 Dec, Teslim). Without it
+    #: /me mastery lists every concept with no levels, forever, because the
+    #: school rule waits on FOCUS_TIMING_VERIFIED (the school-tablet device
+    #: matrix, Lydia's 1 Nov rollout). A /me learner answers on their own
+    #: phone, with no school device to verify, so /me collects on the
+    #: player's own timing. Schools are untouched.
+    level_mastery_collection_me: bool = Field(
+        default=False, validation_alias="LEVEL_MASTERY_COLLECTION_ME"
+    )
     #: /me, Phase 1. Opens individual registration and email verification.
     #: Off until Lydia has approved the verification email copy in
     #: nevo.notifications.me_copy - with it off, no individual account can be
@@ -105,6 +114,10 @@ class Settings(BaseSettings):
     @property
     def collect_level_mastery(self) -> bool:
         return self.focus_timing_verified and self.level_mastery_collection_enabled
+
+    def collects_level_mastery_for(self, *, individual: bool) -> bool:
+        """The school rule, or the /me switch for a /me learner."""
+        return self.collect_level_mastery or (individual and self.level_mastery_collection_me)
 
     @field_validator("database_url")
     @classmethod

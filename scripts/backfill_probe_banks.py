@@ -70,7 +70,7 @@ async def run(*, apply: bool) -> None:
                     select(Lesson).where(
                         Lesson.school_id.is_not(None),
                         Lesson.subject.is_not(None),
-                        Lesson.status == "completed",
+                        Lesson.status.in_(("completed", "completed_with_review")),
                     )
                 )
             )

@@ -52,7 +52,7 @@ async def run(*, apply: bool, transfer: bool, lesson_id: UUID | None) -> None:
     totals = {"lessons": 0, "helped": 0, "checks": 0, "transferSets": 0}
     try:
         async with sessions() as session:
-            query = select(Lesson).where(Lesson.status == "completed")
+            query = select(Lesson).where(Lesson.status.in_(("completed", "completed_with_review")))
             if lesson_id:
                 query = query.where(Lesson.id == lesson_id)
             lessons = list(await session.scalars(query.order_by(Lesson.created_at)))

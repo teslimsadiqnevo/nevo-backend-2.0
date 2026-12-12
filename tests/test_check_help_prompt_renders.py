@@ -1,0 +1,41 @@
+"""The check help prompt renders with real variables.
+
+Version 1 described its JSON in literal braces, which str.format_map reads
+as fields: every production call failed with PromptVariablesError while the
+tests, using a fake gateway, passed. This renders the shipped template.
+"""
+
+import importlib.util
+import json
+from pathlib import Path
+from uuid import uuid4
+
+from nevo.ai_gateway.prompts import PromptRenderer
+from nevo.domain.ai_gateway.entities import PromptTemplate
+from nevo.domain.ai_gateway.vocabulary import AiService
+
+MIGRATION = (
+    Path(__file__).resolve().parents[1]
+    / "alembic/versions/20261212_0174_check_help_prompt_braces.py"
+)
+
+
+def test_the_shipped_check_help_prompt_renders():
+    spec = importlib.util.spec_from_file_location("m0174", MIGRATION)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    template = PromptTemplate(
+        id=uuid4(),
+        service=AiService.LESSON_GENERATION,
+        name="content_check_help.default",
+        version=2,
+        system_template=module.SYSTEM,
+        user_template=module.USER,
+        required_variables=frozenset({"source_text", "questions"}),
+    )
+    rendered = PromptRenderer().render(
+        template,
+        {"source_text": "Osmosis {moves} water.", "questions": json.dumps({"help": []})},
+    )
+    assert "helpId" in rendered.system_instruction
+    assert '{"help": []}' in rendered.user_content

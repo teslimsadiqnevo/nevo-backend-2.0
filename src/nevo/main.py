@@ -136,6 +136,7 @@ from nevo.personal_settings.wiring import build_personal_settings_service
 from nevo.pin_change.wiring import build_pin_change_service
 from nevo.pin_reset.wiring import build_pin_reset_service
 from nevo.retention.service import RetentionService
+from nevo.safety.child_wording import guard as child_wording_guard
 from nevo.scheduler.wiring import build_scheduler_service
 from nevo.school_analytics.wiring import build_school_analytics_service
 from nevo.school_profile.wiring import build_school_profile_service
@@ -445,6 +446,10 @@ async def unexpected_error_handler(request: Request, error: Exception) -> JSONRe
             }
         },
     )
+
+
+# Nothing diagnostic or evaluative reaches a learner: nevo.safety.child_wording.
+app.middleware("http")(child_wording_guard)
 
 
 @app.middleware("http")

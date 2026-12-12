@@ -295,7 +295,14 @@ async def authenticated_principal(
     # Every authenticated route passes through here, which is what makes this
     # the boundary for ruling B: see nevo.api.account_scope.
     enforce_account_scope(request, principal)
+    _note_learner(request, principal)
     return principal
+
+
+def _note_learner(request: Request, principal: AuthPrincipal) -> None:
+    """Marks a learner's request for the child wording guard (nevo.safety.child_wording)."""
+
+    request.state.learner = principal.role == "student" or principal.account_type == "individual"
 
 
 PrincipalDependency = Annotated[
@@ -317,6 +324,7 @@ async def optional_authenticated_principal(
     except AuthError as error:
         raise public_auth_error(error) from error
     enforce_account_scope(request, principal)
+    _note_learner(request, principal)
     return principal
 
 

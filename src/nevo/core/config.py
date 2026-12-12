@@ -103,6 +103,9 @@ class Settings(BaseSettings):
     auto_transfer_sets_enabled: bool = Field(
         default=False, validation_alias="AUTO_TRANSFER_SETS_ENABLED"
     )
+    #: nevo.safety.child_wording on responses to learners: replace swaps a
+    #: listed phrase for a neutral line, log only records it, off skips it.
+    child_wording_guard: str = Field(default="replace", validation_alias="CHILD_WORDING_GUARD")
     #: /me, Phase 1. Opens individual registration and email verification.
     #: Off until Lydia has approved the verification email copy in
     #: nevo.notifications.me_copy - with it off, no individual account can be

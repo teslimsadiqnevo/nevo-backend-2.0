@@ -93,3 +93,14 @@ def recalibrate(difficulty, *, times_answered, times_correct):
             0.0, round(difficulty * (1 - weight) + (1 - times_correct / times_answered) * weight, 4)
         ),
     )
+
+
+#: Starting difficulty (0 easiest, 1 hardest) of a probe item drawn from a
+#: lesson check, by the check's level, instead of 0.5 for every item: a
+#: probe made only of middling items cannot tell a strong learner from an
+#: average one. recalibrate() moves each one with real answers.
+LEVEL_DIFFICULTY = {"knowledge": 0.35, "application": 0.5, "analysis": 0.65}
+
+
+def starting_difficulty(level: object) -> float:
+    return LEVEL_DIFFICULTY.get(str(level or ""), 0.5)

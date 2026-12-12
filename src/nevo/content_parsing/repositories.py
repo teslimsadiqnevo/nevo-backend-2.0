@@ -486,6 +486,7 @@ class SqlAlchemyContentParsingRepository:
                             and any(option.get("value") == answer for option in options)
                         ):
                             from nevo.probe.presentation import standalone_question
+                            from nevo.probe.selection import starting_difficulty
 
                             if not standalone_question(str(probe.get("prompt") or "")):
                                 continue
@@ -505,7 +506,7 @@ class SqlAlchemyContentParsingRepository:
                                     ),
                                     concept_id=concept.id,
                                     lesson_id=lesson_id,
-                                    difficulty=0.5,
+                                    difficulty=starting_difficulty(probe.get("masteryLevel")),
                                 )
                             )
                 if not checkpoints:

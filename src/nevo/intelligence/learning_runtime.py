@@ -354,8 +354,15 @@ async def apply_marked_attempt(
         )
     }
     if row is None:
-        placements = (user.baseline_profile or {}).get("subject_placements") or {}
-        placement = placements.get((concept.subject or "").casefold(), 0.15)
+        profile: dict[str, Any] = user.baseline_profile or {}
+        placements: dict[str, Any] = profile.get("subject_placements") or {}
+        subject = (getattr(concept, "subject", None) or "").casefold()
+        placement = placements.get(subject, 0.15)
+        source = "subject_probe" if subject in placements else "unestablished_conservative"
+        if subject not in placements and is_individual(user):
+            own = await own_evidence_placement(session, user, subject)
+            if own is not None:
+                placement, source = own, "own_evidence"
         state = engine.initial_state(
             student_id=user.id,
             concept_id=concept.id,
@@ -364,9 +371,7 @@ async def apply_marked_attempt(
                 reading_probability=reading_seed_from_wpm(
                     (user.baseline_profile or {}).get("reading_wpm"), age_band=user.age_band
                 ),
-                source="subject_probe"
-                if (concept.subject or "").casefold() in placements
-                else "unestablished_conservative",
+                source=source,
             ),
             related_concept_ids=related_ids,
         )
@@ -619,3 +624,43 @@ async def _scaffold_attempt(session: AsyncSession, user, concept_id: UUID, attem
             change_reason=decision.change_reason,
         )
     )
+
+
+#: A /me learner's prior from their own evidence (Lydia's checklist, 1):
+#: concepts already met in the subject before one counts, and the range it
+#: may set. Never above 0.6, so a few strong lessons cannot skip teaching.
+OWN_EVIDENCE_MIN_CONCEPTS = 3
+OWN_EVIDENCE_RANGE = (0.15, 0.6)
+
+
+async def own_evidence_placement(session: Any, user: Any, subject: str) -> float | None:
+    """The learner's average mastery on concepts already met in this subject.
+
+    /me has no probe bank - a /me learner brings their own lessons, in any
+    subject - so every new concept started at the same 0.15 however much the
+    learner had already shown. A school pupil's placement stays the probe's.
+    """
+
+    from sqlalchemy import func
+
+    if not subject:
+        return None
+    row = (
+        await session.execute(
+            select(
+                func.count(StudentConceptMastery.concept_id),
+                func.avg(StudentConceptMastery.mastery_probability_concept),
+            )
+            .join(Concept, Concept.id == StudentConceptMastery.concept_id)
+            .where(
+                StudentConceptMastery.student_id == user.id,
+                func.lower(Concept.subject) == subject,
+                learner_concepts(user),
+            )
+        )
+    ).one()
+    count, average = row
+    if not count or count < OWN_EVIDENCE_MIN_CONCEPTS or average is None:
+        return None
+    low, high = OWN_EVIDENCE_RANGE
+    return round(min(high, max(low, float(average))), 4)

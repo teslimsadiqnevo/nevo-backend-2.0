@@ -103,6 +103,10 @@ class Settings(BaseSettings):
     auto_transfer_sets_enabled: bool = Field(
         default=False, validation_alias="AUTO_TRANSFER_SETS_ENABLED"
     )
+    #: Hints and guiding questions for every check, and one check for each
+    #: explanation part that has none (nevo.content_parsing.check_help), as a
+    #: lesson is prepared. One model call per twelve parts.
+    auto_check_help_enabled: bool = Field(default=False, validation_alias="AUTO_CHECK_HELP_ENABLED")
     #: nevo.safety.child_wording on responses to learners: replace swaps a
     #: listed phrase for a neutral line, log only records it, off skips it.
     child_wording_guard: str = Field(default="replace", validation_alias="CHILD_WORDING_GUARD")

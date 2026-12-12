@@ -160,7 +160,7 @@ class UploadParsingWorker:
                     parse_run_id=upload_id,
                     on_stage=note_stage,
                 )
-            await self._add_transfer_sets(parsed, actor_id)
+            await self._complete_lesson(parsed, actor_id)
             async with self.sessions.begin() as session:
                 job = await session.get(UploadJob, upload_id)
                 if job is None or job.parse_lease_token != token:
@@ -223,28 +223,39 @@ class UploadParsingWorker:
                 await heartbeat
         return True
 
-    async def _add_transfer_sets(self, parsed: object, actor_id: UUID) -> None:
-        """Real-world application sets, before the lesson reads ready. Never its failure."""
+    async def _complete_lesson(self, parsed: object, actor_id: UUID) -> None:
+        """What the lesson carries for the engine, before it reads ready. Never its failure.
+
+        Hints, guiding questions and missing checks (check_help), then the
+        real-world application sets (transfer_sets), each behind its switch.
+        """
 
         from nevo.ai_gateway.service import AiGatewayService
         from nevo.core.config import get_settings
 
         gateway = getattr(self.parser, "_ai_gateway", None)
         lesson_id = getattr(parsed, "lesson_id", None)
-        if (
-            not get_settings().auto_transfer_sets_enabled
-            or not isinstance(gateway, AiGatewayService)
-            or lesson_id is None
-        ):
+        if not isinstance(gateway, AiGatewayService) or lesson_id is None:
             return
-        from nevo.content_parsing.transfer_sets import add_transfer_sets
+        settings = get_settings()
+        if settings.auto_check_help_enabled:
+            from nevo.content_parsing.check_help import add_check_help
 
-        try:
-            async with asyncio.timeout(5 * 60):
-                added = await add_transfer_sets(self.sessions, gateway, lesson_id, actor_id)
-            logger.info("Transfer sets added lesson=%s sets=%s", lesson_id, added)
-        except Exception:
-            logger.warning("Transfer sets not added lesson=%s", lesson_id, exc_info=True)
+            try:
+                async with asyncio.timeout(5 * 60):
+                    written = await add_check_help(self.sessions, gateway, lesson_id, actor_id)
+                logger.info("Check help lesson=%s %s", lesson_id, written)
+            except Exception:
+                logger.warning("Check help not added lesson=%s", lesson_id, exc_info=True)
+        if settings.auto_transfer_sets_enabled:
+            from nevo.content_parsing.transfer_sets import add_transfer_sets
+
+            try:
+                async with asyncio.timeout(5 * 60):
+                    added = await add_transfer_sets(self.sessions, gateway, lesson_id, actor_id)
+                logger.info("Transfer sets added lesson=%s sets=%s", lesson_id, added)
+            except Exception:
+                logger.warning("Transfer sets not added lesson=%s", lesson_id, exc_info=True)
 
     async def _release(self, upload_id: UUID, token: UUID):
         async with self.sessions.begin() as session:

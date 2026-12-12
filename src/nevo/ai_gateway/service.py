@@ -147,6 +147,7 @@ class AiGatewayService:
                 "content_question_repair.default": frozenset({"source_text", "questions"}),
                 "content_transfer.default": frozenset({"source_text", "concept_name"}),
                 "content_guided_steps_backfill.default": frozenset({"source_text", "questions"}),
+                "content_check_help.default": frozenset({"source_text", "questions"}),
             }.get(request.prompt_name, frozenset())
             variables, lesson_characters = self._privacy.mask_lesson_characters(
                 variables,

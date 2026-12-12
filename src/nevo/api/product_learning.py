@@ -2141,6 +2141,12 @@ async def start_lesson_session(
                     if key in {"reteaching", "guidedProgress", "hintedQuestions"}
                 },
             }
+            # Lydia's checklist, 16: a chosen depth, Slower or More support
+            # holds for the whole lesson, including a resume on a later day,
+            # and resets for the next lesson or when the child starts again.
+            chosen = (prior.delivery_state or {}).get("lessonPreferences")
+            if chosen and not start_again:
+                record.delivery_state = {**record.delivery_state, "lessonPreferences": chosen}
     if progress is None:
         from nevo.intelligence.progression import next_work
 

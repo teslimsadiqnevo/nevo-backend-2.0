@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -153,7 +154,24 @@ def _view(job, segment):
         restored_at=job.restored_at,
         restored_by=job.restored_by,
         restored_by_name=job.restored_by_name,
+        review_notes=_review_notes(job, segment),
     )
+
+
+def _review_notes(job: Any, segment: Any) -> list[dict[str, object]]:
+    """S116: the upload's note for a picture safety refused, on the item."""
+
+    if job.kind != "image" or job.failure_code != "content_safety_blocked":
+        return []
+    from nevo.content_parsing.service import VISUAL_BLOCKED_MESSAGE
+
+    return [
+        {
+            "code": "visual_blocked_by_safety",
+            "segment": segment.segment_key,
+            "message": VISUAL_BLOCKED_MESSAGE,
+        }
+    ]
 
 
 async def _job(

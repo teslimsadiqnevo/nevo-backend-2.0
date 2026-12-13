@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -10,6 +10,7 @@ from nevo.api.ai_gateway import public_ai_error
 from nevo.api.auth import PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.consent import StudentLearningConsent
+from nevo.api.dependencies import DatabaseSession
 from nevo.ask_nevo.errors import AskNevoDailyLimitError
 from nevo.ask_nevo.formatting import (
     AnswerBlockType,
@@ -69,8 +70,26 @@ class AnswerBlockResponse(BaseModel):
     level: int = 0
 
 
+class AnswerAction(BaseModel):
+    """S107: a follow-up a teacher can take from an answer.
+
+    kind is what the app routes on; target is the teacher route, for the
+    same check as a notification link. label is the walkthrough's own words.
+    """
+
+    model_config = CAMEL_CONFIG
+
+    kind: Literal["open_profile", "recommend_lesson", "open_class"]
+    label: str
+    target: str
+
+
 class AskResponse(BaseModel):
     model_config = CAMEL_CONFIG
+
+    #: S107: teacher answers about a child or a class carry these; empty for
+    #: a learner, for a declined question, and when there is no context.
+    actions: list[AnswerAction] = Field(default_factory=list)
 
     #: Normalized Markdown. Headings are bold; spacing and list markers are
     #: stable, with malformed emphasis markers removed.
@@ -186,6 +205,7 @@ async def ask_nevo(
     payload: AskRequest,
     principal: PrincipalDependency,
     service: AskNevoDependency,
+    session: DatabaseSession,
     consent: StudentLearningConsent = None,
 ) -> AskResponse:
     del consent
@@ -271,7 +291,41 @@ async def ask_nevo(
             # stay blocked here, and the reason a teacher reads should say so.
             about="question",
         ) from error
-    return AskResponse.from_result(result)
+    response = AskResponse.from_result(result)
+    if payload.role is AskNevoRole.TEACHER and result.can_help:
+        response.actions = await _answer_actions(
+            session, payload.context_ids.student_id, payload.context_ids.class_id
+        )
+    return response
+
+
+async def _answer_actions(
+    session: DatabaseSession, student_id: UUID | None, class_id: UUID | None
+) -> list[AnswerAction]:
+    from nevo.db.models.account import Class, User
+
+    actions: list[AnswerAction] = []
+    if student_id is not None and (student := await session.get(User, student_id)):
+        name = student.first_name or "this child"
+        actions += [
+            AnswerAction(
+                kind="open_profile",
+                label=f"Open {name}'s profile",
+                target=f"/teacher/students/{student_id}",
+            ),
+            AnswerAction(
+                kind="recommend_lesson",
+                label="Recommend a lesson",
+                target=f"/teacher/students/{student_id}?recommend=1",
+            ),
+        ]
+    elif class_id is not None and (row := await session.get(Class, class_id)):
+        actions.append(
+            AnswerAction(
+                kind="open_class", label=f"Open {row.name}", target=f"/teacher/classes/{class_id}"
+            )
+        )
+    return actions
 
 
 class AskNevoAllowanceResponse(BaseModel):

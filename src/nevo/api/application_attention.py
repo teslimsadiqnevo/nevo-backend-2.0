@@ -124,3 +124,60 @@ async def teacher_student_attention(
         raise HTTPException(404, detail={"code": "student_not_in_teachers_class"})
     sitting = await service.teacher_view_sitting(session, student_id)
     return _view(sitting) if sitting is not None else None
+
+
+class ClassAttentionRow(CamelResponse):
+    student_id: UUID
+    first_name: str | None = None
+    last_name: str | None = None
+    #: Null when the child is not in a lesson now.
+    attention: AttentionState | None = None
+
+
+@router.get("/classes/{class_id}/attention", response_model=list[ClassAttentionRow])
+async def class_attention(
+    class_id: UUID,
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+) -> list[ClassAttentionRow]:
+    """S112: who in a class has stepped away, for C22.
+
+    The per-child read for every child in a class the teacher teaches, in
+    one call. The same rule applies: a teacher of the class only. Still as
+    good as the focus timing behind it (S30).
+    """
+
+    from sqlalchemy import select
+
+    from nevo.db.models.account import StudentClassEnrollment, User
+    from nevo.db.models.teacher_assignment import TeacherClassAssignment
+
+    if principal.role != "teacher":
+        raise HTTPException(403, detail={"code": "class_teacher_required"})
+    teaches = await session.scalar(
+        select(TeacherClassAssignment.id).where(
+            TeacherClassAssignment.class_id == class_id,
+            TeacherClassAssignment.teacher_id == principal.user_id,
+            TeacherClassAssignment.removed_at.is_(None),
+        )
+    )
+    if teaches is None:
+        raise HTTPException(404, detail={"code": "class_not_taught"})
+    children = await session.scalars(
+        select(User)
+        .join(StudentClassEnrollment, StudentClassEnrollment.student_id == User.id)
+        .where(StudentClassEnrollment.class_id == class_id)
+        .order_by(User.first_name, User.last_name)
+    )
+    rows = []
+    for child in children:
+        sitting = await service.teacher_view_sitting(session, child.id)
+        rows.append(
+            ClassAttentionRow(
+                student_id=child.id,
+                first_name=child.first_name,
+                last_name=child.last_name,
+                attention=_view(sitting) if sitting is not None else None,
+            )
+        )
+    return rows

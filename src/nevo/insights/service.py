@@ -135,6 +135,24 @@ class InsightsRepository(Protocol):
     ) -> object | None: ...
 
 
+#: S109. The reading-path estimate has to trail understanding by this much,
+#: on at least this many practices, before the engine says reading may be
+#: what is holding a concept's results down.
+READING_GAP = 0.25
+READING_GAP_MIN_PRACTICE = 3
+
+
+def reading_may_affect(concept: float, reading: float, practice_count: int) -> bool:
+    """Whether reading may be affecting results in a concept (S109).
+
+    The engine's call, not the device's: true when the child does
+    noticeably worse where the concept reaches them through reading than
+    their understanding of it says they should.
+    """
+
+    return practice_count >= READING_GAP_MIN_PRACTICE and concept - reading >= READING_GAP
+
+
 class InsightsService:
     def __init__(self, repository: InsightsRepository) -> None:
         self._repository = repository
@@ -463,6 +481,16 @@ class InsightsService:
                     if not student_view
                     else None,
                     "practiceCount": item.practice_count,
+                    "readingMayAffect": (
+                        True
+                        if not student_view
+                        and reading_may_affect(
+                            item.mastery_probability_concept,
+                            item.mastery_probability_reading,
+                            item.practice_count,
+                        )
+                        else None
+                    ),
                 }
                 for item in data.mastery
             ],

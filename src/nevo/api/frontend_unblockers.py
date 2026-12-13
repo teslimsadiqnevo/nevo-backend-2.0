@@ -4,7 +4,7 @@ import re
 import statistics
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
-from typing import Annotated, Literal, cast
+from typing import Annotated, Any, Literal, cast
 from uuid import UUID, uuid4
 from xml.sax.saxutils import unescape
 from zipfile import ZipFile
@@ -78,6 +78,7 @@ from nevo.api.product_common import (
     require_school_actor,
     require_student_access,
     require_teacher_console_class,
+    require_teaching_access,
 )
 from nevo.api.response_models import (
     ActivityAvailability,
@@ -3108,9 +3109,8 @@ async def _todays_prompt(
     if form_factor in TOUCH_FORM_FACTORS:
         canonical = "phone_touch" if form_factor == "mobile_touch" else form_factor
         learner = await session.get(User, student_id)
-        held = dict(
-            ((learner.baseline_profile or {}) if learner else {}).get("motor_baselines") or {}
-        )
+        profile = cast(dict[str, Any], (learner.baseline_profile or {}) if learner else {})
+        held = dict(cast(dict[str, Any], profile.get("motor_baselines") or {}))
         if "mobile_touch" in held:
             held.setdefault("phone_touch", held["mobile_touch"])
         if canonical not in held:
@@ -3502,18 +3502,67 @@ async def recommendations_alias(
     session: DatabaseSession,
     attention_flags: AttentionFlagDetectionServiceDependency,
 ) -> list[dict[str, object]]:
-    await require_student_access(session, principal, student_id)
+    await require_teaching_access(session, principal, student_id)
     rows = await attention_flags.recent_recommendations(student_id=student_id, limit=20)
-    return [
+    learner = await session.get(User, student_id)
+    return [_recommendation(item, learner.first_name if learner else None) for item in rows]
+
+
+def _recommendation(item: Any, first_name: str | None) -> dict[str, object]:
+    """One recommendation, with the action it leads to (S108)."""
+
+    action = (
         {
-            "id": str(item.id),
-            "studentId": str(item.student_id),
-            "lessonId": str(item.lesson_id) if item.lesson_id else None,
-            "recommendationText": item.recommendation_text,
-            "generatedAt": item.generated_at.isoformat(),
+            "kind": "open_lesson",
+            "label": "Open the lesson",
+            "target": f"/teacher/lessons/{item.lesson_id}",
         }
-        for item in rows
-    ]
+        if item.lesson_id
+        else {
+            "kind": "open_profile",
+            "label": f"Open {first_name or 'this child'}'s profile",
+            "target": f"/teacher/students/{item.student_id}",
+        }
+    )
+    return {
+        "id": str(item.id),
+        "studentId": str(item.student_id),
+        "studentFirstName": first_name,
+        "lessonId": str(item.lesson_id) if item.lesson_id else None,
+        "recommendationText": item.recommendation_text,
+        "generatedAt": item.generated_at.isoformat(),
+        "action": action,
+    }
+
+
+@router.get(
+    "/api/v1/classes/{class_id}/recommendations",
+    response_model=list[InterventionResponse],
+    tags=["intelligence"],
+)
+async def class_recommendations(
+    class_id: UUID,
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+    attention_flags: AttentionFlagDetectionServiceDependency,
+) -> list[dict[str, object]]:
+    """S108: the recent recommendations for every child in a class, newest
+    first, at most five per child."""
+
+    await require_class_access(session, principal, class_id)
+    children = list(
+        await session.scalars(
+            select(User)
+            .join(StudentClassEnrollment, StudentClassEnrollment.student_id == User.id)
+            .where(StudentClassEnrollment.class_id == class_id)
+        )
+    )
+    rows: list[dict[str, object]] = []
+    for child in children:
+        for item in await attention_flags.recent_recommendations(student_id=child.id, limit=5):
+            rows.append(_recommendation(item, child.first_name))
+    rows.sort(key=lambda row: str(row["generatedAt"]), reverse=True)
+    return rows
 
 
 @router.post(

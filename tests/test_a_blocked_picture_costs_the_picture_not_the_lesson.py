@@ -105,7 +105,7 @@ async def test_the_note_tells_a_teacher_what_to_do_about_a_wrong_refusal() -> No
     message = next(item for item in notes if item["code"] == "visual_blocked_by_safety")["message"]
     assert "Its teaching text is unchanged" in message
     # Routes a wrong refusal to us rather than leaving her to edit her file.
-    assert "we will look at the check rather than your material" in message
+    assert "we will look at the check rather than at your material" in message
 
 
 @pytest.mark.asyncio

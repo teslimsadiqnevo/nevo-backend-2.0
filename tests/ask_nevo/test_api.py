@@ -199,3 +199,42 @@ def test_the_chat_endpoints_are_in_the_contract() -> None:
     assert "get" in thread
     # Someone can throw away a conversation they had.
     assert "delete" in thread
+
+
+def test_s107_a_teacher_answer_about_a_child_carries_follow_up_actions() -> None:
+    client, _, principal = client_for("teacher")
+    child = uuid4()
+
+    class Named:
+        first_name = "Tunde"
+        actor_user_id = principal.user_id
+
+    async def named(model, record_id):
+        del model, record_id
+        return Named()
+
+    client.app.dependency_overrides[database_session] = lambda: type(
+        "S", (), {"get": staticmethod(named)}
+    )()
+    response = client.post(
+        "/api/v1/ask-nevo/",
+        json={
+            "role": "teacher",
+            "currentPage": "teacher_student_profile",
+            "contextIds": {"studentId": str(child)},
+            "question": "How is Tunde doing?",
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["actions"] == [
+        {
+            "kind": "open_profile",
+            "label": "Open Tunde's profile",
+            "target": f"/teacher/students/{child}",
+        },
+        {
+            "kind": "recommend_lesson",
+            "label": "Recommend a lesson",
+            "target": f"/teacher/students/{child}?recommend=1",
+        },
+    ]

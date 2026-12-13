@@ -52,6 +52,16 @@ from nevo.domain.intelligence.vocabulary import (
 from nevo.ops.provider_health import LESSON_AUDIO, LESSON_IMAGES, PROVIDERS
 from nevo.visuals import EducationalImageService, VisualGenerationError
 
+#: The note a teacher reads when safety held back a section's picture. The
+#: upload's notes and the media read (S116) both send it.
+VISUAL_BLOCKED_MESSAGE = (
+    "A safety check held back the picture for this section, so "
+    "the section has no picture. Its teaching text is unchanged. "
+    "If that looks wrong, use Share feedback in the sidebar, "
+    "naming the lesson and this section, and we will look at "
+    "the check rather than at your material."
+)
+
 logger = logging.getLogger(__name__)
 
 #: Told when the parse reaches a stage a person is waiting through.
@@ -1181,13 +1191,7 @@ class ContentParsingService:
                     {
                         "code": "visual_blocked_by_safety",
                         "segment": segment.segment_key,
-                        "message": (
-                            "A safety check held back the picture for this section, so "
-                            "the section has no picture. Its teaching text is unchanged. "
-                            "If that looks wrong, use Share feedback in the sidebar, "
-                            "naming the lesson and this section, and we will look at "
-                            "the check rather than at your material."
-                        ),
+                        "message": VISUAL_BLOCKED_MESSAGE,
                         "secondsSpent": round(time.perf_counter() - started, 1),
                     }
                 )

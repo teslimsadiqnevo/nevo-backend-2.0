@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated, Literal, cast
+from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -15,6 +15,7 @@ from nevo.api.product_common import (
     require_student_access,
     require_teacher_console_actor,
     require_teacher_console_class,
+    require_teaching_access,
 )
 from nevo.api.response_models import (
     AdaptationResponse,
@@ -96,7 +97,47 @@ async def teacher_home(
     service: InsightsServiceDependency,
 ) -> dict[str, object]:
     actor = await require_teacher_console_actor(session, principal)
-    return await service.teacher_home(school_id=actor.school_id, teacher_id=actor.id)
+    body = await service.teacher_home(school_id=actor.school_id, teacher_id=actor.id)
+    body["goodToKnow"] = await _good_to_know(session, actor.id)
+    return body
+
+
+async def _good_to_know(session: AsyncSession, teacher_id: UUID) -> str | None:
+    """S110: the engine's one line for home, or null for no card."""
+
+    from nevo.insights.teacher_lines import TEACHER_LINES_ON, good_to_know
+
+    if not TEACHER_LINES_ON:
+        return None
+    from datetime import UTC, timedelta
+
+    from sqlalchemy import func, select
+
+    from nevo.db.models.account import StudentClassEnrollment
+    from nevo.db.models.frontend_support import Concept
+    from nevo.db.models.mastery import StudentConceptScheduling
+    from nevo.db.models.teacher_assignment import TeacherClassAssignment
+
+    week = datetime.now(UTC) + timedelta(days=7)
+    rows = await session.execute(
+        select(Concept.name, func.count(func.distinct(StudentConceptScheduling.student_id)))
+        .join(Concept, Concept.id == StudentConceptScheduling.concept_id)
+        .join(
+            StudentClassEnrollment,
+            StudentClassEnrollment.student_id == StudentConceptScheduling.student_id,
+        )
+        .join(
+            TeacherClassAssignment,
+            TeacherClassAssignment.class_id == StudentClassEnrollment.class_id,
+        )
+        .where(
+            TeacherClassAssignment.teacher_id == teacher_id,
+            TeacherClassAssignment.removed_at.is_(None),
+            StudentConceptScheduling.next_review_due <= week,
+        )
+        .group_by(Concept.name)
+    )
+    return good_to_know({str(name): int(count) for name, count in rows.tuples()})
 
 
 @router.get(
@@ -118,7 +159,89 @@ async def lesson_class_progress(
     )
     if payload is None:
         raise HTTPException(status_code=404, detail="Lesson not found")
+    payload["recentFormatOnThisMaterial"] = await recent_format_on_material(
+        session, lesson_id, class_id
+    )
     return payload
+
+
+#: S111: the window the format read looks back over, and the fewest sections
+#: it will speak from.
+FORMAT_WINDOW_DAYS = 30
+FORMAT_MIN_SECTIONS = 5
+
+
+async def recent_format_on_material(
+    session: AsyncSession, lesson_id: UUID, class_id: UUID
+) -> dict[str, object] | None:
+    """Which format has been carrying this material's sections (S111).
+
+    About the material, never a child (Lydia, 16 Nov): it counts sections
+    of this lesson worked by this class in the window, by the format each
+    was in, and how many of them landed (a check in that section answered
+    right). Nothing is stored or returned per learner. A section with no
+    format chosen was in text, the default. Null below five sections.
+    """
+
+    from datetime import UTC, timedelta
+
+    from sqlalchemy import select
+
+    from nevo.db.models.account import StudentClassEnrollment
+    from nevo.db.models.product import LessonQuestionAttempt
+    from nevo.db.models.signal_event import LessonSession
+
+    window_end = datetime.now(UTC)
+    window_start = window_end - timedelta(days=FORMAT_WINDOW_DAYS)
+    sittings = {
+        row.id: row
+        for row in await session.scalars(
+            select(LessonSession)
+            .join(
+                StudentClassEnrollment,
+                StudentClassEnrollment.student_id == LessonSession.student_id,
+            )
+            .where(
+                StudentClassEnrollment.class_id == class_id,
+                LessonSession.lesson_id == lesson_id,
+                LessonSession.started_at >= window_start,
+            )
+        )
+    }
+    if not sittings:
+        return None
+    landed: dict[tuple[UUID, UUID], bool] = {}
+    for attempt in await session.scalars(
+        select(LessonQuestionAttempt).where(
+            LessonQuestionAttempt.session_id.in_(list(sittings)),
+            LessonQuestionAttempt.segment_id.is_not(None),
+        )
+    ):
+        key = (attempt.session_id, cast(UUID, attempt.segment_id))
+        landed[key] = landed.get(key, False) or attempt.correct is True
+    counts: dict[str, list[int]] = {}
+    for (sitting_id, segment_id), did_land in landed.items():
+        delivery = cast(dict[str, Any], sittings[sitting_id].delivery_state or {})
+        choices = cast(dict[str, Any], delivery.get("segmentChoices") or {})
+        choice = cast(dict[str, Any], choices.get(str(segment_id)) or {})
+        lesson_wide = cast(dict[str, Any], delivery.get("lessonPreferences") or {})
+        modality = str(choice.get("modality") or lesson_wide.get("modality") or "text")
+        worked_and_landed = counts.setdefault(modality, [0, 0])
+        worked_and_landed[0] += 1
+        worked_and_landed[1] += int(did_land)
+    if sum(worked for worked, _ in counts.values()) < FORMAT_MIN_SECTIONS:
+        return None
+    ranked = sorted(counts.items(), key=lambda item: (-item[1][1], -item[1][0], item[0]))
+    by_format = [
+        {"format": name, "sectionsWorked": worked, "sectionsLanded": done}
+        for name, (worked, done) in ranked
+    ]
+    return {
+        "format": by_format[0]["format"],
+        "byFormat": by_format,
+        "windowStart": window_start,
+        "windowEnd": window_end,
+    }
 
 
 @router.get(
@@ -139,8 +262,21 @@ async def student_sessions(
     session id appeared on nothing a teacher could already hold, so a panel
     that opens from a list had no list to open from.
     """
-    await require_student_access(session, principal, student_id)
-    return await service.student_sessions(student_id=student_id, limit=limit, offset=offset)
+    await require_teaching_access(session, principal, student_id)
+    body = await service.student_sessions(student_id=student_id, limit=limit, offset=offset)
+    from nevo.insights.teacher_lines import TEACHER_LINES_ON, sitting_note
+
+    for row in cast(list[dict[str, object]], body["sessions"]):
+        row["note"] = None
+        if TEACHER_LINES_ON:
+            from nevo.api.product_learning import _check_in_outcome
+
+            kept, again = await _check_in_outcome(session, UUID(str(row["sessionId"])))
+            row["note"] = sitting_note(
+                [str(item["conceptName"]) for item in [*kept, *again]],
+                [str(item["conceptName"]) for item in again],
+            )
+    return body
 
 
 @router.get(
@@ -154,7 +290,7 @@ async def student_session_detail(
     session: DatabaseSession,
     service: InsightsServiceDependency,
 ) -> dict[str, object]:
-    await require_student_access(session, principal, student_id)
+    await require_teaching_access(session, principal, student_id)
     outcome, payload = await service.student_session_detail(
         student_id=student_id, session_id=session_id
     )
@@ -293,7 +429,7 @@ async def student_progress(
     session: DatabaseSession,
     service: InsightsServiceDependency,
 ) -> dict[str, object]:
-    await require_student_access(session, principal, student_id)
+    await require_teaching_access(session, principal, student_id)
     body = await service.student_progress(
         student_id=student_id, subject=None, student_view=principal.role == "student"
     )
@@ -308,7 +444,7 @@ async def student_subject_progress(
     session: DatabaseSession,
     service: InsightsServiceDependency,
 ) -> dict[str, object]:
-    await require_student_access(session, principal, student_id)
+    await require_teaching_access(session, principal, student_id)
     body = await service.student_progress(
         student_id=student_id, subject=subject, student_view=principal.role == "student"
     )
@@ -385,10 +521,10 @@ async def _with_lesson_markers(
             if minutes is not None and row.get("status") == "completed"
             else None
         )
-        sitting = latest.get(lesson_id)
+        last = latest.get(lesson_id)
         row["note"] = (
-            _result_note(*await _check_in_outcome(session, sitting.id)) or None
-            if sitting is not None
+            _result_note(*await _check_in_outcome(session, last.id)) or None
+            if last is not None
             else None
         )
     return body

@@ -81,6 +81,10 @@ class LessonMediaItem(BaseModel):
     restored_at: datetime | None = None
     restored_by: UUID | None = None
     restored_by_name: str | None = None
+    #: S116: the same notes the upload screens show, for this item. Today
+    #: that is visual_blocked_by_safety when a safety check refused the
+    #: picture. Empty otherwise.
+    review_notes: list[dict[str, object]] = Field(default_factory=list)
 
 
 class LessonMediaResponse(BaseModel):

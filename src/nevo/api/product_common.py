@@ -215,6 +215,48 @@ async def require_student_access(
     return actor
 
 
+async def require_teaching_access(
+    session: AsyncSession,
+    principal: AuthPrincipal,
+    student_id: UUID,
+) -> User:
+    """Student access, narrowed for the teaching reads (S123, Lydia L131).
+
+    A Learning Support holder reaches every child in the school, but the
+    teaching sections of a profile - progress, sittings, recommendations,
+    returned work - are for the child's own teachers. A teacher who holds
+    Learning Support and does not teach this child is refused here, so the
+    boundary holds beyond the screen. Admins and the child's teachers are
+    unchanged.
+    """
+
+    actor = await require_student_access(session, principal, student_id)
+    if actor.role.value != "teacher":
+        return actor
+    teaches = await session.scalar(
+        select(TeacherClassAssignment.id)
+        .join(
+            StudentClassEnrollment,
+            StudentClassEnrollment.class_id == TeacherClassAssignment.class_id,
+        )
+        .where(
+            StudentClassEnrollment.student_id == student_id,
+            TeacherClassAssignment.teacher_id == actor.id,
+            TeacherClassAssignment.removed_at.is_(None),
+        )
+        .limit(1)
+    )
+    if teaches is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "not_teaching_this_child",
+                "message": "This part of the profile is for the child's teachers.",
+            },
+        )
+    return actor
+
+
 async def require_class_access(
     session: AsyncSession,
     principal: AuthPrincipal | User,

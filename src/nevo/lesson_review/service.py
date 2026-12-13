@@ -657,6 +657,25 @@ async def bulk_approve(
             },
         )
     if kind == "rewrites":
+        # S115: a rewrite flagged for a closer look is held out of the
+        # sign-off until someone edits it or clears the flag.
+        flagged = [
+            {"segmentId": str(segment.id), "variant": key}
+            for segment in segments
+            for key in ("simplified", "expanded")
+            if isinstance(item := (segment.depth_variants or {}).get(key), dict)
+            and item.get("flag")
+        ]
+        if flagged:
+            raise HTTPException(
+                409,
+                detail={
+                    "code": "rewrite_flagged",
+                    "message": "Look again at the flagged rewrites before approving.",
+                    "rewrites": flagged,
+                },
+            )
+    if kind == "rewrites":
         from nevo.api.lesson_contracts import depth_retains_key_terms
 
         invalid = [

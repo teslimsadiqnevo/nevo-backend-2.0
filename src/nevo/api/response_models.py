@@ -1230,6 +1230,10 @@ class TeacherRecentActivityResponse(CamelResponse):
 class TeacherHomeResponse(CamelResponse):
     class_learning_pulse: list[ClassLearningPulseResponse]
     recent_activity: list[TeacherRecentActivityResponse]
+    #: S110: the engine's one sentence for "Good to know". Null means no
+    #: card; null for everyone until Lydia approves the wording
+    #: (nevo.insights.teacher_lines).
+    good_to_know: str | None = None
 
 
 class ClassInsightsNarrativeResponse(CamelResponse):
@@ -1310,6 +1314,10 @@ class StudentSessionSummaryResponse(CamelResponse):
     sitting: int
     #: What the child did, counted rather than interpreted.
     signal_count: int
+    #: S106: one line about the sitting from its check-in. Null keeps the
+    #: status words; null for every sitting until Lydia approves the wording
+    #: (nevo.insights.teacher_lines).
+    note: str | None = None
 
 
 class StudentSessionListResponse(CamelResponse):
@@ -1354,7 +1362,26 @@ class SegmentCompletionResponse(CamelResponse):
     )
 
 
+class FormatOnMaterialCount(CamelResponse):
+    format: str
+    sections_worked: int
+    sections_landed: int
+
+
+class RecentFormatOnMaterial(CamelResponse):
+    """S111: which format carried this material's recent sections. About the
+    material, never a child."""
+
+    #: The format with the most sections landed, then the most worked.
+    format: str
+    by_format: list[FormatOnMaterialCount]
+    window_start: datetime
+    window_end: datetime
+
+
 class LessonClassProgressResponse(CamelResponse):
+    #: S111: null below five sections worked in the 30-day window.
+    recent_format_on_this_material: RecentFormatOnMaterial | None = None
     lesson_id: UUID
     class_id: UUID
     assigned_student_count: int
@@ -1731,12 +1758,24 @@ class AttentionFlagResponse(CamelResponse):
     action_targets: list[str] = Field(default_factory=list)
 
 
+class RecommendationAction(CamelResponse):
+    kind: Literal["open_lesson", "open_profile"]
+    label: str
+    #: A teacher route, for the same check as a notification link.
+    target: str
+
+
 class InterventionResponse(CamelResponse):
     id: UUID
     student_id: UUID
+    #: For the class read (S108), so a row can name the child.
+    student_first_name: str | None = None
     lesson_id: UUID | None = None
     recommendation_text: str
     generated_at: datetime
+    #: S108: where acting on this leads - the lesson when there is one, else
+    #: the child's profile.
+    action: RecommendationAction | None = None
 
 
 class ProfileAliasResponse(CamelResponse):
@@ -1941,6 +1980,10 @@ class ConceptProgressResponse(CamelResponse):
     understanding: float | None
     reading: float | None
     practice_count: int
+    #: S109: true when the engine judges reading may be affecting results in
+    #: this concept ("Reading may be affecting results in {concept}"). Absent
+    #: means not drawn; never sent to the child.
+    reading_may_affect: bool | None = None
 
 
 class LessonProgressItemResponse(CamelResponse):

@@ -572,3 +572,143 @@ def test_s102_the_invoice_prints_the_address_it_was_issued_to():
         }
     ) == ["12 Allen Avenue", "Ikeja Lagos", "Nigeria"]
     assert address_lines(None) == []
+
+
+def _teacher_app(sessions, user_id, role="teacher"):
+    from fastapi import FastAPI
+
+    from nevo.api.application_attention import router as attention_router
+    from nevo.api.auth import authenticated_principal
+    from nevo.api.dependencies import database_session
+    from nevo.api.frontend_unblockers import router as unblockers_router
+    from nevo.api.paper_work import router as paper_router
+    from nevo.attention_flags.wiring import build_attention_flag_detection_service
+    from nevo.domain.auth.entities import AuthPrincipal
+
+    app = FastAPI()
+    for router in (attention_router, unblockers_router, paper_router):
+        app.include_router(router)
+    app.state.attention_flag_detection_service = build_attention_flag_detection_service(
+        sessions, gateway=None
+    )
+
+    async def db():
+        async with sessions() as session:
+            yield session
+
+    app.dependency_overrides[database_session] = db
+    app.dependency_overrides[authenticated_principal] = lambda: AuthPrincipal(
+        user_id=user_id, role=role, session_id=uuid.uuid4()
+    )
+    return app
+
+
+def test_s108_s112_s113_s123_teacher_reads(me):  # noqa: F811
+    from datetime import UTC, datetime
+
+    from sqlalchemy import select
+
+    from nevo.db.models.account import User
+    from nevo.db.models.attention_flag import AttentionFlag, InterventionRecommendation
+    from nevo.db.models.permission import LearningSupportGrant
+
+    _, _, sessions = me
+    tag = uuid.uuid4().hex[:6]
+    holder, plain, child, klass = _school_with_flagged_child(sessions, tag)
+
+    async def seed():
+        async with sessions.begin() as session:
+            flag = await session.scalar(
+                select(AttentionFlag).where(AttentionFlag.student_id == child)
+            )
+            session.add(
+                InterventionRecommendation(
+                    attention_flag_id=flag.id,
+                    student_id=child,
+                    recommendation_text="Try a shorter section first.",
+                    generated_at=datetime.now(UTC),
+                )
+            )
+            school_id = (await session.get(User, holder)).school_id
+            outsider = User(
+                school_id=school_id,
+                role="teacher",
+                status="active",
+                auth_method="email_password",
+                email=f"outsider-{tag}@nevolearning-tests.com",
+                first_name="Outsider",
+            )
+            session.add(outsider)
+            await session.flush()
+            session.add(
+                LearningSupportGrant(
+                    school_id=school_id,
+                    holder_user_id=outsider.id,
+                    granted_by_user_id=holder,
+                )
+            )
+            return outsider.id
+
+    outsider = asyncio.run(seed())
+    teacher = _teacher_app(sessions, plain)
+
+    # S108: the class read names the child and says where acting leads.
+    recommendations = _call(teacher, "GET", f"/api/v1/classes/{klass}/recommendations")
+    assert recommendations.status_code == 200, recommendations.text
+    row = recommendations.json()[0]
+    assert row["studentFirstName"] == "Tunde"
+    assert row["action"] == {
+        "kind": "open_profile",
+        "label": "Open Tunde's profile",
+        "target": f"/teacher/students/{child}",
+    }
+
+    # S112: every child in the class, with null while not in a lesson.
+    attention = _call(teacher, "GET", f"/api/v1/classes/{klass}/attention")
+    assert attention.status_code == 200, attention.text
+    assert attention.json() == [
+        {"studentId": str(child), "firstName": "Tunde", "lastName": "Ade", "attention": None}
+    ]
+
+    # S113: the teacher read of returned work, and the note write.
+    lesson = uuid.uuid4()
+    work = _call(teacher, "GET", f"/api/v1/students/{child}/lessons/{lesson}/paper-work")
+    assert work.status_code == 200 and work.json() == []
+    note = _call(
+        teacher,
+        "PUT",
+        f"/api/v1/students/{child}/paper-work/{uuid.uuid4()}/note",
+        json={"note": "Lovely working."},
+    )
+    assert note.status_code == 404
+
+    # S123: a Learning Support holder who does not teach the child is refused
+    # the teaching reads, though they still reach the child.
+    holder_only = _teacher_app(sessions, outsider)
+    for path in (
+        f"/api/intelligence/recommendations/{child}",
+        f"/api/v1/students/{child}/lessons/{lesson}/paper-work",
+    ):
+        refused = _call(holder_only, "GET", path)
+        assert refused.status_code == 403, (path, refused.text)
+        assert refused.json()["detail"]["code"] == "not_teaching_this_child"
+    assert _call(teacher, "GET", f"/api/intelligence/recommendations/{child}").status_code == 200
+
+
+def test_s110_s111_the_engine_reads_run_against_the_schema(me, monkeypatch):  # noqa: F811
+    from nevo.api import insights
+    from nevo.insights import teacher_lines
+
+    _, _, sessions = me
+    holder, _, _, klass = _school_with_flagged_child(sessions, uuid.uuid4().hex[:6])
+    monkeypatch.setattr(teacher_lines, "TEACHER_LINES_ON", True)
+
+    async def run():
+        async with sessions() as session:
+            return (
+                await insights._good_to_know(session, holder),
+                await insights.recent_format_on_material(session, uuid.uuid4(), klass),
+            )
+
+    # Nothing due and no sittings: no card, and too little to name a format.
+    assert asyncio.run(run()) == (None, None)

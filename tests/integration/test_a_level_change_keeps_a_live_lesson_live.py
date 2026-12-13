@@ -111,7 +111,7 @@ def _signed_off_lesson(sessions, questions):
     return asyncio.run(run())
 
 
-def _put(sessions, teacher_id, path, body):
+def _put(sessions, teacher_id, path, body, method="PUT"):
     from nevo.api.auth import authenticated_principal
     from nevo.api.dependencies import database_session
     from nevo.api.lesson_review import router
@@ -133,7 +133,7 @@ def _put(sessions, teacher_id, path, body):
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://t"
         ) as client:
-            return await client.put(path, json=body)
+            return await client.request(method, path, json=body)
 
     return asyncio.run(go())
 
@@ -232,3 +232,37 @@ def test_s79_a_teacher_changes_a_checks_answer_and_it_needs_approving_again(me):
     # What Nevo marks against changed, so the checks are no longer signed off.
     _, served = _live(sessions, lesson)
     assert "q1" not in served
+
+
+def test_s115_a_flagged_rewrite_holds_back_approve_all(me):
+    _, _, sessions = me
+    teacher, lesson, segment = _signed_off_lesson(sessions, [_question("q1", level="knowledge")])
+    from nevo.db.models.content import LessonSegment
+
+    async def add_rewrite():
+        async with sessions.begin() as session:
+            row = await session.get(LessonSegment, segment)
+            row.depth_variants = {
+                "simplified": {"body": "A shorter version.", "reviewStatus": "pending"}
+            }
+
+    asyncio.run(add_rewrite())
+    flag_path = f"/api/v1/lessons/{lesson}/segments/{segment}/rewrites/simplified/flag"
+    flagged = _put(sessions, teacher, flag_path, {"note": "Check the second line."}, "POST")
+    assert flagged.status_code == 200, flagged.text
+    [row] = flagged.json()["flaggedRewrites"]
+    assert row["segmentId"] == str(segment) and row["variant"] == "simplified"
+    assert row["note"] == "Check the second line." and row["flaggedBy"] == str(teacher)
+
+    held = _put(
+        sessions,
+        teacher,
+        f"/api/v1/lessons/{lesson}/rewrites/approve-all",
+        {"expectedContentHash": flagged.json()["rewritesContentHash"]},
+        "POST",
+    )
+    assert held.status_code == 409, held.text
+    assert held.json()["detail"]["code"] == "rewrite_flagged"
+
+    cleared = _put(sessions, teacher, flag_path, None, "DELETE")
+    assert cleared.status_code == 200 and cleared.json()["flaggedRewrites"] == []

@@ -14,7 +14,7 @@ extracted rather than over it, so the screen can always show both.
 
 from collections.abc import Collection
 from datetime import UTC, datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
@@ -157,6 +157,15 @@ class CheckReviewItem(CamelResponse):
     markable: bool = True
 
 
+class FlaggedRewrite(CamelResponse):
+    segment_id: UUID
+    variant: Literal["simplified", "expanded"]
+    note: str | None = None
+    flagged_by: UUID | None = None
+    flagged_by_name: str | None = None
+    flagged_at: datetime | None = None
+
+
 class LessonReviewResponse(CamelResponse):
     lesson_id: UUID
     title: str
@@ -186,6 +195,9 @@ class LessonReviewResponse(CamelResponse):
     missing_key_point_segment_ids: list[UUID] = Field(default_factory=list)
     rewrite_count: int = 0
     pending_rewrite_count: int = 0
+    #: S115: rewrites flagged for a closer look. While any is here,
+    #: approve-all answers 409 rewrite_flagged.
+    flagged_rewrites: list[FlaggedRewrite] = Field(default_factory=list)
     review_complete: bool = False
     media: LessonMediaResponse | None = None
 
@@ -419,7 +431,7 @@ async def set_check_answer(
     payload: CheckAnswerWrite,
     principal: PrincipalDependency,
     session: DatabaseSession,
-):
+) -> LessonReviewResponse:
     """A teacher changes the answer a check is marked against (S79).
 
     Unlike a level, the answer is what Nevo marks a child against, so the
@@ -431,17 +443,19 @@ async def set_check_answer(
     if payload.scope == "checkpoint":
         if payload.segment_id is None:
             raise HTTPException(422, detail={"code": "segment_id_required"})
-        owner = await repositories.get_segment_in_lesson(
+        segment_row = await repositories.get_segment_in_lesson(
             session, lesson.id, payload.segment_id, for_update=True
         )
-        if owner is None:
+        if segment_row is None:
             raise HTTPException(404, detail={"code": "lesson_segment_not_found"})
-        questions = list(owner.comprehension_checkpoints or [])
+        questions = list(segment_row.comprehension_checkpoints or [])
     else:
         if payload.segment_id is not None:
             raise HTTPException(422, detail={"code": "assessment_has_no_segment"})
-        owner = await repositories.get_lesson(session, lesson.id, for_update=True)
-        questions = list(owner.assessment or [])
+        lesson_row = await repositories.get_lesson(session, lesson.id, for_update=True)
+        if lesson_row is None:
+            raise HTTPException(404, detail="Lesson not found")
+        questions = list(lesson_row.assessment or [])
     match = next(
         (index for index, item in enumerate(questions) if str(item.get("id")) == question_id), None
     )
@@ -454,7 +468,7 @@ async def set_check_answer(
     question["answerAuthoredBy"] = "person"
     options = {
         str(option.get("value"))
-        for option in question.get("options") or []
+        for option in cast(list[object], question.get("options") or [])
         if isinstance(option, dict)
     }
     keys = payload.answer_key if isinstance(payload.answer_key, list) else [payload.answer_key]
@@ -472,12 +486,13 @@ async def set_check_answer(
         ) from error
     questions[match] = question
     if payload.scope == "checkpoint":
-        owner.comprehension_checkpoints = questions
+        cast(LessonSegment, segment_row).comprehension_checkpoints = questions
     else:
-        owner.assessment = questions
+        cast(Lesson, lesson_row).assessment = questions
     forget_approvals(session, lesson.id)
     await session.commit()
-    return await _review_result(session, lesson)
+    result: LessonReviewResponse = await _review_result(session, lesson)
+    return result
 
 
 class TransferGenerationResponse(CamelResponse):
@@ -1699,6 +1714,20 @@ async def _review_result(session: AsyncSession, lesson):
             "calculation_parts_content_hash": hashes["calculation_parts"],
             "calculation_parts": calculation_views,
             "pending_guided_step_count": pending_guided_count,
+            "flagged_rewrites": [
+                FlaggedRewrite(
+                    segment_id=segment.id,
+                    variant=cast(Literal["simplified", "expanded"], kind),
+                    note=item["flag"].get("note"),
+                    flagged_by=item["flag"].get("flaggedBy"),
+                    flagged_by_name=item["flag"].get("flaggedByName"),
+                    flagged_at=item["flag"].get("flaggedAt"),
+                )
+                for segment in segments
+                for kind in ("simplified", "expanded")
+                if isinstance(item := (segment.depth_variants or {}).get(kind), dict)
+                and isinstance(item.get("flag"), dict)
+            ],
         }
     )
 
@@ -1908,7 +1937,94 @@ async def edit_rewrite(
             "editedBy": str(actor.id),
             "editedAt": datetime.now(UTC).isoformat(),
         }
+        # Editing is the closer look a flag asked for (S115).
+        changed.pop("flag", None)
         variants[variant] = changed
         segment.depth_variants = variants
         await session.commit()
     return await _review_result(session, lesson)
+
+
+class RewriteFlagWrite(BaseModel):
+    note: str | None = Field(default=None, max_length=1000)
+
+
+async def _rewrite_for_flag(
+    session: DatabaseSession,
+    principal: Any,
+    lesson_id: UUID,
+    segment_id: UUID,
+    variant: str,
+) -> tuple[Lesson, Any, LessonSegment, dict[str, Any], dict[str, Any]]:
+    lesson, actor = await _lesson_for_review(session, principal, lesson_id)
+    segment = await repositories.get_segment(session, segment_id)
+    if not segment or segment.lesson_id != lesson.id:
+        raise HTTPException(404, detail="Segment not found")
+    variants = dict(segment.depth_variants or {})
+    original = variants.get(variant)
+    if not isinstance(original, dict) or not original.get("body"):
+        raise HTTPException(404, detail="Rewrite not found")
+    return lesson, actor, segment, variants, original
+
+
+@router.post(
+    "/lessons/{lesson_id}/segments/{segment_id}/rewrites/{variant}/flag",
+    response_model=LessonReviewResponse,
+)
+async def flag_rewrite(
+    lesson_id: UUID,
+    segment_id: UUID,
+    variant: Literal["simplified", "expanded"],
+    payload: RewriteFlagWrite,
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+) -> LessonReviewResponse:
+    """S115: flag one rewrite for a closer look, with an optional note.
+
+    The flag rides on the rewrite as depthVariants[variant].flag
+    ({note, flaggedBy, flaggedByName, flaggedAt}). While any rewrite is
+    flagged, approve-all answers 409 rewrite_flagged. Editing the rewrite,
+    or DELETE on this path, clears it. Flagging again replaces the note.
+    """
+
+    lesson, actor, segment, variants, original = await _rewrite_for_flag(
+        session, principal, lesson_id, segment_id, variant
+    )
+    note = (payload.note or "").strip() or None
+    variants[variant] = {
+        **original,
+        "flag": {
+            "note": note,
+            "flaggedBy": str(actor.id),
+            "flaggedByName": " ".join(filter(None, (actor.first_name, actor.last_name))) or None,
+            "flaggedAt": datetime.now(UTC).isoformat(),
+        },
+    }
+    segment.depth_variants = variants
+    await session.commit()
+    result: LessonReviewResponse = await _review_result(session, lesson)
+    return result
+
+
+@router.delete(
+    "/lessons/{lesson_id}/segments/{segment_id}/rewrites/{variant}/flag",
+    response_model=LessonReviewResponse,
+)
+async def clear_rewrite_flag(
+    lesson_id: UUID,
+    segment_id: UUID,
+    variant: Literal["simplified", "expanded"],
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+) -> LessonReviewResponse:
+    """S115: clear a rewrite's flag after the closer look."""
+
+    lesson, _, segment, variants, original = await _rewrite_for_flag(
+        session, principal, lesson_id, segment_id, variant
+    )
+    if original.get("flag"):
+        variants[variant] = {key: value for key, value in original.items() if key != "flag"}
+        segment.depth_variants = variants
+        await session.commit()
+    result: LessonReviewResponse = await _review_result(session, lesson)
+    return result

@@ -196,3 +196,40 @@ def test_s87_co_construction_starts_after_the_chunk_that_states_it():
     assert co_construction_chunk(chunks, ["3+4", "3 + 4 = 7"]) == "c2"
     assert co_construction_chunk(chunks, ["9 x 9"]) == "c3"
     assert co_construction_chunk([], ["3+4"]) is None
+
+
+def test_s106_s110_teacher_lines_stay_off_until_lydia_approves(monkeypatch):
+    from nevo.insights import teacher_lines
+
+    assert teacher_lines.TEACHER_LINES_ON is False
+    assert teacher_lines.sitting_note(["fractions"], []) is None
+    assert teacher_lines.good_to_know({"ratio": 5}) is None
+    monkeypatch.setattr(teacher_lines, "TEACHER_LINES_ON", True)
+    assert teacher_lines.sitting_note(["fractions", "ratio"], ["ratio"]) == (
+        "Worked on fractions and ratio; ratio needs another look."
+    )
+    assert teacher_lines.good_to_know({"ratio": 2}) is None
+    assert teacher_lines.good_to_know({"ratio": 4, "area": 3}).startswith("4 children")
+
+
+def test_s109_reading_may_affect_is_the_engines_call():
+    from nevo.insights.service import reading_may_affect
+
+    assert reading_may_affect(0.8, 0.5, 3) is True
+    assert reading_may_affect(0.8, 0.5, 2) is False
+    assert reading_may_affect(0.6, 0.5, 5) is False
+
+
+def test_s116_a_picture_safety_refused_carries_the_uploads_note():
+    from types import SimpleNamespace
+
+    from nevo.content_parsing.service import VISUAL_BLOCKED_MESSAGE
+    from nevo.media_review.service import _review_notes
+
+    segment = SimpleNamespace(segment_key="s2")
+    refused = SimpleNamespace(kind="image", failure_code="content_safety_blocked")
+    assert _review_notes(refused, segment) == [
+        {"code": "visual_blocked_by_safety", "segment": "s2", "message": VISUAL_BLOCKED_MESSAGE}
+    ]
+    other = SimpleNamespace(kind="image", failure_code="generation_unavailable")
+    assert _review_notes(other, segment) == []

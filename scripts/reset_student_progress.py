@@ -159,6 +159,9 @@ KEPT = (
     "consent_refusals",
     # A /me learner's guardian nomination and its answer: consent, not progress.
     "guardian_invitations",
+    # Notices to a parent about consent (S92): a record of what a parent was
+    # told, not progress.
+    "consent_notification_outbox",
     # What Nevo spent on this child, which is billing and not theirs to lose.
     "ai_gateway_calls",
 )

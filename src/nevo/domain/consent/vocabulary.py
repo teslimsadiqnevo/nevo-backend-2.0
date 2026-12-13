@@ -38,6 +38,10 @@ class ConsentNotificationKind(StrEnum):
 
     REQUEST = "request"
     RECEIPT = "receipt"
+    #: S92: a copy for the parent who withdrew, and the paper-form notice.
+    #: Neither belongs to an invitation.
+    WITHDRAWAL_NOTICE = "withdrawal_notice"
+    WRITTEN_NOTICE = "written_notice"
 
 
 class ConsentDeliveryStatus(StrEnum):

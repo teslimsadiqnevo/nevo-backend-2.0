@@ -81,6 +81,7 @@ def test_ingests_batched_signal_events_for_authenticated_student() -> None:
         "acceptedEvents": 2,
         "lessonWithdrawn": False,
         "lessonWithdrawnReason": None,
+        "lessonWithdrawnMessage": None,
     }
     batch = repository.batches[0]
     assert batch.session.student_id == principal.user_id

@@ -335,6 +335,7 @@ class ConsentService:
             student_id=student_id,
             name=name,
             email=contact,
+            added_by_user_id=actor.user_id,
         )
 
     async def parent_rights_log(

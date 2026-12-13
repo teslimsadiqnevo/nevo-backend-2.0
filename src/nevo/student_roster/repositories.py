@@ -273,6 +273,7 @@ class SqlAlchemyStudentRosterRepository:
                         parent_name="",
                         parent_contact=payload.parent_email.casefold(),
                         contact_method=ParentContactMethod.EMAIL,
+                        added_by_user_id=created_by_user_id,
                     )
                 )
             session.add(

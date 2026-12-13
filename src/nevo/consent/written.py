@@ -176,8 +176,15 @@ async def _tell_the_parent(session: AsyncSession, student: User) -> bool:
         .where(ParentLink.student_id == student.id)
         .order_by(ParentLink.created_at.desc())
     )
-    if link is None or link.parent_id is None:
+    if link is None:
         return False
+    from nevo.consent.parent_notices import queue_written_notice
+
+    # S92: by email too, and to a parent with no account, who is the one most
+    # likely to have signed on paper.
+    emailed = await queue_written_notice(session, link=link)
+    if link.parent_id is None:
+        return emailed
     session.add(
         Notification(
             recipient_id=link.parent_id,

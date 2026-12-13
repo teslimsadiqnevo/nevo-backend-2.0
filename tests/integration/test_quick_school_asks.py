@@ -327,3 +327,248 @@ def test_s126_s127_opening_the_record_marks_the_check_seen_and_the_date_is_the_s
     assert seen_at is not None and seen_by == admin_id
     # The trigger sets the deletion date from the school's own 60 days.
     assert (child.retention_due_at - child.purpose_ended_at).days == 60
+
+
+def test_s92_the_paper_form_notice_reaches_a_parent_with_no_account(me, monkeypatch):  # noqa: F811
+    from sqlalchemy import select
+
+    from nevo.consent import parent_notices
+    from nevo.consent.worker import ConsentDeliveryWorker
+    from nevo.db.models.account import School, User
+    from nevo.db.models.consent import ConsentNotificationOutbox, ParentLink
+    from nevo.domain.consent.vocabulary import ParentContactMethod
+
+    _, _, sessions = me
+    tag = uuid.uuid4().hex[:6]
+    sent = []
+
+    class Email:
+        async def send(self, *, to, subject, text, html):
+            sent.append((to, subject, text))
+
+    async def run(on):
+        monkeypatch.setattr(parent_notices, "NOTICES_ON", on)
+        async with sessions.begin() as session:
+            school = School(
+                name="S92",
+                school_code=uuid.uuid4().hex[:10].upper(),
+                school_url_slug=f"s92-{tag}-{on}",
+            )
+            session.add(school)
+            await session.flush()
+            child = User(
+                school_id=school.id,
+                role="student",
+                status="active",
+                auth_method="pin",
+                first_name="Kemi",
+            )
+            session.add(child)
+            await session.flush()
+            link = ParentLink(
+                school_id=school.id,
+                student_id=child.id,
+                parent_name="Mr Obi",
+                parent_contact=f"obi-{tag}@nevolearning-tests.com",
+                contact_method=ParentContactMethod.EMAIL,
+            )
+            session.add(link)
+            await session.flush()
+            queued = await parent_notices.queue_written_notice(session, link=link)
+            child_id = child.id
+        async with sessions() as session:
+            rows = list(
+                await session.scalars(
+                    select(ConsentNotificationOutbox).where(
+                        ConsentNotificationOutbox.student_id == child_id
+                    )
+                )
+            )
+        while await ConsentDeliveryWorker(sessions=sessions, email=Email()).process_next():
+            pass
+        return queued, rows
+
+    queued, rows = asyncio.run(run(False))
+    assert queued is False and rows == []
+    queued, rows = asyncio.run(run(True))
+    assert queued is True and len(rows) == 1
+    mine = [item for item in sent if item[0] == f"obi-{tag}@nevolearning-tests.com"]
+    assert mine and mine[0][1] == parent_notices.WRITTEN_SUBJECT and "Kemi" in mine[0][2]
+
+
+def _admin_app(sessions, user_id, role="senco_admin"):
+    from fastapi import FastAPI
+
+    from nevo.api.auth import authenticated_principal
+    from nevo.api.dependencies import database_session
+    from nevo.api.product_admin import router
+    from nevo.domain.auth.entities import AuthPrincipal
+    from tests.integration.admin_services import wire_admin_services
+
+    app = FastAPI()
+    app.include_router(router)
+    wire_admin_services(app, sessions)
+
+    async def db():
+        async with sessions() as session:
+            yield session
+
+    app.dependency_overrides[database_session] = db
+    app.dependency_overrides[authenticated_principal] = lambda: AuthPrincipal(
+        user_id=user_id, role=role, session_id=uuid.uuid4()
+    )
+    return app
+
+
+def _call(app, method, path, **kwargs):
+    import httpx
+
+    async def run():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://t"
+        ) as client:
+            return await client.request(method, path, **kwargs)
+
+    return asyncio.run(run())
+
+
+def test_s102_record_promotion_and_logo(me):  # noqa: F811
+    from nevo.db.models.account import Class, ConsentRecord, School, StudentClassEnrollment, User
+    from nevo.db.models.consent import ParentLink
+
+    _, _, sessions = me
+    tag = uuid.uuid4().hex[:6]
+
+    async def seed():
+        async with sessions.begin() as session:
+            school = School(
+                name="S102",
+                school_code=uuid.uuid4().hex[:10].upper(),
+                school_url_slug=f"s102-{tag}",
+                data_retention_days=90,
+            )
+            session.add(school)
+            await session.flush()
+            admin = User(
+                school_id=school.id,
+                role="senco_admin",
+                status="active",
+                auth_method="email_password",
+                first_name="Grace",
+                last_name="Admin",
+                email=f"a-{tag}@nevolearning-tests.com",
+            )
+            parent = User(
+                school_id=school.id,
+                role="parent_guardian",
+                status="active",
+                auth_method="email_password",
+                email=f"p-{tag}@nevolearning-tests.com",
+            )
+            kids = [
+                User(school_id=school.id, role="student", status="active", auth_method="pin")
+                for _ in range(3)
+            ]
+            year7, year8 = (
+                Class(
+                    school_id=school.id,
+                    name=name,
+                    normalised_name=name.lower(),
+                    academic_session="2026/2027",
+                )
+                for name in ("Year 7", "Year 8")
+            )
+            session.add_all([admin, parent, *kids, year7, year8])
+            await session.flush()
+            session.add_all(
+                StudentClassEnrollment(student_id=kid.id, class_id=year7.id) for kid in kids
+            )
+            link = ParentLink(
+                school_id=school.id,
+                student_id=kids[0].id,
+                parent_id=parent.id,
+                parent_name="Mrs Ade",
+                parent_contact=parent.email,
+                contact_method="email",
+                account_created=True,
+                added_by_user_id=admin.id,
+            )
+            session.add(link)
+            from nevo.db.models.permission import Admin
+            from nevo.domain.permissions.vocabulary import AdminAccessLevel
+
+            session.add(
+                Admin(user_id=admin.id, school_id=school.id, access_level=AdminAccessLevel.SENIOR)
+            )
+            await session.flush()
+            session.add(
+                ConsentRecord(
+                    subject_user_id=kids[0].id,
+                    consent_holder_parent_link_id=link.id,
+                    consent_type="data_processing",
+                    status="confirmed",
+                    confirmation_source="parent",
+                    confirmed_via="digital",
+                    confirmed_by_parent_id=parent.id,
+                    confirmed_at=datetime.now(UTC),
+                )
+            )
+            return admin.id, [k.id for k in kids], year7.id, year8.id
+
+    from datetime import UTC, datetime
+
+    admin, kids, year7, year8 = asyncio.run(seed())
+    app = _admin_app(sessions, admin)
+
+    record = _call(app, "GET", f"/api/v1/students/{kids[0]}").json()
+    assert record["retentionDays"] == 90 and record["deletionDueIfRemovedToday"]
+    assert [c["className"] for c in record["classes"]] == ["Year 7"]
+    assert record["classes"][0]["joinedAt"]
+    (guardian,) = record["guardians"]
+    assert guardian["consented"] is True and guardian["addedByName"] == "Grace Admin"
+
+    held_back = kids[2]
+    moved = _call(
+        app,
+        "POST",
+        f"/api/v1/classes/{year7}/promotion",
+        json={"toClassId": str(year8), "studentIds": [str(k) for k in kids[:2]]},
+    )
+    assert moved.status_code == 200, moved.text
+    assert sorted(moved.json()["movedStudentIds"]) == sorted(str(k) for k in kids[:2])
+    still = _call(app, "GET", f"/api/v1/students/{held_back}").json()
+    assert [c["className"] for c in still["classes"]] == ["Year 7"]
+    assert (
+        _call(
+            app, "POST", f"/api/v1/classes/{year7}/promotion", json={"toClassId": str(year7)}
+        ).status_code
+        == 409
+    )
+
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 64
+    assert (
+        _call(app, "PUT", "/api/v1/school/logo", files={"file": ("x.svg", b"<svg/>")}).status_code
+        == 415
+    )
+    school = _call(app, "PUT", "/api/v1/school/logo", files={"file": ("x.png", png)})
+    assert school.status_code == 200, school.text
+    url = school.json()["logoUrl"]
+    image = _call(app, "GET", url)
+    assert image.status_code == 200 and image.content == png
+    assert image.headers["content-type"] == "image/png"
+
+
+def test_s102_the_invoice_prints_the_address_it_was_issued_to():
+    from nevo.billing.address import address_lines
+
+    assert address_lines(
+        {
+            "addressLine1": "12 Allen Avenue",
+            "addressLine2": None,
+            "city": "Ikeja",
+            "region": "Lagos",
+            "postalCode": None,
+            "country": "Nigeria",
+        }
+    ) == ["12 Allen Avenue", "Ikeja Lagos", "Nigeria"]
+    assert address_lines(None) == []

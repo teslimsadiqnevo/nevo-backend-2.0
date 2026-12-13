@@ -258,6 +258,9 @@ class SchoolResponse(CamelResponse):
     admin_seat_limit: int = 5
     #: When this record last changed. T19, 19 November.
     updated_at: datetime | None = None
+    #: The school's own logo (S102, AO-229): a public image URL, or null when
+    #: none is set. Set with PUT /api/v1/school/logo.
+    logo_url: str | None = None
 
 
 class SchoolRosterCounts(CamelResponse):
@@ -437,6 +440,23 @@ class StudentGuardianResponse(CamelResponse):
     account_created: bool
     #: Their most recent signed-in activity; null if they never signed in.
     last_active_at: datetime | None = None
+    #: S102 (AO-075): whether this guardian gave the consent learning needs,
+    #: and the staff member who added them (null before 13 Dec 2026).
+    consented: bool = False
+    added_by_user_id: UUID | None = None
+    added_by_name: str | None = None
+
+
+class StudentClassPlacementResponse(CamelResponse):
+    """A class the child is in, and since when (S102, AO-070).
+
+    A move replaces the enrolment, so joinedAt is the date of the last move
+    into this class, or the enrolment date if they never moved.
+    """
+
+    class_id: UUID
+    class_name: str
+    joined_at: datetime | None
 
 
 class StudentDetailResponse(CamelResponse):
@@ -461,11 +481,19 @@ class StudentDetailResponse(CamelResponse):
     class_ids: list[UUID]
     first_use: bool
     consent: StudentConsentSummaryResponse
-    #: S127: for a removed child, the date their data is deleted, and the
-    #: retention days that set it (the school's own, at most 180). Restoring
-    #: works until then. Null for a child on the roster.
+    #: S127: for a removed child, the date their data is deleted. Restoring
+    #: works until then. Null for a child on the roster. retentionDays is the
+    #: school's own period, at most 180, for every child.
     deletion_due_at: datetime | None = None
     retention_days: int | None = None
+    #: S102 (AO-072): when the account was deactivated; removedAt is when
+    #: the school ended its purpose, which is not the same thing.
+    deactivated_at: datetime | None = None
+    #: S102 (AO-073): for a child on the roster, the date their data would be
+    #: deleted if removed today, so it can be shown before confirming.
+    deletion_due_if_removed_today: datetime | None = None
+    #: S102 (AO-070): each class with the date the child joined it.
+    classes: list[StudentClassPlacementResponse] = Field(default_factory=list)
 
 
 class StudentEnrollmentResponse(CamelResponse):

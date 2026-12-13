@@ -38,6 +38,10 @@ class ParentChildResponse(BaseModel):
     #: Whether the child can open lessons: account active and the consent
     #: learning needs confirmed (S12).
     lessons_open: bool = Field(default=False, alias="lessonsOpen")
+    #: The school's phone and email for the Help row (S80); the same contact
+    #: the consent token read gives. Null where the school has not set one.
+    school_phone: str | None = Field(default=None, alias="schoolPhone")
+    school_email: str | None = Field(default=None, alias="schoolEmail")
 
     @classmethod
     def from_view(cls, view: ParentChildView) -> "ParentChildResponse":
@@ -50,6 +54,8 @@ class ParentChildResponse(BaseModel):
             schoolName=view.school_name,
             classNames=list(view.class_names),
             lessonsOpen=view.lessons_open,
+            schoolPhone=view.school_phone,
+            schoolEmail=view.school_email,
         )
 
 
@@ -160,8 +166,27 @@ class ReportedOutsideWork(CamelResponse):
     source: Literal["learner_report"] = "learner_report"
 
 
+class ParentConceptLevels(CamelResponse):
+    """One concept's level states (S100), as the staff mastery read draws them.
+
+    Reading is left out: it is a statement about the child, and whether a
+    parent sees it is Lydia's to rule.
+    """
+
+    concept_id: UUID
+    concept_name: str
+    #: One entry per level something was observed at; no entry is nothing
+    #: observed, which is not the same as "not".
+    levels: dict[
+        Literal["knowing_and_understanding", "application", "analysis_and_evaluation"],
+        Literal["reached", "working", "not"],
+    ]
+
+
 class ParentLearningEvidence(CamelResponse):
     student_id: UUID
+    #: S100: every concept the child has evidence on, with its level states.
+    concept_levels: list[ParentConceptLevels] = Field(default_factory=list)
     strengthened_concepts: list[StrengthenedConcept]
     scheduled_returns: list[ScheduledConceptReturn]
     out_of_school_learning: list[ReportedOutsideWork]
@@ -189,8 +214,20 @@ async def parent_learning_evidence(
     evidence = await learning_evidence_for(
         session, parent_id=parent_id, student_id=student_id, mark_viewed=mark_viewed
     )
+    from nevo.mastery import read as mastery_read
+
+    concepts = await mastery_read.read_learner(session, student_id)
     return ParentLearningEvidence(
         student_id=student_id,
+        concept_levels=[
+            ParentConceptLevels(
+                concept_id=item.concept_id,
+                concept_name=item.concept_name,
+                levels=dict(item.levels),
+            )
+            for item in concepts
+            if item.levels
+        ],
         last_viewed_at=evidence.last_viewed_at,
         strengthened_concepts=[
             StrengthenedConcept(

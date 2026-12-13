@@ -107,6 +107,7 @@ class ConsentRepository(Protocol):
         student_id: UUID,
         name: str,
         email: str,
+        added_by_user_id: UUID | None = None,
     ) -> ParentLinkView: ...
 
     async def parent_rights_log(

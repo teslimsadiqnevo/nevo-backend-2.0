@@ -149,3 +149,9 @@ def test_the_student_record_carries_enrolment_removal_and_guardians(me):
     assert second["relationship"] is None
     assert second["primaryContact"] is False
     assert second["lastActiveAt"] is None
+    # S102: deactivatedAt is its own field; a removed child has no "if removed
+    # today" date; the school's period is sent for every child.
+    assert body["deactivatedAt"].startswith("2026-11-29T12:00")
+    assert body["deletionDueIfRemovedToday"] is None
+    assert body["retentionDays"] == 180
+    assert body["classes"] == []

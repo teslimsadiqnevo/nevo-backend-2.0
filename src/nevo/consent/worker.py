@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from nevo.consent import cross_border
+from nevo.consent import cross_border, parent_notices
 from nevo.db.models.account import User
 from nevo.db.models.consent import (
     ConsentInvitation,
@@ -196,7 +196,23 @@ class ConsentDeliveryWorker:
             cross_border_ask,
         ) = claimed
         is_receipt = kind is ConsentNotificationKind.RECEIPT
-        if is_receipt:
+        notice = {
+            ConsentNotificationKind.WITHDRAWAL_NOTICE: (
+                parent_notices.WITHDRAWAL_SUBJECT,
+                parent_notices.WITHDRAWAL_HEADING,
+                parent_notices.withdrawal_paragraphs,
+            ),
+            ConsentNotificationKind.WRITTEN_NOTICE: (
+                parent_notices.WRITTEN_SUBJECT,
+                parent_notices.WRITTEN_HEADING,
+                parent_notices.written_paragraphs,
+            ),
+        }.get(kind)
+        if notice is not None:
+            subject, heading, words = notice
+            message = "\n\n".join(words(child_name))
+            html = render_email(heading=heading, paragraphs=words(child_name))
+        elif is_receipt:
             subject = RECEIPT_SUBJECT
             message = receipt_message(consent_url)
             html = receipt_html(consent_url)
@@ -255,7 +271,13 @@ class ConsentDeliveryWorker:
                     # A request is blanked once used so the link is not sent
                     # again; a receipt never carries one in the first place.
                     or_(
-                        ConsentNotificationOutbox.kind == ConsentNotificationKind.RECEIPT,
+                        ConsentNotificationOutbox.kind.in_(
+                            (
+                                ConsentNotificationKind.RECEIPT,
+                                ConsentNotificationKind.WITHDRAWAL_NOTICE,
+                                ConsentNotificationKind.WRITTEN_NOTICE,
+                            )
+                        ),
                         ConsentNotificationOutbox.consent_url != "",
                     ),
                 )
@@ -278,6 +300,11 @@ class ConsentDeliveryWorker:
                 )
             ).first()
             child_name, expires_at = named if named is not None else (None, None)
+            if record.invitation_id is None and record.student_id is not None:
+                # A notice (S92) belongs to no invitation; it names the child.
+                child_name = await session.scalar(
+                    select(User.first_name).where(User.id == record.student_id)
+                )
             # A link asks one thing (S42). The cross-border question has its
             # own words, since the data-processing email's promise is untrue
             # for it (S65, nevo.consent.cross_border).

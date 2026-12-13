@@ -170,6 +170,9 @@ async def use_withdraw_link(
         reason=(reason or "").strip() or None,
     )
     session.add(request)
+    from nevo.consent.parent_notices import queue_withdrawal_notice
+
+    await queue_withdrawal_notice(session, student_id=record.subject_user_id, parent_id=parent_id)
     await session.flush()
     link.used_at = now
     link.parent_data_request_id = request.id

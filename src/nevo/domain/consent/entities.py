@@ -252,3 +252,6 @@ class ParentChildView:
     #: Whether the child can open lessons: their account is active and the
     #: consent learning needs is confirmed (S12).
     lessons_open: bool = False
+    #: The school's contact for the Help row (S80), as the token read gives.
+    school_phone: str | None = None
+    school_email: str | None = None

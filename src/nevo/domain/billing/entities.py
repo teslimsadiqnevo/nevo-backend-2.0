@@ -166,6 +166,8 @@ class InvoicePdfRecord:
     total_before_vat: Decimal | None
     vat_amount: Decimal | None
     vat_rate: Decimal | None
+    #: Printed under the school's name (S102, AO-230). Empty when none.
+    address_lines: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

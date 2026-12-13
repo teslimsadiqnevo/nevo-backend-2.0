@@ -335,6 +335,10 @@ async def withdraw_consent(
     )
     session.add(request)
     await _record_refusal(session, parent_id=parent_id, student_id=student.id, now=now)
+    if withdrawn:
+        from nevo.consent.parent_notices import queue_withdrawal_notice
+
+        await queue_withdrawal_notice(session, student_id=student.id, parent_id=parent_id)
     await session.commit()
     return RightOutcome(
         request_id=request.id,

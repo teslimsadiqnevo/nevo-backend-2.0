@@ -32,6 +32,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from nevo.billing.address import address_at_issue
 from nevo.db.models.account import Class, School, StudentClassEnrollment, User
 from nevo.db.models.billing import Invoice
 from nevo.db.models.onboarding import OnboardingRow, SchoolOnboarding
@@ -227,6 +228,9 @@ class SqlAlchemyOnboardingRepository:
             due_at=date.today() + timedelta(days=14),
             pdf_url=f"/api/billing/invoices/{school.id}/{invoice_number}.pdf",
             school_name_at_issue=school.name,
+            billing_address_at_issue=await address_at_issue(
+                self._session, school.billing_contact_id
+            ),
             student_count=quote.student_count,
             per_student_rate=quote.per_student_rate,
             total_before_vat=quote.total_before_vat,

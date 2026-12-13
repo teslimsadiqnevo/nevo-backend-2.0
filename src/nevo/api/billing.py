@@ -535,6 +535,7 @@ async def invoice_pdf(
             "NEVO LEARNING INVOICE",
             f"Invoice: {record.invoice_number}",
             f"School: {record.school_name}",
+            *record.address_lines,
             f"Issued: {record.issued_at.isoformat()}",
             f"Due: {record.due_at.isoformat()}",
             *_invoice_working(record),

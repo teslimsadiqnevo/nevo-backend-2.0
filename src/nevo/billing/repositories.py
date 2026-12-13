@@ -7,6 +7,7 @@ from sqlalchemy import Select, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from nevo.billing.address import address_lines
 from nevo.billing.errors import (
     BillingContactExistsError,
     BillingContactNotFoundError,
@@ -400,6 +401,7 @@ class SqlAlchemyBillingRepository:
         return InvoicePdfRecord(
             invoice_number=invoice.invoice_number,
             school_name=invoice.school_name_at_issue or school.name,
+            address_lines=tuple(address_lines(invoice.billing_address_at_issue)),
             issued_at=invoice.issued_at,
             due_at=invoice.due_at,
             amount=invoice.amount,

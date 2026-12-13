@@ -84,6 +84,13 @@ class ParentLink(Base):
     )
     parent_name: Mapped[str] = mapped_column(String(255), nullable=False)
     parent_contact: Mapped[str] = mapped_column(String(255), nullable=False)
+    #: The staff member who added this guardian (S102, AO-075). Null for a
+    #: link made before 13 Dec 2026.
+    added_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     contact_method: Mapped[ParentContactMethod] = mapped_column(
         parent_contact_method_enum,
         nullable=False,
@@ -225,10 +232,17 @@ class ConsentNotificationOutbox(Base):
         primary_key=True,
         server_default=text("gen_random_uuid()"),
     )
-    invitation_id: Mapped[uuid.UUID] = mapped_column(
+    #: Null for a notice that belongs to no invitation (S92).
+    invitation_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid,
         ForeignKey("consent_invitations.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
+    )
+    #: The child a notice is about, so it can name them (S92).
+    student_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
     )
     contact_method: Mapped[ParentContactMethod] = mapped_column(
         parent_contact_method_enum,

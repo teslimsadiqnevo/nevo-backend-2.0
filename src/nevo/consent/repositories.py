@@ -169,6 +169,7 @@ class SqlAlchemyConsentRepository:
                         parent_name=draft.parent_name,
                         parent_contact=draft.parent_contact,
                         contact_method=draft.contact_method,
+                        added_by_user_id=draft.requested_by_user_id,
                     )
                     session.add(parent_link)
                 else:
@@ -681,9 +682,13 @@ class SqlAlchemyConsentRepository:
                         User.status,
                         ParentLink.school_id,
                         School.name,
+                        BillingContact.phone,
+                        BillingContact.email,
                     )
                     .join(User, User.id == ParentLink.student_id)
                     .join(School, School.id == ParentLink.school_id)
+                    # S80: the same school contact the token read gives.
+                    .outerjoin(BillingContact, BillingContact.id == School.billing_contact_id)
                     .where(ParentLink.parent_id == parent_id)
                     .order_by(User.first_name, User.last_name)
                 )
@@ -721,8 +726,19 @@ class SqlAlchemyConsentRepository:
                 school_name=school_name,
                 class_names=tuple(classes.get(student_id, ())),
                 lessons_open=status is UserStatus.ACTIVE and student_id in consented,
+                school_phone=school_phone,
+                school_email=school_email,
             )
-            for student_id, first_name, last_name, status, school_id, school_name in rows
+            for (
+                student_id,
+                first_name,
+                last_name,
+                status,
+                school_id,
+                school_name,
+                school_phone,
+                school_email,
+            ) in rows
         ]
 
     async def parent_links(
@@ -757,6 +773,7 @@ class SqlAlchemyConsentRepository:
         student_id: UUID,
         name: str,
         email: str,
+        added_by_user_id: UUID | None = None,
     ) -> ParentLinkView:
         """Link another guardian to a learner, with their own parent account.
 
@@ -785,6 +802,7 @@ class SqlAlchemyConsentRepository:
                 parent_name=name,
                 parent_contact=email,
                 contact_method=ParentContactMethod.EMAIL,
+                added_by_user_id=added_by_user_id,
             )
             session.add(link)
             await session.flush()
@@ -1224,6 +1242,11 @@ class SqlAlchemyConsentRepository:
                     consent.last_actor_user_id = parent_id
                     consent.last_changed_at = now
                     consent.last_channel = "parent_portal"
+                from nevo.consent.parent_notices import queue_withdrawal_notice
+
+                await queue_withdrawal_notice(
+                    session, student_id=link.student_id, parent_id=parent_id
+                )
             await session.flush()
             return ParentRightOutcome(
                 request_id=request.id,

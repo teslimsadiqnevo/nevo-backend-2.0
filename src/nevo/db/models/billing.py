@@ -472,6 +472,11 @@ class Invoice(Base):
     #: every past invoice after a rename. Null only for an invoice issued
     #: before this column, where the current name is all there is.
     school_name_at_issue: Mapped[str | None] = mapped_column(String(250), nullable=True)
+    #: The billing address when issued (S102, AO-230), in the fields of
+    #: nevo.billing.address. Null when the school had none set.
+    billing_address_at_issue: Mapped[dict[str, str | None] | None] = mapped_column(
+        JSONB, nullable=True
+    )
     currency: Mapped[PricingCurrency] = mapped_column(
         pricing_currency_enum,
         nullable=False,

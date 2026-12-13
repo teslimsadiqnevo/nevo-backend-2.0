@@ -6,6 +6,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from nevo.billing.address import address_at_issue
 from nevo.billing.service import quote_per_student
 from nevo.db.models.account import School, User
 from nevo.db.models.billing import BillingContact, BillingEmailDelivery, Contract, Invoice
@@ -134,6 +135,9 @@ class InvoiceIssuanceService:
                             due_at=issue_date + timedelta(days=PAYMENT_TERM_DAYS),
                             pdf_url=(f"/api/billing/invoices/{school.id}/{period.number}.pdf"),
                             school_name_at_issue=school.name,
+                            billing_address_at_issue=await address_at_issue(
+                                session, school.billing_contact_id
+                            ),
                         )
                         session.add(invoice)
                         await session.flush()

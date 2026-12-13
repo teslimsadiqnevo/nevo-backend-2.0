@@ -1,13 +1,24 @@
 import hashlib
 import logging
-from datetime import UTC, date, datetime
-from typing import Annotated, Literal
+from datetime import UTC, date, datetime, timedelta
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
@@ -352,6 +363,25 @@ class StudentMove(BaseModel):
     class_id: UUID = Field(alias="classId")
 
 
+class ClassPromotion(BaseModel):
+    """Move a class's pupils up together (S102, AO-182 to 184)."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    to_class_id: UUID = Field(alias="toClassId")
+    #: Only these pupils; omitted means every pupil enrolled in the class.
+    #: Someone held back is left out of the list, and stays where they are.
+    student_ids: list[UUID] | None = Field(default=None, alias="studentIds")
+
+
+class ClassPromotionResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    from_class_id: UUID = Field(alias="fromClassId")
+    to_class_id: UUID = Field(alias="toClassId")
+    moved_student_ids: list[UUID] = Field(alias="movedStudentIds")
+
+
 class FeedbackRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
@@ -429,8 +459,9 @@ def _name(user: User) -> str:
     return " ".join(part for part in (user.first_name, user.last_name) if part) or "Nevo user"
 
 
-def _school_payload(school: SchoolProfile) -> dict[str, object]:
+def _school_payload(school: SchoolProfile, logo_url: str | None = None) -> dict[str, object]:
     return {
+        "logoUrl": logo_url,
         "id": str(school.id),
         "name": school.name,
         "code": school.code,
@@ -448,6 +479,25 @@ def _school_payload(school: SchoolProfile) -> dict[str, object]:
         # Part of T19, 19 November.
         "updatedAt": school.updated_at,
     }
+
+
+#: A logo is small and drawn on an invoice header and a console; no SVG,
+#: which can carry script.
+LOGO_TYPES = {b"\x89PNG\r\n\x1a\n": "image/png", b"\xff\xd8\xff": "image/jpeg"}
+LOGO_MAX_BYTES = 256 * 1024
+
+
+async def _logo_url(session: AsyncSession, school_id: UUID) -> str | None:
+    from nevo.db.models.school_logo import SchoolLogo
+
+    stamp = await session.scalar(
+        select(SchoolLogo.updated_at).where(SchoolLogo.school_id == school_id)
+    )
+    if stamp is None:
+        return None
+    # The stamp changes the URL when the logo changes, so a cached copy
+    # never outlives a replacement.
+    return f"/api/v1/schools/{school_id}/logo?v={int(stamp.timestamp())}"
 
 
 async def _require_senior_school_admin(
@@ -482,7 +532,7 @@ async def school_detail(
         school = await school_profile.get(user.school_id)
     except SchoolNotFoundError as error:
         raise HTTPException(status_code=404, detail="School not found") from error
-    return _school_payload(school)
+    return _school_payload(school, await _logo_url(session, school.id))
 
 
 @router.get(
@@ -500,7 +550,83 @@ async def school_settings(
         school = await school_profile.get(user.school_id)
     except SchoolNotFoundError as error:
         raise HTTPException(status_code=404, detail="School not found") from error
-    return _school_payload(school)
+    return _school_payload(school, await _logo_url(session, school.id))
+
+
+@router.put(
+    "/school/logo",
+    response_model=SchoolResponse,
+    responses={
+        403: {"description": "senior_admin_required"},
+        413: {"description": "logo_too_large: over 256 KB"},
+        415: {"description": "logo_type_unsupported: PNG or JPEG only"},
+    },
+)
+async def set_school_logo(
+    file: Annotated[UploadFile, File()],
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+    school_profile: SchoolProfileServiceDependency,
+) -> dict[str, object]:
+    """Set or replace the school's logo (S102, AO-229)."""
+
+    from nevo.db.models.school_logo import SchoolLogo
+
+    user = await _require_senior_school_admin(session, principal)
+    content = await file.read(LOGO_MAX_BYTES + 1)
+    if len(content) > LOGO_MAX_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail={"code": "logo_too_large", "message": "Choose an image under 256 KB."},
+        )
+    media_type = next(
+        (kind for magic, kind in LOGO_TYPES.items() if content.startswith(magic)), None
+    )
+    if media_type is None:
+        raise HTTPException(
+            status_code=415,
+            detail={"code": "logo_type_unsupported", "message": "Choose a PNG or JPEG image."},
+        )
+    record = await session.get(SchoolLogo, user.school_id)
+    if record is None:
+        session.add(SchoolLogo(school_id=user.school_id, content=content, media_type=media_type))
+    else:
+        record.content, record.media_type = content, media_type
+        record.updated_at = datetime.now(UTC)
+    await session.commit()
+    if user.school_id is None:
+        raise HTTPException(status_code=404, detail="School not found")
+    try:
+        school = await school_profile.get(user.school_id)
+    except SchoolNotFoundError as error:
+        raise HTTPException(status_code=404, detail="School not found") from error
+    return _school_payload(school, await _logo_url(session, school.id))
+
+
+@router.delete("/school/logo", status_code=204)
+async def remove_school_logo(principal: PrincipalDependency, session: DatabaseSession) -> None:
+    from nevo.db.models.school_logo import SchoolLogo
+
+    user = await _require_senior_school_admin(session, principal)
+    await session.execute(delete(SchoolLogo).where(SchoolLogo.school_id == user.school_id))
+    await session.commit()
+
+
+@router.get("/schools/{school_id}/logo", include_in_schema=True)
+async def school_logo(school_id: UUID, session: DatabaseSession) -> Response:
+    """The logo as an image. Public, as an <img> cannot send a token; a
+    school's logo is not private, and the id is not guessable."""
+
+    from nevo.db.models.school_logo import SchoolLogo
+
+    record = await session.get(SchoolLogo, school_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail={"code": "logo_not_found"})
+    return Response(
+        content=record.content,
+        media_type=record.media_type,
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 @router.patch("/school", response_model=SchoolResponse)
@@ -523,7 +649,7 @@ async def update_school(
         school = await school_profile.update(user.school_id, changes)
     except SchoolNotFoundError as error:
         raise HTTPException(status_code=404, detail="School not found") from error
-    return _school_payload(school)
+    return _school_payload(school, await _logo_url(session, school.id))
 
 
 @router.get("/school/overview", response_model=SchoolOverviewResponse)
@@ -1257,11 +1383,18 @@ async def student_detail(
     if principal.role in {UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}:
         await _mark_resolved_date_checks_seen(session, student.id, principal.user_id)
     due = record.retention_due_at if record else None
+    days = min(school.data_retention_days, 180) if school else None
+    extra = await _record_extras(session, student.id, [g.parent_link_id for g in student.guardians])
     return {
         "deletionDueAt": due,
-        "retentionDays": (
-            min(school.data_retention_days, 180) if due is not None and school else None
+        "retentionDays": days,
+        "deactivatedAt": record.deactivated_at if record else None,
+        "deletionDueIfRemovedToday": (
+            datetime.now(UTC) + timedelta(days=days)
+            if days is not None and due is None and record and record.purpose_ended_at is None
+            else None
         ),
+        "classes": extra["classes"],
         "id": str(student.id),
         "enrolledAt": student.enrolled_at,
         "addedByUserId": student.added_by_user_id,
@@ -1275,6 +1408,7 @@ async def student_detail(
                 "primaryContact": guardian.primary_contact,
                 "accountCreated": guardian.account_created,
                 "lastActiveAt": guardian.last_active_at,
+                **extra["guardians"].get(guardian.parent_link_id, {}),
             }
             for guardian in student.guardians
         ],
@@ -1290,6 +1424,53 @@ async def student_detail(
         "firstUse": student.first_use,
         "consent": consent.get(student.id, empty_consent_summary()),
     }
+
+
+async def _record_extras(
+    session: AsyncSession, student_id: UUID, link_ids: list[UUID]
+) -> dict[str, Any]:
+    """S102's additions to the student record: classes with dates, guardians'
+    consent and who added them."""
+
+    from nevo.db.models.account import Class, ConsentRecord, StudentClassEnrollment
+    from nevo.db.models.consent import ParentLink
+    from nevo.domain.accounts.vocabulary import ConsentStatus
+    from nevo.domain.consent.vocabulary import REQUIRED_LEARNING_CONSENT
+
+    classes = [
+        {"classId": class_id, "className": name, "joinedAt": joined}
+        for class_id, name, joined in await session.execute(
+            select(Class.id, Class.name, StudentClassEnrollment.created_at)
+            .join(Class, Class.id == StudentClassEnrollment.class_id)
+            .where(StudentClassEnrollment.student_id == student_id)
+            .order_by(Class.name)
+        )
+    ]
+    consenting = await session.scalar(
+        select(ConsentRecord.confirmed_by_parent_id).where(
+            ConsentRecord.subject_user_id == student_id,
+            ConsentRecord.consent_type == REQUIRED_LEARNING_CONSENT,
+            ConsentRecord.status == ConsentStatus.CONFIRMED,
+        )
+    )
+    adder = aliased(User)
+    guardians: dict[UUID, dict[str, object]] = {}
+    if link_ids:
+        for link, added_by in await session.execute(
+            select(ParentLink, adder)
+            .outerjoin(adder, adder.id == ParentLink.added_by_user_id)
+            .where(ParentLink.id.in_(link_ids))
+        ):
+            guardians[link.id] = {
+                "consented": consenting is not None and consenting == link.parent_id,
+                "addedByUserId": link.added_by_user_id,
+                "addedByName": (
+                    " ".join(p for p in (added_by.first_name, added_by.last_name) if p) or None
+                    if added_by is not None
+                    else None
+                ),
+            }
+    return {"classes": classes, "guardians": guardians}
 
 
 async def _mark_resolved_date_checks_seen(
@@ -1330,6 +1511,67 @@ async def move_student(
     except StudentNotFoundError as error:
         raise HTTPException(status_code=404, detail="Student not found") from error
     return {"studentId": str(student_id), "classId": str(payload.class_id)}
+
+
+@router.post(
+    "/classes/{class_id}/promotion",
+    response_model=ClassPromotionResponse,
+    responses={
+        409: {"description": "same_class: toClassId is the class itself"},
+        422: {"description": "not_in_class: a studentId is not enrolled in this class"},
+    },
+)
+async def promote_class(
+    class_id: UUID,
+    payload: ClassPromotion,
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+    student_roster: StudentRosterServiceDependency,
+) -> dict[str, object]:
+    """Move a class's pupils into another class in one step (S102).
+
+    Each pupil moves exactly as a single move does, with its own history row,
+    so a promotion is never anything a one-by-one move would not be.
+    """
+
+    from nevo.db.models.account import StudentClassEnrollment
+
+    actor = await require_school_actor(
+        session, principal, roles={UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}
+    )
+    await require_class_access(session, actor, class_id)
+    await require_class_access(session, actor, payload.to_class_id)
+    if payload.to_class_id == class_id:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "same_class", "message": "Choose a different class to move them to."},
+        )
+    enrolled = set(
+        await session.scalars(
+            select(StudentClassEnrollment.student_id).where(
+                StudentClassEnrollment.class_id == class_id
+            )
+        )
+    )
+    wanted = list(dict.fromkeys(payload.student_ids)) if payload.student_ids else sorted(enrolled)
+    if not set(wanted) <= enrolled:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "not_in_class",
+                "message": "Some of these pupils are not in this class.",
+            },
+        )
+    school_id = actor.school_id
+    if school_id is None:
+        raise HTTPException(status_code=403, detail="School administrator required")
+    moved: list[UUID] = []
+    for student_id in wanted:
+        await student_roster.move_student(
+            school_id, student_id, payload.to_class_id, actor_user_id=actor.id
+        )
+        moved.append(student_id)
+    return {"fromClassId": class_id, "toClassId": payload.to_class_id, "movedStudentIds": moved}
 
 
 @router.post("/students/{student_id}/deactivate", status_code=204)

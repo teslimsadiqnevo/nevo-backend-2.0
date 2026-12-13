@@ -10,7 +10,7 @@ from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.consent import public_consent_error
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.privacy import validate_signal_privacy
-from nevo.api.product_common import lesson_withdrawal
+from nevo.api.product_common import LESSON_WITHDRAWN_MESSAGE, lesson_withdrawal
 from nevo.consent.errors import ConsentError
 from nevo.db.models.signal_event import LessonSession
 from nevo.domain.auth.entities import AuthPrincipal
@@ -411,6 +411,9 @@ class SignalBatchResponse(BaseModel):
     #: cancellation reason.
     lesson_withdrawn: bool = False
     lesson_withdrawn_reason: str | None = None
+    #: The child's line (S72), the same as the 410's message. Null unless
+    #: lessonWithdrawn.
+    lesson_withdrawn_message: str | None = None
 
     @classmethod
     def from_receipt(
@@ -421,6 +424,7 @@ class SignalBatchResponse(BaseModel):
             accepted_events=receipt.accepted_events,
             lesson_withdrawn=withdrawn is not None,
             lesson_withdrawn_reason=withdrawn,
+            lesson_withdrawn_message=(LESSON_WITHDRAWN_MESSAGE if withdrawn is not None else None),
         )
 
 

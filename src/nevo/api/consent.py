@@ -1069,6 +1069,13 @@ class WithdrawLinkResponse(BaseModel):
         default=None,
         description="The rights-log entry the withdrawal made, on the POST that used it.",
     )
+    #: S77: the school, as every parent page's dead ends and footer name it.
+    school_name: str | None = None
+    school_phone: str | None = None
+    school_email: str | None = None
+    #: S77: true when this parent has an account, so the page says "you can
+    #: restore it yourself from your account" only when that is so.
+    parent_account_ready: bool = False
 
     @classmethod
     def from_view(
@@ -1083,6 +1090,10 @@ class WithdrawLinkResponse(BaseModel):
             expires_at=view.expires_at,
             used_at=view.used_at,
             request_id=request_id,
+            school_name=view.school_name,
+            school_phone=view.school_phone,
+            school_email=view.school_email,
+            parent_account_ready=view.parent_account_ready,
         )
 
 

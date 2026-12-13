@@ -57,6 +57,13 @@ class WithdrawLinkView:
     state: WithdrawLinkState
     expires_at: datetime
     used_at: datetime | None
+    #: S77: the school, for every dead end and footer on the parent pages.
+    school_name: str | None = None
+    school_phone: str | None = None
+    school_email: str | None = None
+    #: S77: whether this parent has an account, so "you can restore it
+    #: yourself from your account" is said only when it is true.
+    parent_account_ready: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,7 +120,24 @@ async def read_withdraw_link(
         state = WithdrawLinkState.ALREADY_WITHDRAWN
     else:
         state = WithdrawLinkState.USABLE
+    from nevo.db.models.account import School
+    from nevo.db.models.billing import BillingContact
+    from nevo.db.models.consent import ParentLink
+
+    parent_link = await session.get(ParentLink, link.parent_link_id)
+    school = await session.get(School, parent_link.school_id) if parent_link else None
+    contact = (
+        await session.get(BillingContact, school.billing_contact_id)
+        if school is not None and school.billing_contact_id is not None
+        else None
+    )
     view = WithdrawLinkView(
+        school_name=school.name if school else None,
+        school_phone=contact.phone if contact else None,
+        school_email=contact.email if contact else None,
+        parent_account_ready=bool(
+            parent_link and parent_link.parent_id is not None and parent_link.account_created
+        ),
         link_id=link.id,
         consent_record_id=record.id,
         consent_type=record.consent_type,

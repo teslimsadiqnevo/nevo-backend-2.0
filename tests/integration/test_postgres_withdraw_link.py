@@ -111,6 +111,10 @@ async def test_a_withdraw_link_withdraws_its_one_consent_once_within_seven_days(
         assert read.consent_type is ConsentType.DATA_PROCESSING
         assert read.stops_access is True
         assert read.expires_at == ISSUED + timedelta(days=30)
+        # S77: the school is named for the page's dead ends and footer, and
+        # whether this parent has an account says which restore line is true.
+        assert read.school_name
+        assert isinstance(read.parent_account_ready, bool)
 
         # Seven days to the second is too late; just before is not.
         clock.now = ISSUED + timedelta(days=30)

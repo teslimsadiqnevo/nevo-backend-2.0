@@ -7,7 +7,7 @@ from sqlalchemy.orm import aliased
 
 from nevo.api.response_models import StudentConsentSummaryResponse
 from nevo.db.models.account import ConsentRecord, User
-from nevo.db.models.consent import ConsentInvitation, ConsentNotificationOutbox
+from nevo.db.models.consent import ConsentInvitation, ConsentNotificationOutbox, ParentLink
 from nevo.domain.accounts.vocabulary import ConsentStatus, ConsentType
 
 
@@ -31,11 +31,12 @@ async def student_consent_summaries(
     ).all()
     invitations = (
         await session.execute(
-            select(ConsentInvitation, ConsentNotificationOutbox, actor)
+            select(ConsentInvitation, ConsentNotificationOutbox, actor, ParentLink)
             .join(
                 ConsentNotificationOutbox,
                 ConsentNotificationOutbox.invitation_id == ConsentInvitation.id,
             )
+            .outerjoin(ParentLink, ParentLink.id == ConsentInvitation.parent_link_id)
             .outerjoin(actor, actor.id == ConsentInvitation.requested_by_user_id)
             .where(ConsentInvitation.student_id.in_(ids))
             .order_by(ConsentInvitation.created_at.desc())
@@ -43,12 +44,12 @@ async def student_consent_summaries(
     ).all()
     latest_invitation: dict[
         UUID,
-        tuple[ConsentInvitation, ConsentNotificationOutbox, User | None],
+        tuple[ConsentInvitation, ConsentNotificationOutbox, User | None, ParentLink | None],
     ] = {}
-    for invitation, outbox, requested_by in invitations:
+    for invitation, outbox, requested_by, guardian in invitations:
         latest_invitation.setdefault(
             invitation.student_id,
-            (invitation, outbox, requested_by),
+            (invitation, outbox, requested_by, guardian),
         )
 
     result: dict[UUID, StudentConsentSummaryResponse] = {}
@@ -68,7 +69,7 @@ async def student_consent_summaries(
             channel=record.last_channel
             or (record.confirmed_via.value if record.confirmed_via is not None else None),
         )
-    for student_id, (invitation, outbox, requested_by) in latest_invitation.items():
+    for student_id, (invitation, outbox, requested_by, guardian) in latest_invitation.items():
         if student_id in result and result[student_id].status is not ConsentStatus.PENDING:
             continue
         result[student_id] = StudentConsentSummaryResponse(
@@ -77,6 +78,10 @@ async def student_consent_summaries(
             actor_name=_name(requested_by) if requested_by is not None else None,
             timestamp=outbox.sent_at or invitation.created_at,
             channel=outbox.contact_method.value,
+            # S67: who it went to, not only who sent it, so "Request sent to
+            # {parent}" can be drawn and two guardians told apart.
+            recipient_name=guardian.parent_name if guardian is not None else None,
+            recipient_parent_link_id=invitation.parent_link_id,
         )
     return result
 

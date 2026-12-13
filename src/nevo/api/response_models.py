@@ -395,6 +395,10 @@ class StudentConsentSummaryResponse(CamelResponse):
     actor_name: str | None = None
     timestamp: datetime | None = None
     channel: str | None = None
+    #: Pending requests only (S67): the guardian the request went to. actorName
+    #: is whoever sent it.
+    recipient_name: str | None = None
+    recipient_parent_link_id: UUID | None = None
 
 
 class StudentSummaryResponse(CamelResponse):
@@ -1547,6 +1551,9 @@ class UploadLessonDocument(CamelResponse):
     title: str
     sequence_order: int
     modules: list[UploadModuleDocument] = Field(default_factory=list)
+    #: S69: "short" (too few sections to split) or "not_proposed"; null
+    #: when there are modules.
+    no_modules_reason: Literal["short", "not_proposed"] | None = None
     segment_ids: list[str] = Field(
         default_factory=list, description="Ordered segment keys for a lesson without modules."
     )
@@ -1587,6 +1594,8 @@ class UploadStructureDocument(CamelResponse):
     lesson_id: UUID | None = None
     #: First lesson's modules, retained for the same reason.
     modules: list[UploadModuleDocument] = Field(default_factory=list)
+    #: First lesson's reason for having none (S69).
+    no_modules_reason: Literal["short", "not_proposed"] | None = None
     review_notes: list[dict[str, object]] = Field(default_factory=list)
 
 

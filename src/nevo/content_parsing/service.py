@@ -1184,8 +1184,9 @@ class ContentParsingService:
                         "message": (
                             "A safety check held back the picture for this section, so "
                             "the section has no picture. Its teaching text is unchanged. "
-                            "If that looks wrong, tell us the lesson and this section "
-                            "and we will look at the check rather than your material."
+                            "If that looks wrong, use Share feedback in the sidebar, "
+                            "naming the lesson and this section, and we will look at "
+                            "the check rather than at your material."
                         ),
                         "secondsSpent": round(time.perf_counter() - started, 1),
                     }

@@ -12,6 +12,24 @@ class DeliveryModule:
     preview: str | None = None
 
 
+#: Below this many sections a lesson is not split into modules (S69).
+MIN_SEGMENTS_FOR_MODULES = 6
+
+
+def no_modules_reason(segment_count: int, modules) -> str | None:
+    """Why the module step proposed none (S69, Lydia's L128 f).
+
+    "short": fewer sections than a module split needs, so the screen can say
+    the lesson is short without restating a rule the reply never states.
+    "not_proposed": long enough, but none came back. None when there are
+    modules.
+    """
+
+    if modules:
+        return None
+    return "short" if segment_count < MIN_SEGMENTS_FOR_MODULES else "not_proposed"
+
+
 def delivery_modules(lesson_id: UUID, segments, modules):
     """Legacy lessons get the same complete module contract without data mutation."""
     available = {value for segment in segments for value in (str(segment.id), segment.segment_key)}
@@ -24,7 +42,7 @@ def delivery_modules(lesson_id: UUID, segments, modules):
         }
         if len(covered) == len(segments):
             return modules
-    if len(segments) < 6:
+    if len(segments) < MIN_SEGMENTS_FOR_MODULES:
         return []
     return [
         DeliveryModule(

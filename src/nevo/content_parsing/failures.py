@@ -107,12 +107,17 @@ def failure_code(error: BaseException | str) -> UploadReasonCode:
     return UploadReasonCode.UNKNOWN
 
 
+#: Every sentence that asks a teacher to get in touch says how (S70, Lydia's
+#: 10 Nov rule; her 11 Nov words): Share feedback in the sidebar, quoting
+#: the reference.
+#:
 #: When we cannot say anything specific. Deliberately not a paraphrase of the
 #: exception: a guess dressed as a diagnosis sends a teacher to fix the wrong
 #: thing, and saying plainly that we do not know is more use than that.
 GENERIC_FAILURE = (
     "Nevo could not finish preparing this lesson. Nothing you did caused it. "
-    "Try uploading it again, and tell us the reference below if it happens twice."
+    "Try uploading it again. If it happens again, use Share feedback in the sidebar "
+    "and quote the reference below."
 )
 
 #: A small closed list, and it stays small. Every entry earns its place by
@@ -121,14 +126,15 @@ FAILURE_REASONS: tuple[tuple[tuple[str, ...], str], ...] = (
     (
         (_SOURCE_HOLD,),
         "Our safety check held this file back, so the lesson has not been "
-        "prepared. If the material is ordinary classroom content, tell us the "
-        "reference below and we will look at the check rather than your file.",
+        "prepared. If the material is ordinary classroom content, use Share "
+        "feedback in the sidebar and quote the reference below, and we will look "
+        "at the check rather than at your material.",
     ),
     (
         ("content safety blocked", "safetyblocked", "content_safety_blocked"),
         "Your file was not the problem. Our safety check held the lesson Nevo "
-        "prepared from it, so it has not been finished. Tell us the reference "
-        "below and we will look at the check.",
+        "prepared from it, so it has not been finished. Use Share feedback in the "
+        "sidebar and quote the reference below, and we will look at the check.",
     ),
     (
         ("safetyunavailable", "safety_check_unavailable"),
@@ -144,7 +150,8 @@ FAILURE_REASONS: tuple[tuple[tuple[str, ...], str], ...] = (
             "question correction",
         ),
         "A question could not be prepared with a usable answer. The lesson has not been "
-        "published. Please retry preparation and share the reference if it happens again.",
+        "published. Please retry preparation. If it happens again, use Share feedback "
+        "in the sidebar and quote the reference below.",
     ),
     (
         ("no readable", "no text", "empty", "no lesson text"),

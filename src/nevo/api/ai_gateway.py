@@ -145,7 +145,7 @@ def public_ai_error(
     error: AiGatewayError,
     *,
     audience: Literal["learner", "teacher"],
-    about: Literal["lesson", "question"] = "lesson",
+    about: Literal["lesson", "question", "report"] = "lesson",
 ) -> HTTPException:
     """Turn a gateway failure into something the caller can show.
 
@@ -171,6 +171,12 @@ def public_ai_error(
             "This lesson content did not pass the safety review. "
             "Please review the wording and try again."
             if about == "lesson"
+            # S74: a progress report draft is Nevo's own writing, so there is
+            # no lesson and nothing for the SENCo to reword.
+            else "Nevo's safety check held back the report draft it wrote, so "
+            "nothing has been saved. Nothing you did caused it. Try again; if it "
+            "happens again, use Share feedback in the sidebar."
+            if about == "report"
             else "The safety review held this question back, so Nevo has not "
             "answered it. Rephrasing it usually helps. If a child's name is in "
             "the question, leaving it out will."

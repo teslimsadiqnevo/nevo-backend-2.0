@@ -133,6 +133,7 @@ class InvoiceIssuanceService:
                             status=InvoiceStatus.PENDING,
                             due_at=issue_date + timedelta(days=PAYMENT_TERM_DAYS),
                             pdf_url=(f"/api/billing/invoices/{school.id}/{period.number}.pdf"),
+                            school_name_at_issue=school.name,
                         )
                         session.add(invoice)
                         await session.flush()

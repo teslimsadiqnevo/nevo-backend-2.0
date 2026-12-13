@@ -191,7 +191,7 @@ async def create_iep_export(
 
 
 def _draft_failed(error: AiGatewayError) -> HTTPException:
-    failure = public_ai_error(error, audience="teacher")
+    failure = public_ai_error(error, audience="teacher", about="report")
     if isinstance(error, (ProviderUnavailableError, SchedulerClosedError)):
         failure.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     return failure

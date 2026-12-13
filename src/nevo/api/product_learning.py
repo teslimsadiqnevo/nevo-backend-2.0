@@ -98,7 +98,7 @@ from nevo.content_parsing.failures import (
     UploadReasonCode,
     failure_code,
 )
-from nevo.content_parsing.modules import delivery_modules
+from nevo.content_parsing.modules import delivery_modules, no_modules_reason
 from nevo.content_parsing.upload_reuse import (
     find_reusable_upload,
     record_reused_media,
@@ -4447,12 +4447,14 @@ def _upload_structure(parsed) -> dict[str, object]:
         }
         for position, module in enumerate(getattr(parsed, "modules", ()), start=1)
     ]
+    reason = no_modules_reason(len(parsed.segments), modules)
     lessons = [
         {
             "lessonId": str(parsed.lesson_id),
             "title": parsed.title,
             "sequenceOrder": 1,
             "modules": modules,
+            "noModulesReason": reason,
             "segmentIds": [segment.segment_key for segment in parsed.segments]
             if not modules
             else [],
@@ -4475,6 +4477,7 @@ def _upload_structure(parsed) -> dict[str, object]:
         "lessons": lessons,
         "lessonId": str(parsed.lesson_id),
         "modules": modules,
+        "noModulesReason": reason,
         "reviewNotes": list(parsed.review_notes),
         "pageTotal": parsed.page_total,
     }

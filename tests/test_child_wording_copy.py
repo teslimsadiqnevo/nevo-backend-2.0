@@ -105,3 +105,33 @@ def test_a_pupil_and_a_me_account_are_marked_as_learners():
     assert marked("student", "individual")
     assert not marked("teacher", "school")
     assert not marked("admin", "school")
+
+
+def test_s70_every_get_in_touch_sentence_says_how():
+    """Lydia's 10 Nov rule: no "tell us" or "share the reference" without the route."""
+
+    import re
+
+    hits = []
+    for path in SRC.rglob("*.py"):
+        text = path.read_text()
+        for match in re.finditer(r"tell us the|share the reference", text, re.IGNORECASE):
+            hits.append(f"{path.relative_to(SRC)}:{text[: match.start()].count(chr(10)) + 1}")
+    assert not hits, hits
+
+
+def test_s74_a_held_report_draft_is_not_called_lesson_content():
+    from nevo.ai_gateway.safety import SafetyBlocked
+    from nevo.api.ai_gateway import public_ai_error
+
+    error = SafetyBlocked()
+    message = public_ai_error(error, audience="teacher", about="report").detail["message"]
+    assert "report draft" in message and "lesson" not in message
+
+
+def test_s69_a_short_lesson_says_why_it_has_no_modules():
+    from nevo.content_parsing.modules import no_modules_reason
+
+    assert no_modules_reason(4, []) == "short"
+    assert no_modules_reason(9, []) == "not_proposed"
+    assert no_modules_reason(9, [object()]) is None

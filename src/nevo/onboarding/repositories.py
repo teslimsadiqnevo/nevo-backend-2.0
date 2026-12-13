@@ -226,6 +226,7 @@ class SqlAlchemyOnboardingRepository:
             status=InvoiceStatus.PENDING,
             due_at=date.today() + timedelta(days=14),
             pdf_url=f"/api/billing/invoices/{school.id}/{invoice_number}.pdf",
+            school_name_at_issue=school.name,
             student_count=quote.student_count,
             per_student_rate=quote.per_student_rate,
             total_before_vat=quote.total_before_vat,

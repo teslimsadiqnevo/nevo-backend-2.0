@@ -399,7 +399,7 @@ class SqlAlchemyBillingRepository:
             return None
         return InvoicePdfRecord(
             invoice_number=invoice.invoice_number,
-            school_name=school.name,
+            school_name=invoice.school_name_at_issue or school.name,
             issued_at=invoice.issued_at,
             due_at=invoice.due_at,
             amount=invoice.amount,

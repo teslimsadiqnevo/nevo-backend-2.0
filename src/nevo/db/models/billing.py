@@ -467,6 +467,11 @@ class Invoice(Base):
         nullable=True,
     )
     pdf_url: Mapped[str] = mapped_column(Text, nullable=False)
+    #: The school's name when the invoice was issued (S66). The PDF is drawn
+    #: on download, and drawing it from the school's current name rewrote
+    #: every past invoice after a rename. Null only for an invoice issued
+    #: before this column, where the current name is all there is.
+    school_name_at_issue: Mapped[str | None] = mapped_column(String(250), nullable=True)
     currency: Mapped[PricingCurrency] = mapped_column(
         pricing_currency_enum,
         nullable=False,

@@ -108,6 +108,16 @@ class AgeCheck(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    #: When a school admin first opened the child's record after the check
+    #: was resolved (S126, Lydia's L120): the Overview's "account has
+    #: started" card stays until then. Kept on the server, so it holds on
+    #: every device and for every admin of the school.
+    seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    seen_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

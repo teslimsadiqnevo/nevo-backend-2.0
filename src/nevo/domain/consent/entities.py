@@ -122,6 +122,9 @@ class ParentConsentCompletion:
     #: Whether a parent account exists for this guardian after the answer.
     #: False after a decline from a guardian who had none (S62).
     parent_account_created: bool = True
+    #: When this link stops working, as it stands after the answer (S125):
+    #: consenting moves it to 30 days from consent.
+    link_expires_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -205,6 +208,8 @@ class ConsentAlreadyGiven:
     #: "withdrawn": the parent agreed and later withdrew (S90), so the page
     #: says that rather than offering a fresh link the resend would refuse.
     decision: str = "given"
+    #: When the link stops working (S125). Null once withdrawn.
+    link_expires_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

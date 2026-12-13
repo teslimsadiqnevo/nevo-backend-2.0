@@ -44,7 +44,7 @@ from nevo.class_roster.service import ClassRosterService
 from nevo.consent.errors import ConsentError
 from nevo.consent.service import DEFAULT_REQUESTED_CONSENT
 from nevo.consent.summary import empty_consent_summary, student_consent_summaries
-from nevo.db.models.account import User
+from nevo.db.models.account import School, User
 from nevo.db.models.auth import AuthSession
 from nevo.db.models.permission import Admin
 from nevo.domain.accounts.age_bands import (
@@ -1252,7 +1252,16 @@ async def student_detail(
     except StudentNotFoundError as error:
         raise HTTPException(status_code=404, detail="Student not found") from error
     consent = await student_consent_summaries(session, [student.id])
+    record = await session.get(User, student.id)
+    school = await session.get(School, record.school_id) if record and record.school_id else None
+    if principal.role in {UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}:
+        await _mark_resolved_date_checks_seen(session, student.id, principal.user_id)
+    due = record.retention_due_at if record else None
     return {
+        "deletionDueAt": due,
+        "retentionDays": (
+            min(school.data_retention_days, 180) if due is not None and school else None
+        ),
         "id": str(student.id),
         "enrolledAt": student.enrolled_at,
         "addedByUserId": student.added_by_user_id,
@@ -1281,6 +1290,25 @@ async def student_detail(
         "firstUse": student.first_use,
         "consent": consent.get(student.id, empty_consent_summary()),
     }
+
+
+async def _mark_resolved_date_checks_seen(
+    session: AsyncSession, student_id: UUID, admin_id: UUID
+) -> None:
+    """An admin opened the record: resolved date checks are now seen (S126)."""
+
+    from nevo.db.models.consent_assurance import AgeCheck
+
+    await session.execute(
+        update(AgeCheck)
+        .where(
+            AgeCheck.student_id == student_id,
+            AgeCheck.resolved_at.is_not(None),
+            AgeCheck.seen_at.is_(None),
+        )
+        .values(seen_at=datetime.now(UTC), seen_by_user_id=admin_id)
+    )
+    await session.commit()
 
 
 @router.patch("/students/{student_id}/class", response_model=StudentMoveResponse)

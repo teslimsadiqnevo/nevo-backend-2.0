@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -16,7 +17,7 @@ class DeliveryModule:
 MIN_SEGMENTS_FOR_MODULES = 6
 
 
-def no_modules_reason(segment_count: int, modules) -> str | None:
+def no_modules_reason(segment_count: int, modules: Sequence[object]) -> str | None:
     """Why the module step proposed none (S69, Lydia's L128 f).
 
     "short": fewer sections than a module split needs, so the screen can say

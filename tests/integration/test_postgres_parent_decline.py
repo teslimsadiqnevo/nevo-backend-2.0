@@ -9,7 +9,7 @@ back to give it.
 
 import os
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import asyncpg
 import pytest
@@ -226,6 +226,9 @@ async def test_a_dead_link_says_so_when_the_parent_already_consented() -> None:
         expired = await year_on.consent_already_given(token=token)
         assert expired is not None
         assert expired.confirmed_at == agreed_at
+        # S125: the date the link stood at after consent, 30 days on from it.
+        assert expired.link_expires_at is not None
+        assert expired.link_expires_at - agreed_at >= timedelta(days=30)
 
         # An unknown token says nothing about anybody.
         tokens.digest_value = f"unknown-{uuid.uuid4().hex}"

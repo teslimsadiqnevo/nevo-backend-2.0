@@ -152,6 +152,9 @@ class InsightsService:
             )
             for class_record in snapshot.classes
         ]
+        for tile in pulse:
+            tile["windowStart"] = snapshot.window_start
+            tile["windowEnd"] = snapshot.window_end
         return {
             "classLearningPulse": pulse,
             "recentActivity": _teacher_recent_activity(snapshot),

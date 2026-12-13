@@ -46,10 +46,10 @@ async def student_consent_summaries(
         UUID,
         tuple[ConsentInvitation, ConsentNotificationOutbox, User | None, ParentLink | None],
     ] = {}
-    for invitation, outbox, requested_by, guardian in invitations:
+    for invitation, outbox, requested_by, link in invitations:
         latest_invitation.setdefault(
             invitation.student_id,
-            (invitation, outbox, requested_by, guardian),
+            (invitation, outbox, requested_by, link),
         )
 
     result: dict[UUID, StudentConsentSummaryResponse] = {}

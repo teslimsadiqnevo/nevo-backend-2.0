@@ -9,7 +9,7 @@ active and not deactivated.
 
 import os
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import asyncpg
 import pytest
@@ -112,6 +112,9 @@ async def test_ready_follows_the_sign_in_rule_through_every_state() -> None:
         )
         assert completion is not None
         assert completion.parent_account_ready is False
+        # S125: the link's date as it stands after consent.
+        assert completion.link_expires_at is not None
+        assert completion.link_expires_at - completion.completed_at >= timedelta(days=30)
         consented = await service.parent_invitation(token=token)
         assert consented is not None
         assert consented.parent_account_ready is False

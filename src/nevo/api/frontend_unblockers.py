@@ -3189,6 +3189,8 @@ async def learner_profile_alias(
                 "X-Total-Count": {"schema": {"type": "integer"}},
                 "X-Has-More": {"schema": {"type": "boolean"}},
                 "X-Narrowed": {"schema": {"type": "boolean"}},
+                "X-Window-Start": {"schema": {"type": "string", "format": "date-time"}},
+                "X-Window-End": {"schema": {"type": "string", "format": "date-time"}},
             },
         }
     },
@@ -3203,8 +3205,14 @@ async def flags_alias(
     offset: OffsetQuery = 0,
     unseen_only: bool = Query(default=False, alias="unseenOnly"),
     open_only: bool = Query(default=False, alias="openOnly"),
+    window_days: int | None = Query(default=None, alias="windowDays", ge=1, le=365),
 ) -> list[dict[str, object]]:
     """List attention flags.
+
+    windowDays limits the list to flags raised in that many days up to now,
+    and the period applied comes back in X-Window-Start and X-Window-End
+    (S105), so "This week:" can be drawn from windowDays=7. Without it the
+    list is not windowed and those headers are absent.
 
     This returns a bare array, so the unpaged total and whether more remains
     are reported in the X-Total-Count and X-Has-More headers rather than the
@@ -3212,6 +3220,12 @@ async def flags_alias(
     """
     actor = await actor_user(session, principal)
     query = select(AttentionFlag).order_by(AttentionFlag.generated_at.desc())
+    if window_days is not None:
+        window_end = datetime.now(UTC)
+        window_start = window_end - timedelta(days=window_days)
+        query = query.where(AttentionFlag.generated_at >= window_start)
+        response.headers["X-Window-Start"] = window_start.isoformat()
+        response.headers["X-Window-End"] = window_end.isoformat()
     if open_only:
         query = query.where(AttentionFlag.resolved_at.is_(None))
     narrowed = await can_be_class_teacher(session, actor) and not await holds_learning_support(
@@ -3267,13 +3281,35 @@ async def flags_alias(
             )
         )
     }
+    flagged = {item.student_id for item in rows}
+    children = {
+        child.id: child for child in await session.scalars(select(User).where(User.id.in_(flagged)))
+    }
+    # S104: each child's current class, the earliest-joined if there are two.
+    classes: dict[UUID, tuple[UUID, str]] = {}
+    for child_id, klass_id, klass_name in await session.execute(
+        select(StudentClassEnrollment.student_id, Class.id, Class.name)
+        .join(Class, Class.id == StudentClassEnrollment.class_id)
+        .where(
+            StudentClassEnrollment.student_id.in_(flagged),
+            Class.archived_at.is_(None),
+        )
+        .order_by(StudentClassEnrollment.created_at)
+    ):
+        classes.setdefault(child_id, (klass_id, klass_name))
     result: list[dict[str, object]] = []
     for item in rows:
         viewer = await session.get(User, item.acknowledged_by) if item.acknowledged_by else None
+        child = children.get(item.student_id)
+        klass = classes.get(item.student_id)
         result.append(
             {
                 "id": str(item.id),
                 "studentId": str(item.student_id),
+                "studentFirstName": child.first_name if child else None,
+                "studentLastName": child.last_name if child else None,
+                "classId": klass[0] if klass else None,
+                "className": klass[1] if klass else None,
                 "flagType": item.flag_type.value,
                 "description": item.description,
                 "generatedAt": item.generated_at.isoformat(),

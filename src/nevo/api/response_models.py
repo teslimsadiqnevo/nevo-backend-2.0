@@ -461,6 +461,11 @@ class StudentDetailResponse(CamelResponse):
     class_ids: list[UUID]
     first_use: bool
     consent: StudentConsentSummaryResponse
+    #: S127: for a removed child, the date their data is deleted, and the
+    #: retention days that set it (the school's own, at most 180). Restoring
+    #: works until then. Null for a child on the roster.
+    deletion_due_at: datetime | None = None
+    retention_days: int | None = None
 
 
 class StudentEnrollmentResponse(CamelResponse):
@@ -1128,6 +1133,9 @@ class ClassLearningPulseResponse(CamelResponse):
         "Steady", "Mixed", "May benefit from support", "Still gathering a picture"
     ]
     focus_label: Literal["Steady", "Mixed", "May benefit from support", "Still gathering a picture"]
+    #: The period these figures are read over (S105): the last 30 days.
+    window_start: datetime | None = None
+    window_end: datetime | None = None
 
 
 class TeacherRecentActivityResponse(CamelResponse):
@@ -1629,6 +1637,12 @@ class AttentionFlagResponse(CamelResponse):
     seen_at: datetime | None = None
     id: UUID
     student_id: UUID
+    #: S104: who and which class, as the roster reads carry them. The class is
+    #: the child's current one; null for a child in no class.
+    student_first_name: str | None = None
+    student_last_name: str | None = None
+    class_id: UUID | None = None
+    class_name: str | None = None
     flag_type: AttentionFlagType
     description: str
     generated_at: datetime

@@ -17,7 +17,16 @@ HAS_MORE_HEADER = "X-Has-More"
 NARROWED_HEADER = "X-Narrowed"
 #: Headers a browser on another origin may read. Without this CORS hides
 #: every one of them from the app, totals included.
-EXPOSED_HEADERS = [TOTAL_HEADER, HAS_MORE_HEADER, NARROWED_HEADER]
+#: The period a read covers, when it was asked for one (S105).
+WINDOW_START_HEADER = "X-Window-Start"
+WINDOW_END_HEADER = "X-Window-End"
+EXPOSED_HEADERS = [
+    TOTAL_HEADER,
+    HAS_MORE_HEADER,
+    NARROWED_HEADER,
+    WINDOW_START_HEADER,
+    WINDOW_END_HEADER,
+]
 
 T = TypeVar("T")
 

@@ -95,6 +95,9 @@ class TeacherHomeSnapshot:
     completed_lessons: tuple[CompletedLessonActivity, ...]
     open_flags: tuple[OpenAttentionFlagActivity, ...]
     assignments: tuple[LessonAssignmentActivity, ...]
+    #: The period the pulse is read over (S105).
+    window_start: datetime | None = None
+    window_end: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

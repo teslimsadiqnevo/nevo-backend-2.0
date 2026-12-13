@@ -56,6 +56,14 @@ class AgeCheckResponse(CamelResponse):
     school_rechecked_at: datetime | None
     parent_reconfirmed_at: datetime | None
     parent_notified_at: datetime | None = None
+    seen_at: datetime | None = Field(
+        default=None,
+        description=(
+            "When a school admin first opened the child's record after this check "
+            "was resolved (S126). Null until then; the Overview's card shows while "
+            "a resolved check has no seenAt."
+        ),
+    )
 
 
 class DateRecheckRequest(CamelResponse):
@@ -119,6 +127,7 @@ def _view(check, student, parent_name=None):
         school_rechecked_at=check.school_rechecked_at,
         parent_reconfirmed_at=check.parent_reconfirmed_at,
         parent_notified_at=check.parent_notified_at,
+        seen_at=check.seen_at,
     )
 
 

@@ -237,6 +237,14 @@ class ParentConsentCompletionResponse(BaseModel):
             "code; a returning parent whose account is already active is ready at once."
         ),
     )
+    expires_at: datetime | None = Field(
+        default=None,
+        alias="expiresAt",
+        description=(
+            "When this link stops working, as it stands after the answer (S125). "
+            "Consenting moves it to 30 days from consent."
+        ),
+    )
 
     @classmethod
     def from_completion(
@@ -261,6 +269,7 @@ class ParentConsentCompletionResponse(BaseModel):
             receipt_sent_to=completion.receipt_sent_to,
             parentAccountCreated=completion.parent_account_created,
             parentAccountReady=completion.parent_account_ready,
+            expiresAt=completion.link_expires_at,
         )
 
 
@@ -390,6 +399,10 @@ class ConsentAlreadyGivenDetail(BaseModel):
             "to sign in by one-time code, which sets their account up."
         )
     )
+    expires_at: datetime | None = Field(
+        default=None,
+        description="When the link stops working, as it stands after consent (S125).",
+    )
 
 
 class ConsentWithdrawnDetail(BaseModel):
@@ -449,6 +462,7 @@ def consent_already_given_error(given: ConsentAlreadyGiven) -> HTTPException:
         parent_contact=given.parent_contact,
         parent_contact_method=given.parent_contact_method,
         parent_account_ready=given.parent_account_ready,
+        expires_at=given.link_expires_at,
     )
     return HTTPException(
         status_code=status.HTTP_410_GONE,

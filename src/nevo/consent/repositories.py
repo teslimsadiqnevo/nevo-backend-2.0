@@ -433,6 +433,7 @@ class SqlAlchemyConsentRepository:
                     # usable; a new one is an invited stub until they set a
                     # password or verify a code.
                     parent_account_ready=parent_can_sign_in(parent),
+                    link_expires_at=invitation.expires_at,
                 )
         except IntegrityError as error:
             raise ParentAccountConflictError from error
@@ -492,6 +493,7 @@ class SqlAlchemyConsentRepository:
             receipt_sent_to=None,
             parent_account_ready=parent_can_sign_in(parent),
             parent_account_created=parent_id is not None,
+            link_expires_at=invitation.expires_at,
         )
 
     async def activate_parent_account(
@@ -1142,6 +1144,7 @@ class SqlAlchemyConsentRepository:
             parent_contact=link.parent_contact,
             parent_contact_method=link.contact_method,
             parent_account_ready=parent_can_sign_in(parent),
+            link_expires_at=invitation.expires_at,
         )
 
     async def exercise_parent_right(

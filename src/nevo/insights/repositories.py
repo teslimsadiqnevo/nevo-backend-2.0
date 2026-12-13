@@ -90,6 +90,10 @@ def _segment_record(row: LessonSegment) -> LessonSegmentRecord:
     )
 
 
+#: The teacher Home pulse reads the last 30 days, and says so (S105).
+PULSE_WINDOW = timedelta(days=30)
+
+
 class SqlAlchemyInsightsRepository:
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self._sessions = sessions
@@ -120,7 +124,8 @@ class SqlAlchemyInsightsRepository:
             for class_id, student_id in enrollment_rows:
                 students_by_class[class_id].add(student_id)
             student_ids = {student_id for _, student_id in enrollment_rows}
-            since = datetime.now(UTC) - timedelta(days=30)
+            until = datetime.now(UTC)
+            since = until - PULSE_WINDOW
             lesson_sessions = (
                 await session.scalars(
                     select(LessonSession).where(
@@ -156,6 +161,8 @@ class SqlAlchemyInsightsRepository:
             completed_lessons=completed,
             open_flags=open_flags,
             assignments=assignments,
+            window_start=since,
+            window_end=until,
         )
 
     async def _teacher_recent_activity(

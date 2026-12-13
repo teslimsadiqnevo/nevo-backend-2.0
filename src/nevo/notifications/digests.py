@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.db.models.account import Class, StudentClassEnrollment, User
 from nevo.db.models.attention_flag import AttentionFlag
+from nevo.db.models.permission import LearningSupportGrant
 from nevo.db.models.signal_event import SignalEvent
 from nevo.db.models.teacher_assignment import TeacherClassAssignment
 from nevo.domain.accounts.vocabulary import NotificationType, UserRole, UserStatus
@@ -41,7 +42,16 @@ async def send_attention_digests(
     since = moment - DIGEST_WINDOW
     sent = 0
     async with sessions.begin() as session:
-        for teacher_id, role, children, flags in await _teachers_with_flags(session, since):
+        waiting = await _teachers_with_flags(session, since)
+        holders = set(
+            await session.scalars(
+                select(LearningSupportGrant.holder_user_id).where(
+                    LearningSupportGrant.holder_user_id.in_([row[0] for row in waiting]),
+                    LearningSupportGrant.revoked_at.is_(None),
+                )
+            )
+        )
+        for teacher_id, role, children, flags in waiting:
             await notify(
                 session,
                 recipient_id=teacher_id,
@@ -53,7 +63,10 @@ async def send_attention_digests(
                     f"{children} learner{'s' if children != 1 else ''} in your classes "
                     "have not been marked as seen."
                 ),
-                navigates_to="/teacher/learning-support",
+                # S103: only a Learning Support holder can open that page.
+                navigates_to=(
+                    "/teacher/learning-support" if teacher_id in holders else "/teacher/classes"
+                ),
             )
             sent += 1
     return f"sent {sent} attention digest(s)"
@@ -120,6 +133,8 @@ async def notify_modality_shifts(
     does arrive.
     """
 
+    # A count only says whether anything shifted. It is never sent: a number
+    # beside a child's name reads as a measure of the child (Lydia, L151).
     shifts = int(
         await session.scalar(
             select(func.count(SignalEvent.id)).where(
@@ -162,11 +177,12 @@ async def notify_modality_shifts(
             recipient_id=teacher.id,
             recipient_role=teacher.role,
             notification_type=NotificationType.MODALITY_SHIFT,
-            title=f"{child} switched how they were learning",
+            # Lydia's L151 words (8 Dec), and the child's page, which every
+            # teacher of the child can open (S103).
+            title=f"{child}'s last lesson changed delivery",
             description=(
-                f"Nevo changed delivery {shifts} time{'s' if shifts != 1 else ''} "
-                f"during {child}'s last lesson. Worth a look before the next one."
+                f"The lesson adjusted while {child} was working. Worth a look before the next one."
             ),
-            navigates_to="/teacher/adaptation-insights",
+            navigates_to=f"/teacher/students/{student_id}",
         )
     return len(teachers)

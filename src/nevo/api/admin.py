@@ -1,6 +1,6 @@
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
@@ -52,8 +52,19 @@ class AdaptationEventLogRow(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     id: UUID
-    student_id: UUID = Field(alias="studentId")
-    student_first_name: str = Field(alias="studentFirstName")
+    #: Null when the log is read anonymised (S95); learnerKey is sent instead.
+    student_id: UUID | None = Field(default=None, alias="studentId")
+    student_first_name: str | None = Field(default=None, alias="studentFirstName")
+    #: S95: a stable stand-in for the child in an anonymised read. The same
+    #: child has the same key throughout one school's log and can't be traced
+    #: back from it. Null when names are sent.
+    learner_key: str | None = Field(default=None, alias="learnerKey")
+    segment_id: UUID | None = Field(default=None, alias="segmentId")
+    segment_title: str | None = Field(default=None, alias="segmentTitle")
+    #: What the section teaches: its concept, by name.
+    objective: str | None = None
+    #: The format the child was in after it: text, audio, visual, interactive.
+    format: str | None = None
     lesson_id: UUID = Field(alias="lessonId")
     lesson_title: str = Field(alias="lessonTitle")
     timestamp: datetime
@@ -64,11 +75,18 @@ class AdaptationEventLogRow(BaseModel):
     after: str | None = None
 
     @classmethod
-    def from_record(cls, record: AdaptationEventLogRecord) -> "AdaptationEventLogRow":
+    def from_record(
+        cls, record: AdaptationEventLogRecord, *, learner_key: str | None = None
+    ) -> "AdaptationEventLogRow":
         return cls(
             id=record.id,
-            studentId=record.student_id,
-            studentFirstName=record.student_first_name,
+            studentId=None if learner_key else record.student_id,
+            studentFirstName=None if learner_key else record.student_first_name,
+            learnerKey=learner_key,
+            segmentId=record.segment_id,
+            segmentTitle=record.segment_title,
+            objective=record.objective,
+            format=record.format,
             lessonId=record.lesson_id,
             lessonTitle=record.lesson_title,
             timestamp=record.timestamp,
@@ -173,6 +191,22 @@ AdminOversightDependency = Annotated[
 ]
 
 
+def learner_key(school_id: UUID, student_id: UUID) -> str:
+    """S95: a per-school stand-in for a child, keyed with the server's secret
+    so it can't be worked back to the child from outside."""
+
+    import hashlib
+    import hmac
+
+    from nevo.auth.config import AuthSettings
+
+    secret = AuthSettings().auth_password_pepper.get_secret_value().encode()  # type: ignore[call-arg]
+    digest = hmac.new(
+        secret, f"adaptation-learner-key:{school_id}:{student_id}".encode(), hashlib.sha256
+    )
+    return "L-" + digest.hexdigest()[:10]
+
+
 @router.get("/adaptation-log", response_model=AdaptationEventLogResponse)
 async def adaptation_log(
     actor: AdminOversightDependency,
@@ -194,6 +228,16 @@ async def adaptation_log(
     date_to: Annotated[datetime | None, Query(alias="dateTo")] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
+    anonymised: Annotated[
+        bool,
+        Query(
+            description=(
+                "S95: leave out studentId and studentFirstName and send learnerKey, "
+                "a per-school stand-in, for the school view (admin-insight-059). "
+                "Filtering by studentId is refused while anonymised."
+            )
+        ),
+    ] = False,
 ) -> AdaptationEventLogResponse:
     if actor.school_id is None:
         raise HTTPException(
@@ -201,6 +245,14 @@ async def adaptation_log(
             detail={
                 "code": "school_context_required",
                 "message": "A school admin context is required.",
+            },
+        )
+    if anonymised and student_id is not None:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "anonymised_by_student",
+                "message": "An anonymised log can't be filtered to one child.",
             },
         )
     records, total = await service.events(
@@ -217,7 +269,13 @@ async def adaptation_log(
         offset=offset,
     )
     return AdaptationEventLogResponse(
-        events=[AdaptationEventLogRow.from_record(record) for record in records],
+        events=[
+            AdaptationEventLogRow.from_record(
+                record,
+                learner_key=learner_key(actor.school_id, record.student_id) if anonymised else None,
+            )
+            for record in records
+        ],
         total=total,
         limit=min(max(limit, 1), 100),
         offset=max(offset, 0),
@@ -265,3 +323,48 @@ def _school_id_or_403(actor: PermissionSnapshot) -> UUID:
             },
         )
     return actor.school_id
+
+
+class SubprocessorRow(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    name: str
+    purpose: str
+    data: str
+    region: str | None = None
+    applies: Literal["always", "when_connected"]
+
+
+class SubprocessorRegisterResponse(BaseModel):
+    """S96: the register for the Compliance page (admin-insight-074)."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    #: draft until each entry is confirmed; show a null region as "to be
+    #: confirmed" rather than leaving it blank.
+    status: Literal["draft", "confirmed"]
+    last_reviewed: date = Field(alias="lastReviewed")
+    subprocessors: list[SubprocessorRow]
+
+
+@router.get("/compliance/subprocessors", response_model=SubprocessorRegisterResponse)
+async def subprocessor_register(actor: AdminOversightDependency) -> SubprocessorRegisterResponse:
+    """S96: every service that handles the school's data for Nevo."""
+
+    del actor
+    from nevo.compliance.subprocessors import LAST_REVIEWED, REGISTER_STATUS, SUBPROCESSORS
+
+    return SubprocessorRegisterResponse(
+        status=REGISTER_STATUS,
+        lastReviewed=LAST_REVIEWED,
+        subprocessors=[
+            SubprocessorRow(
+                name=item.name,
+                purpose=item.purpose,
+                data=item.data,
+                region=item.region,
+                applies=item.applies,
+            )
+            for item in SUBPROCESSORS
+        ],
+    )

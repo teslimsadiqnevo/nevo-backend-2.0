@@ -305,3 +305,9 @@ class AdaptationEventLogRecord:
     event_type: str
     before: str | None = None
     after: str | None = None
+    #: S95: the section it happened in, what that section teaches, and the
+    #: format the child was in afterwards (text, audio, visual, interactive).
+    segment_id: UUID | None = None
+    segment_title: str | None = None
+    objective: str | None = None
+    format: str | None = None

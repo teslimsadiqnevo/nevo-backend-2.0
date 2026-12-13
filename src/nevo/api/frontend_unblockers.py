@@ -2265,6 +2265,16 @@ async def list_notifications(
     q: NotificationSearch = None,
     limit: LimitQuery = DEFAULT_LIMIT,
     offset: OffsetQuery = 0,
+    category: Annotated[
+        list[NotificationCategory] | None,
+        Query(
+            description=(
+                "S99: only these categories. Repeat for several "
+                "(?category=billing&category=consent). The same categories the "
+                "preferences use; total and hasMore count the filtered set."
+            )
+        ),
+    ] = None,
 ) -> NotificationListResponse:
     """List the caller's notifications.
 
@@ -2299,6 +2309,8 @@ async def list_notifications(
         query = query.where(
             or_(Notification.title.ilike(pattern), Notification.description.ilike(pattern))
         )
+    if category:
+        query = query.where(Notification.category.in_([item.value for item in category]))
     records, total = await paginate(session, query, limit=limit, offset=offset)
     # The badge counts every unread notification in the active inbox, not just
     # the ones on this page — a count that changed as you paged would be wrong.

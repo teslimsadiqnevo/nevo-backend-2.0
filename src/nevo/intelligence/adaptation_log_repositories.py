@@ -1,4 +1,6 @@
+from collections.abc import Sequence
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import Select, func, select
@@ -50,7 +52,8 @@ class SqlAlchemyAdaptationEventLogRepository:
         )
         async with self._sessions() as session:
             rows = (await session.execute(statement)).all()
-        return tuple(_record_from_row(row) for row in rows)
+            records = [_record_from_row(row) for row in rows]
+            return tuple(await _with_sections(session, rows, records))
 
     async def count(
         self,
@@ -123,6 +126,64 @@ def _base_query(
     if date_to is not None:
         statement = statement.where(SignalEvent.timestamp <= date_to)
     return statement
+
+
+#: The event_data keys a signal names its format under, most specific first.
+_FORMAT_KEYS = ("toModality", "suggestedModality", "modality", "currentModality")
+
+
+async def _with_sections(
+    session: AsyncSession,
+    rows: Sequence[Any],
+    records: list[AdaptationEventLogRecord],
+) -> list[AdaptationEventLogRecord]:
+    """S95: name each row's section, its objective, and the format."""
+
+    from dataclasses import replace
+
+    from nevo.content_parsing.concept_names import readable_concept_name
+    from nevo.db.models.content import LessonSegment
+    from nevo.db.models.frontend_support import Concept
+
+    lesson_ids = {lesson.id for _, _, lesson in rows}
+    segments = (
+        list(
+            await session.scalars(
+                select(LessonSegment).where(LessonSegment.lesson_id.in_(lesson_ids))
+            )
+        )
+        if lesson_ids
+        else []
+    )
+    by_ref: dict[tuple[UUID, str], LessonSegment] = {}
+    for segment in segments:
+        by_ref[(segment.lesson_id, str(segment.id))] = segment
+        by_ref[(segment.lesson_id, str(segment.segment_key))] = segment
+    concept_ids = {segment.concept_id for segment in segments if segment.concept_id}
+    concepts = (
+        {
+            row.id: row.name
+            for row in await session.scalars(select(Concept).where(Concept.id.in_(concept_ids)))
+        }
+        if concept_ids
+        else {}
+    )
+    result = []
+    for (event, _, lesson), record in zip(rows, records, strict=True):
+        data = event.event_data or {}
+        ref = data.get("segmentId") or data.get("segmentKey")
+        found = by_ref.get((lesson.id, str(ref))) if ref else None
+        concept = concepts.get(found.concept_id) if found and found.concept_id else None
+        result.append(
+            replace(
+                record,
+                segment_id=found.id if found else None,
+                segment_title=found.title if found else None,
+                objective=readable_concept_name(concept) if concept else None,
+                format=next((str(data[key]) for key in _FORMAT_KEYS if data.get(key)), None),
+            )
+        )
+    return result
 
 
 def _record_from_row(row) -> AdaptationEventLogRecord:

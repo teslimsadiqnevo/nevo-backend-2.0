@@ -712,3 +712,57 @@ def test_s110_s111_the_engine_reads_run_against_the_schema(me, monkeypatch):  # 
 
     # Nothing due and no sittings: no card, and too little to name a format.
     assert asyncio.run(run()) == (None, None)
+
+
+def test_s99_notifications_filter_by_category_and_settings_show_each_roles_switches(me):  # noqa: F811
+    from nevo.db.models.frontend_support import Notification
+
+    _, _, sessions = me
+    _, plain, _, _ = _school_with_flagged_child(sessions, uuid.uuid4().hex[:6])
+
+    async def seed():
+        async with sessions.begin() as session:
+            for kind, category in (
+                ("modality_shift", "attention"),
+                ("teacher_replied", "messages"),
+            ):
+                session.add(
+                    Notification(
+                        recipient_id=plain,
+                        recipient_role="teacher",
+                        type=kind,
+                        title=kind,
+                        description=kind,
+                        category=category,
+                    )
+                )
+
+    asyncio.run(seed())
+    teacher = _teacher_app(sessions, plain)
+    filtered = _call(teacher, "GET", "/api/notifications", params={"category": "attention"})
+    assert filtered.status_code == 200, filtered.text
+    assert [row["type"] for row in filtered.json()["notifications"]] == ["modality_shift"]
+    assert filtered.json()["total"] == 1
+    both = _call(
+        teacher,
+        "GET",
+        "/api/notifications",
+        params=[("category", "attention"), ("category", "messages")],
+    )
+    assert both.json()["total"] == 2
+    assert (
+        _call(teacher, "GET", "/api/notifications", params={"category": "nope"}).status_code == 422
+    )
+
+    settings = _admin_app(sessions, plain, role="teacher")
+    mine = _call(settings, "GET", "/api/v1/notification-preferences")
+    assert mine.status_code == 200, mine.text
+    assert [row["category"] for row in mine.json()] == [
+        "attention",
+        "weekly_summary",
+        "messages",
+        "safeguarding",
+        "account",
+    ]
+    assert all(row["inApp"] and row["email"] for row in mine.json())
+    assert _call(settings, "GET", "/api/v1/notification-preferences?scope=all").json() == []

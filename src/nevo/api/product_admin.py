@@ -1729,10 +1729,37 @@ async def restore_notification(
 async def notification_preferences(
     principal: PrincipalDependency,
     inbox_service: NotificationInboxServiceDependency,
+    scope: Annotated[
+        Literal["mine", "all"],
+        Query(
+            description=(
+                "S99 (AO-204): mine (the default) returns the switches this "
+                "account's settings screen shows, in its order, each with its "
+                "saved value or the default (on, on). all returns only the rows "
+                "saved, as before."
+            )
+        ),
+    ] = "mine",
 ) -> list[dict[str, object]]:
+    from nevo.domain.accounts.vocabulary import (
+        NOTIFICATION_CATEGORIES_BY_SCOPE,
+        notification_scope,
+    )
+
     records = await inbox_service.preferences(principal.user_id)
+    saved = {str(item.category): item for item in records}
+    if scope == "all":
+        return [
+            {"category": item.category, "inApp": item.in_app, "email": item.email}
+            for item in records
+        ]
     return [
-        {"category": item.category, "inApp": item.in_app, "email": item.email} for item in records
+        {
+            "category": category,
+            "inApp": saved[category.value].in_app if category.value in saved else True,
+            "email": saved[category.value].email if category.value in saved else True,
+        }
+        for category in NOTIFICATION_CATEGORIES_BY_SCOPE[notification_scope(principal.role)]
     ]
 
 

@@ -8,31 +8,24 @@ Earlier sessions had already built several asks that I listed as open on 13 Dec:
 - S89, S90, S91
 - S122, S124
 
-S77 was built on 13 Dec. Thirteen asks remain.
+S77 was built on 13 Dec, and so were S99, S95, S96 and S82 (see "Built on 13 Dec" below). Seven large asks remain, plus S94 and S101, which wait on someone else.
 
 Each entry below gives what it is, what building it means, its size, and anything that blocks it. Size is a rough guide: **S** is under half a day, **M** about a day, **L** several days.
 
-## Quick to medium
+## Built on 13 Dec
 
-### S99: a category filter on notifications (S to M)
-- **The ask:** `GET /api/notifications?category=` with the categories the frames draw (AO-199), and notification preferences filtered by scope (AO-204).
-- **To build:** a category on each notification kind, the query filter, and a scope filter on the preferences read.
-- **Needs:** Yinka's list of the categories the frames draw. If he doesn't have one, I can propose one from the kinds we send.
-
-### S95: an anonymised adaptation log for the school view (M)
-- **The ask:** the adaptation log for admins without children's names (`studentFirstName` is required today). Each row needs its objective, segment and format.
-- **To build:** a school-scoped feed with a pseudonymous learner key, and objective, segment and format joined from the lesson.
-- **Needs:** nothing.
-
-### S96: a subprocessor register for the Compliance page (S to M)
-- **The ask:** a list of the services that handle school data, for admin-insight-074.
-- **To build:** a static, versioned register in code, served by `GET /api/v1/compliance/subprocessors`. Each entry gives the name, what it processes, its region, and the date the entry was added.
-- **Needs:** someone to confirm the list and regions are true. As things stand: Heroku EU and Render Frankfurt for hosting, the AI providers, YarnGPT, the email sender and Paystack. Lydia may want to approve the wording because schools read it.
-
-### S82: a picture per option and a context paragraph on probe questions (M)
-- **The ask:** onboarding draws a picture per option at P1 to P3, and a context paragraph at JSS. `ProbeQuestion` carries neither.
-- **To build:** `imageUrl` per option and `context` on the probe item, stored on `ProbeItem`, plus a way to fill them: generated and then safety-checked, or authored.
-- **Needs:** a decision on where the pictures come from. Generating them uses the image provider and the safety check, the same as lesson pictures.
+- **S99:**
+  - `GET /api/notifications?category=` takes one or more categories (repeat the parameter).
+  - `GET /api/v1/notification-preferences` now returns this account's switches by default (student, teacher or admin), in screen order, with defaults filled in. `?scope=all` gives only the saved rows, as before.
+- **S95:** `GET /api/admin/adaptation-log` rows carry `segmentId`, `segmentTitle`, `objective` (the section's concept) and `format`.
+  - With `?anonymised=true`, the child's id and name are left out and `learnerKey` is sent instead: a stand-in that stays the same per child within a school.
+  - Filtering by `studentId` is refused while anonymised.
+- **S96:** `GET /api/admin/compliance/subprocessors`, served from `src/nevo/compliance/subprocessors.py`.
+  - It is marked `status: "draft"` until you confirm each entry.
+  - Only the regions the code proves are filled in (Heroku EU and Supabase eu-west-2). The rest are null.
+- **S82:** probe questions carry `context`: the opening of the lesson section the question came from, up to 480 characters.
+  - The passage is left out whenever it contains the right answer's wording.
+  - Each option has `imageUrl`, which stays null: nothing makes option pictures yet. Making them is a separate decision (generate them, or have teachers add them).
 
 ## Large
 
@@ -95,8 +88,6 @@ Each piece is S to M on its own, so pick which ones you want.
 
 ## Suggested order
 
-- S99 and S96 are quick wins for Yinka.
-- S95 is next.
 - S78 matters most to children: it is what the solver draws.
 - Then S117 and S93.
 - S97, S98, S114 and S118 depend on you choosing which parts are needed for launch.

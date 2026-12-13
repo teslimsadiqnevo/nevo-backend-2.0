@@ -266,3 +266,77 @@ def test_s115_a_flagged_rewrite_holds_back_approve_all(me):
 
     cleared = _put(sessions, teacher, flag_path, None, "DELETE")
     assert cleared.status_code == 200 and cleared.json()["flaggedRewrites"] == []
+
+
+def test_s95_the_adaptation_log_names_the_section_and_can_leave_the_child_out(me):
+    from nevo.api.admin import AdaptationEventLogRow, learner_key
+    from nevo.db.models.account import User
+    from nevo.db.models.content import Lesson
+    from nevo.db.models.signal_event import LessonSession, SignalEvent
+    from nevo.domain.signal_events.vocabulary import SignalEventType
+    from nevo.intelligence.adaptation_log_repositories import (
+        SqlAlchemyAdaptationEventLogRepository,
+    )
+
+    _, _, sessions = me
+    _, lesson_id, segment_id = _signed_off_lesson(sessions, [_question("q1", level="knowledge")])
+
+    async def seed():
+        async with sessions.begin() as session:
+            lesson = await session.get(Lesson, lesson_id)
+            child = User(
+                school_id=lesson.school_id,
+                role="student",
+                status="active",
+                auth_method="pin",
+                first_name="Ada",
+            )
+            session.add(child)
+            await session.flush()
+            sitting = LessonSession(
+                id=uuid.uuid4(),
+                student_id=child.id,
+                lesson_id=lesson_id,
+                started_at=datetime.now(UTC),
+                completion_status="in_progress",
+            )
+            session.add(sitting)
+            await session.flush()
+            session.add(
+                SignalEvent(
+                    id=uuid.uuid4(),
+                    student_id=child.id,
+                    session_id=sitting.id,
+                    event_type=SignalEventType.MODALITY_MANUAL_SWITCH,
+                    timestamp=datetime.now(UTC),
+                    event_data={
+                        "segmentId": str(segment_id),
+                        "fromModality": "text",
+                        "toModality": "audio",
+                    },
+                )
+            )
+            return lesson.school_id, child.id
+
+    school_id, child_id = asyncio.run(seed())
+    repository = SqlAlchemyAdaptationEventLogRepository(sessions)
+    [record] = asyncio.run(
+        repository.events(
+            school_id=school_id,
+            class_id=None,
+            student_id=None,
+            lesson_id=lesson_id,
+            event_types=None,
+            date_from=None,
+            date_to=None,
+            limit=10,
+            offset=0,
+        )
+    )
+    assert record.segment_id == segment_id and record.format == "audio"
+
+    key = learner_key(school_id, child_id)
+    row = AdaptationEventLogRow.from_record(record, learner_key=key).model_dump(by_alias=True)
+    assert row["studentId"] is None and row["studentFirstName"] is None
+    assert row["learnerKey"] == key == learner_key(school_id, child_id)
+    assert "Ada" not in str(row) and str(child_id) not in str(row)

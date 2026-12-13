@@ -43,6 +43,9 @@ router = APIRouter(prefix="/api/v1", tags=["intelligence"])
 class ProbeOption(CamelResponse):
     value: str
     label: str
+    #: S82: a picture for this option, for the P1 to P3 frames. Null until
+    #: option pictures are made; nothing makes them yet.
+    image_url: str | None = None
 
 
 class ProbeQuestion(CamelResponse):
@@ -51,6 +54,10 @@ class ProbeQuestion(CamelResponse):
     subject_id: UUID
     item_id: UUID
     question: str
+    #: S82: a short passage setting the question, for the JSS frames. The
+    #: opening of the lesson section the question was written from, so it is
+    #: the teacher's approved text. Null when there is none to give.
+    context: str | None = None
     options: list[ProbeOption]
     #: Which question this is, so a screen can say "3 of about 6" without
     #: promising an exact count the adaptation may not need.
@@ -277,8 +284,13 @@ async def next_question(
         subject_id=subject_id,
         item_id=item.id,
         question=item.question,
+        context=await probe_context(session, item),
         options=[
-            ProbeOption(value=str(option.get("value")), label=str(option.get("label")))
+            ProbeOption(
+                value=str(option.get("value")),
+                label=str(option.get("label")),
+                image_url=str(option["imageUrl"]) if option.get("imageUrl") else None,
+            )
             for option in ordered_options(
                 item.options,
                 seed=f"{student.id}:{subject_id}",
@@ -289,6 +301,59 @@ async def next_question(
         ],
         asked=len(asked) + 1,
     )
+
+
+#: The longest context a probe question carries, in characters.
+CONTEXT_LIMIT = 480
+
+
+def opening_passage(body: str, limit: int = CONTEXT_LIMIT) -> str | None:
+    """The first paragraph of a section, cut at a sentence end within limit."""
+
+    paragraph = next((part.strip() for part in body.split("\n\n") if part.strip()), "")
+    paragraph = " ".join(paragraph.split())
+    if not paragraph:
+        return None
+    if len(paragraph) <= limit:
+        return paragraph
+    cut = paragraph[:limit]
+    end = max(cut.rfind(". "), cut.rfind("? "), cut.rfind("! "))
+    return cut[: end + 1] if end > 0 else None
+
+
+async def probe_context(session: AsyncSession, item: ProbeItem) -> str | None:
+    """S82: the passage a probe question was written from."""
+
+    if item.lesson_id is None or item.concept_id is None:
+        return None
+    from nevo.db.models.content import LessonSegment
+
+    body = await session.scalar(
+        select(LessonSegment.body)
+        .where(
+            LessonSegment.lesson_id == item.lesson_id,
+            LessonSegment.concept_id == item.concept_id,
+        )
+        .order_by(LessonSegment.sequence_order)
+        .limit(1)
+    )
+    passage = opening_passage(body) if body else None
+    if passage is None:
+        return None
+    # A probe measures what a child already knows. A passage that states the
+    # right answer would teach it first, so it is left out.
+    right = next(
+        (
+            str(option.get("label") or "")
+            for option in item.options
+            if option.get("value") == item.correct_option
+        ),
+        "",
+    )
+    words = " ".join(right.casefold().split())
+    if words and words in " ".join(passage.casefold().split()):
+        return None
+    return passage
 
 
 @router.post(

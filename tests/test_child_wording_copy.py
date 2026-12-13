@@ -233,3 +233,33 @@ def test_s116_a_picture_safety_refused_carries_the_uploads_note():
     ]
     other = SimpleNamespace(kind="image", failure_code="generation_unavailable")
     assert _review_notes(other, segment) == []
+
+
+def test_s82_a_probe_passage_is_the_sections_opening_and_never_gives_the_answer():
+    import asyncio
+    from types import SimpleNamespace
+
+    from nevo.api import probe
+
+    long = "Plants make food from light. " * 30
+    assert probe.opening_passage("First para here.\n\nSecond.") == "First para here."
+    passage = probe.opening_passage(long)
+    assert passage and len(passage) <= probe.CONTEXT_LIMIT and passage.endswith(".")
+
+    class Session:
+        def __init__(self, body):
+            self.body = body
+
+        async def scalar(self, _):
+            return self.body
+
+    item = SimpleNamespace(
+        lesson_id=1,
+        concept_id=2,
+        correct_option="option-2",
+        options=[{"value": "option-1", "label": "Water"}, {"value": "option-2", "label": "Light"}],
+    )
+    gives_it = asyncio.run(probe.probe_context(Session("Plants need light to grow."), item))
+    assert gives_it is None
+    safe = asyncio.run(probe.probe_context(Session("Plants grow in many places."), item))
+    assert safe == "Plants grow in many places."

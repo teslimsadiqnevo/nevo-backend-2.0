@@ -253,6 +253,45 @@ NOTIFICATION_CATEGORY_BY_TYPE: dict[NotificationType, NotificationCategory] = {
 }
 
 
+#: S99 (AO-204): the switches each kind of account's settings screen shows,
+#: in the order it shows them. A child is never offered a switch for
+#: something nothing sends them; an administrator's screen has billing and
+#: consent, a teacher's does not.
+NOTIFICATION_CATEGORIES_BY_SCOPE: dict[str, tuple[NotificationCategory, ...]] = {
+    "student": (
+        NotificationCategory.ASSIGNMENTS,
+        NotificationCategory.MESSAGES,
+        NotificationCategory.ACCOUNT,
+    ),
+    "teacher": (
+        NotificationCategory.ATTENTION,
+        NotificationCategory.WEEKLY_SUMMARY,
+        NotificationCategory.MESSAGES,
+        NotificationCategory.SAFEGUARDING,
+        NotificationCategory.ACCOUNT,
+    ),
+    "admin": (
+        NotificationCategory.CONSENT,
+        NotificationCategory.BILLING,
+        NotificationCategory.REPORTS,
+        NotificationCategory.ATTENTION,
+        NotificationCategory.MESSAGES,
+        NotificationCategory.SAFEGUARDING,
+        NotificationCategory.ACCOUNT,
+    ),
+}
+
+
+def notification_scope(role: str) -> str:
+    """Which settings screen a role sees: student, teacher, or admin."""
+
+    if role == "student":
+        return "student"
+    if role == "teacher":
+        return "teacher"
+    return "admin"
+
+
 @dataclass(frozen=True, slots=True)
 class StudentNotificationShape:
     """Where a child's notification sends them, and what it says. Ask B62.

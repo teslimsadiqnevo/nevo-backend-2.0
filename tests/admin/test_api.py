@@ -198,3 +198,23 @@ def test_render_ndpa_compliance_pdf_includes_summary_text() -> None:
 
     assert pdf.startswith(b"%PDF")
     assert b"Nevo Academy" in pdf
+
+
+def test_s96_the_subprocessor_register_is_served_and_says_it_is_a_draft() -> None:
+    client, _ = client_for()
+    response = client.get("/api/admin/compliance/subprocessors")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "draft"
+    names = {row["name"] for row in body["subprocessors"]}
+    assert {"Anthropic", "OpenAI", "Paystack", "Resend", "YarnGPT"} <= names
+    assert {row["applies"] for row in body["subprocessors"]} == {"always", "when_connected"}
+
+
+def test_s95_an_anonymised_log_cannot_be_narrowed_to_one_child() -> None:
+    client, _ = client_for()
+    response = client.get(
+        "/api/admin/adaptation-log", params={"anonymised": "true", "studentId": str(uuid4())}
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "anonymised_by_student"

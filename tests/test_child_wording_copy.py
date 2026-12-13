@@ -135,3 +135,64 @@ def test_s69_a_short_lesson_says_why_it_has_no_modules():
     assert no_modules_reason(4, []) == "short"
     assert no_modules_reason(9, []) == "not_proposed"
     assert no_modules_reason(9, [object()]) is None
+
+
+def test_s83_the_server_marks_a_trial_from_what_was_shown():
+    from nevo.intelligence.baseline import mark_from_stimulus
+
+    assert mark_from_stimulus(response="left", left_count=12, right_count=9) is True
+    assert mark_from_stimulus(response="LEFT", left_count=9, right_count=12) is False
+    assert mark_from_stimulus(response="LEFT", left_count=9, right_count=9) is None
+    assert mark_from_stimulus(
+        response=None, presented_sequence=["3", "7", "1"], recalled_sequence=["3", "7", "1"]
+    )
+    assert not mark_from_stimulus(
+        response=None, presented_sequence=["3", "7", "1"], recalled_sequence=["3", "1", "7"]
+    )
+    assert mark_from_stimulus(response="right", target="RIGHT") is True
+    assert mark_from_stimulus(response="anything") is None
+
+
+def test_s86_pace_is_named_against_the_lessons_plan():
+    from nevo.api.insights import lesson_pace
+
+    assert lesson_pace(10, 20) == "quicker_than_planned"
+    assert lesson_pace(20, 20) == "about_as_planned"
+    assert lesson_pace(40, 20) == "longer_than_planned"
+    assert lesson_pace(20, 0) is None
+
+
+def test_s120_one_rule_for_the_mechanism():
+    from nevo.harness.trace import block_mechanism
+
+    assert block_mechanism({"type": "co_construction", "steps": []}, None) == "co_construction"
+    assert block_mechanism({"steps": [{}]}, None) == "co_construction"
+    assert block_mechanism({"type": "something_else"}, {"kind": "x"}) == "interactive"
+    assert block_mechanism({}, {}) == "explanation"
+    assert block_mechanism(None, None) == "explanation"
+
+
+def test_s88_the_reviewed_answer_is_the_label_a_child_reads():
+    from nevo.api.product_learning import reviewed_answer
+
+    question = {
+        "answerKey": "b",
+        "options": [{"value": "a", "label": "4"}, {"value": "b", "label": "6"}],
+    }
+    assert reviewed_answer(question) == "6"
+    assert reviewed_answer({"acceptedAnswers": ["12", "twelve"]}) == "12"
+    assert reviewed_answer({"answer": 7}) == "7"
+    assert reviewed_answer({}) is None
+
+
+def test_s87_co_construction_starts_after_the_chunk_that_states_it():
+    from nevo.api.response_models import co_construction_chunk
+
+    chunks = [
+        ("c1", "Fractions share a whole."),
+        ("c2", "Work out 3 + 4 = ?"),
+        ("c3", "Well done."),
+    ]
+    assert co_construction_chunk(chunks, ["3+4", "3 + 4 = 7"]) == "c2"
+    assert co_construction_chunk(chunks, ["9 x 9"]) == "c3"
+    assert co_construction_chunk([], ["3+4"]) is None

@@ -594,14 +594,27 @@ class BaselineTrial(BaseModel):
     #: What the child picked. Marked on this side.
     response: str | None = Field(default=None, max_length=200)
     target: Literal["LEFT", "RIGHT"] | None = None
-    #: Whether it was right. Accepted for now because some probe items are
-    #: generated on the device and we hold no key for them; where an item came
-    #: from the probe bank the server has the answer and marks it itself.
+    #: Whether it was right, as the device saw it. Read only for a trial that
+    #: carries nothing the server can mark from (no target, counts, sequences
+    #: or probe item). Send the stimulus instead (S83).
     correct: bool | None = None
     sequence_length: int | None = Field(default=None, alias="sequenceLength", ge=1, le=30)
     dot_ratio: float | None = Field(default=None, alias="dotRatio", gt=1, le=100)
     response_time_ms: int | None = Field(default=None, alias="responseTimeMs", ge=0, le=600_000)
     probe_item_id: UUID | None = Field(default=None, alias="probeItemId")
+    #: S83: what was shown, so the server marks the trial itself. Dot
+    #: comparison sends both counts (the response is LEFT or RIGHT); sequence
+    #: recall sends what was shown and what the child gave back, in order.
+    #: When a trial carries these (or a target, or a probe item), `correct`
+    #: is not read.
+    left_count: int | None = Field(default=None, alias="leftCount", ge=0, le=500)
+    right_count: int | None = Field(default=None, alias="rightCount", ge=0, le=500)
+    presented_sequence: list[str] | None = Field(
+        default=None, alias="presentedSequence", max_length=30
+    )
+    recalled_sequence: list[str] | None = Field(
+        default=None, alias="recalledSequence", max_length=30
+    )
     #: One tile-memory trial is one completed recall, not one tap. ``skipped``
     #: means the activity could not be presented or a motor target was left
     #: untapped. Choosing "not sure" is a response, not a skip.
@@ -619,6 +632,23 @@ class BaselineTrial(BaseModel):
             "to derive WPM server-side. Omit when the activity is not timed reading."
         ),
     )
+
+
+def _trial_correct(trial: BaselineTrial) -> bool | None:
+    """The server's mark from the stimulus (S83), else the device's verdict
+    for a trial that carries nothing to mark from."""
+
+    from nevo.intelligence.baseline import mark_from_stimulus
+
+    mark = mark_from_stimulus(
+        response=trial.response,
+        target=trial.target,
+        left_count=trial.left_count,
+        right_count=trial.right_count,
+        presented_sequence=trial.presented_sequence,
+        recalled_sequence=trial.recalled_sequence,
+    )
+    return mark if mark is not None else trial.correct
 
 
 class BaselineTrialsRequest(BaseModel):
@@ -2572,12 +2602,25 @@ async def submit_baseline_trials(
             # A skipped step and an explicit "not sure" are declines. Neither
             # is evidence that the child answered incorrectly.
             continue
-        correct = (
-            (trial.response or "").strip().upper() == trial.target
-            if trial.dimension in {"inhibition", "interference_control"}
-            and trial.target is not None
-            else trial.correct
+        # S83: marked from the stimulus wherever the trial carries it; the
+        # device's own verdict only for a trial that carries nothing to mark.
+        from nevo.intelligence.baseline import mark_from_stimulus
+
+        server_mark = mark_from_stimulus(
+            response=trial.response,
+            target=trial.target,
+            left_count=trial.left_count,
+            right_count=trial.right_count,
+            presented_sequence=trial.presented_sequence,
+            recalled_sequence=trial.recalled_sequence,
         )
+        correct = server_mark if server_mark is not None else trial.correct
+        if (
+            trial.left_count is not None
+            and trial.right_count is not None
+            and trial.left_count == trial.right_count
+        ):
+            continue
         expected = answers.get(trial.probe_item_id) if trial.probe_item_id else None
         if expected is not None:
             if not (trial.response or "").strip():
@@ -2593,8 +2636,15 @@ async def submit_baseline_trials(
                 "correct": bool(correct),
                 "responseTimeMs": trial.response_time_ms,
                 "readingWordCount": trial.reading_word_count,
-                "sequenceLength": trial.sequence_length,
-                "dotRatio": trial.dot_ratio,
+                "sequenceLength": trial.sequence_length
+                or (len(trial.presented_sequence) if trial.presented_sequence else None),
+                "dotRatio": trial.dot_ratio
+                or (
+                    max(trial.left_count, trial.right_count)
+                    / min(trial.left_count, trial.right_count)
+                    if trial.left_count and trial.right_count
+                    else None
+                ),
             }
         )
     user = await session.get(User, principal.user_id)
@@ -2769,6 +2819,17 @@ async def recalibrate_prompt(
     principal: PrincipalDependency,
     session: DatabaseSession,
     consent: StudentLearningConsent = None,
+    form_factor: Annotated[
+        BaselineFormFactor | None,
+        Query(
+            alias="formFactor",
+            description=(
+                "The device in use. On a touch screen with no motor timing held for it, "
+                "today's warm-up is the motor task (S84). Send the same formFactor with "
+                "the answer."
+            ),
+        ),
+    ] = None,
 ) -> BaselinePromptResponse:
     del consent
     await require_student_access(session, principal, student_id)
@@ -2777,7 +2838,7 @@ async def recalibrate_prompt(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Students can view only their own warm-up prompt",
         )
-    dimension, item, served = await _todays_prompt(session, student_id)
+    dimension, item, served = await _todays_prompt(session, student_id, form_factor)
     done, answered_at = await _warm_up_state(session, student_id)
     return BaselinePromptResponse(
         dimension=dimension,
@@ -2826,7 +2887,7 @@ async def record_recalibrate_answer(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Students can answer only their own warm-up",
         )
-    dimension, item, served = await _todays_prompt(session, student_id)
+    dimension, item, served = await _todays_prompt(session, student_id, payload.form_factor)
     if served and payload.item_id is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -2953,7 +3014,7 @@ async def record_recalibrate_answer(
                     {
                         "dimension": trial.dimension,
                         "condition": trial.condition,
-                        "correct": trial.correct,
+                        "correct": _trial_correct(trial),
                         "responseTimeMs": max(
                             0,
                             trial.response_time_ms
@@ -2967,7 +3028,7 @@ async def record_recalibrate_answer(
                     }
                     for trial in payload.trials
                     if not trial.skipped
-                    and trial.correct is not None
+                    and _trial_correct(trial) is not None
                     and (trial.response or "").strip().casefold() != "not_sure"
                 ]
             )
@@ -3029,12 +3090,31 @@ def _today_dimension(student_id: UUID) -> BaselineDimension:
     return BASELINE_DIMENSIONS[(day_number + student_seed) % len(BASELINE_DIMENSIONS)]
 
 
+TOUCH_FORM_FACTORS = {"tablet_touch", "phone_touch", "mobile_touch"}
+
+
 async def _todays_prompt(
-    session: DatabaseSession, student_id: UUID
+    session: DatabaseSession, student_id: UUID, form_factor: str | None = None
 ) -> tuple[BaselineDimension, dict[str, object], bool]:
-    """Return a server-owned domain probe or an explicit device task."""
+    """Return a server-owned domain probe or an explicit device task.
+
+    S84: on a touch screen Nevo holds no motor timing for, today's warm-up is
+    the motor task, whatever the rotation says. Motor timing is per form
+    factor, and response times on a touch screen are read against it, so
+    without one every timed measure that day is uncorrected.
+    """
 
     dimension = _today_dimension(student_id)
+    if form_factor in TOUCH_FORM_FACTORS:
+        canonical = "phone_touch" if form_factor == "mobile_touch" else form_factor
+        learner = await session.get(User, student_id)
+        held = dict(
+            ((learner.baseline_profile or {}) if learner else {}).get("motor_baselines") or {}
+        )
+        if "mobile_touch" in held:
+            held.setdefault("phone_touch", held["mobile_touch"])
+        if canonical not in held:
+            dimension = "motor_speed"
     if dimension != "domain":
         return dimension, {"id": f"device:{dimension}", "options": []}, False
 

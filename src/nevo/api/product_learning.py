@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, time, timedelta
 from io import BytesIO
 from time import perf_counter
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 from uuid import UUID, uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -629,6 +629,27 @@ def _attempt_payload(item: LessonQuestionAttempt) -> dict[str, object]:
     }
 
 
+def _str_or_none(value: object) -> str | None:
+    text = str(value).strip() if value is not None else ""
+    return text or None
+
+
+def reviewed_answer(question: dict[str, object]) -> str | None:
+    """The answer as the child would read it: the right option's label, else
+    the key itself, else the first accepted answer (S88)."""
+
+    key = question.get("answerKey", question.get("correctOption", question.get("answer")))
+    for option in cast(list[object], question.get("options") or []):
+        if isinstance(option, dict) and key is not None and option.get("value") == key:
+            return _str_or_none(option.get("label")) or _str_or_none(key)
+    if key not in (None, ""):
+        return _str_or_none(key)
+    accepted = question.get("acceptedAnswers")
+    if isinstance(accepted, list) and accepted:
+        return _str_or_none(accepted[0])
+    return None
+
+
 async def _attempt_payload_with_outcome(
     session: DatabaseSession, item: LessonQuestionAttempt
 ) -> dict[str, object]:
@@ -671,6 +692,13 @@ async def _attempt_payload_with_outcome(
             complete=segment is None,
         )
         payload["comprehensionGate"] = gate.model_dump(mode="json", by_alias=True)
+    # S88: once nothing is left to guess - a right answer, or a finished
+    # lesson's review - the check's own explanation and answer come back on
+    # the reply, so they survive STRIP_STUDENT_ANSWERS. A wrong answer the
+    # child can still retry gets neither.
+    if item.correct is True or (sitting is not None and sitting.ended_at is not None):
+        payload["explanation"] = _str_or_none(item.question_snapshot.get("explanation"))
+        payload["reviewedAnswer"] = reviewed_answer(item.question_snapshot)
     payload["supportStatus"] = item.question_snapshot.get(
         "supportStatus",
         "supported" if item.hint_count or item.attempt_number > 1 else "independent",
@@ -3093,9 +3121,14 @@ async def student_dashboard(
     from nevo.intelligence.progression import next_work
 
     ready = set(ONBOARDING_MODULES).issubset(onboarding_modules(actor.baseline_profile or {}))
+    work = await next_work(session, actor) if ready else None
     body = {
         "onboardingComplete": ready,
-        "nextWork": await next_work(session, actor) if ready else None,
+        "nextWork": work,
+        # S85 (SCRUM-146, Lydia 21 Oct): the server says when there is
+        # nothing to do. Onboarding done, nothing assigned left, and nothing
+        # Nevo would choose next, review included.
+        "caughtUp": ready and not due and work is None,
         "student": {
             "id": str(actor.id),
             "firstName": actor.first_name,

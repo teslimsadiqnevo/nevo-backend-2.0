@@ -391,6 +391,95 @@ async def set_check_level(
     return await _review_result(session, lesson)
 
 
+class CheckAnswerWrite(BaseModel):
+    """A teacher's correction of the answer Nevo marks a check against (S79)."""
+
+    model_config = CAMEL_CONFIG
+    scope: Literal["checkpoint", "assessment"]
+    segment_id: UUID | None = None
+    #: In the shape the check's answerType takes: one option value for
+    #: single choice, a list for multiple choice, a number or text otherwise.
+    answer_key: str | int | float | bool | list[str | int | float | bool] = Field(alias="answerKey")
+    #: Other wordings that count as right, for a typed answer. Omitted keeps
+    #: the ones the check has.
+    accepted_answers: list[str] | None = Field(default=None, alias="acceptedAnswers", max_length=30)
+
+
+@router.put(
+    "/lessons/{lesson_id}/checks/{question_id}/answer",
+    response_model=LessonReviewResponse,
+    responses={
+        404: {"description": "lesson_segment_not_found or lesson_question_not_found"},
+        422: {"description": "answer_does_not_fit: the answer does not suit the check's type"},
+    },
+)
+async def set_check_answer(
+    lesson_id: UUID,
+    question_id: str,
+    payload: CheckAnswerWrite,
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+):
+    """A teacher changes the answer a check is marked against (S79).
+
+    Unlike a level, the answer is what Nevo marks a child against, so the
+    checks sign-off lapses and the lesson's checks need approving again, as
+    for any other change to them. Attempts already marked keep the mark they
+    were given; the new answer applies from the next attempt.
+    """
+    lesson, _actor = await _lesson_for_review(session, principal, lesson_id)
+    if payload.scope == "checkpoint":
+        if payload.segment_id is None:
+            raise HTTPException(422, detail={"code": "segment_id_required"})
+        owner = await repositories.get_segment_in_lesson(
+            session, lesson.id, payload.segment_id, for_update=True
+        )
+        if owner is None:
+            raise HTTPException(404, detail={"code": "lesson_segment_not_found"})
+        questions = list(owner.comprehension_checkpoints or [])
+    else:
+        if payload.segment_id is not None:
+            raise HTTPException(422, detail={"code": "assessment_has_no_segment"})
+        owner = await repositories.get_lesson(session, lesson.id, for_update=True)
+        questions = list(owner.assessment or [])
+    match = next(
+        (index for index, item in enumerate(questions) if str(item.get("id")) == question_id), None
+    )
+    if match is None:
+        raise HTTPException(404, detail={"code": "lesson_question_not_found"})
+    question = dict(questions[match])
+    question["answerKey"] = payload.answer_key
+    if payload.accepted_answers is not None:
+        question["acceptedAnswers"] = payload.accepted_answers
+    question["answerAuthoredBy"] = "person"
+    options = {
+        str(option.get("value"))
+        for option in question.get("options") or []
+        if isinstance(option, dict)
+    }
+    keys = payload.answer_key if isinstance(payload.answer_key, list) else [payload.answer_key]
+    try:
+        if options and not {str(key) for key in keys} <= options:
+            raise ValueError("answer is not one of the check's options")
+        checkpoint_payloads([question], segment_key="answer-review", strict=True)
+    except ValueError as error:
+        raise HTTPException(
+            422,
+            detail={
+                "code": "answer_does_not_fit",
+                "message": "That answer does not suit this check. Choose one of its options.",
+            },
+        ) from error
+    questions[match] = question
+    if payload.scope == "checkpoint":
+        owner.comprehension_checkpoints = questions
+    else:
+        owner.assessment = questions
+    forget_approvals(session, lesson.id)
+    await session.commit()
+    return await _review_result(session, lesson)
+
+
 class TransferGenerationResponse(CamelResponse):
     lesson_id: UUID
     concept_id: UUID

@@ -111,3 +111,41 @@ def test_edits_after_confirm_reach_the_classes(me):
     assert [(item["name"], item["studentCount"]) for item in state["classes"]] == [
         ("JSS 1 Gold", 3)
     ]
+
+
+def test_s76_no_drop_once_the_invoice_is_raised(me):
+    from datetime import date, timedelta
+    from decimal import Decimal
+
+    from nevo.db.models.billing import Invoice
+    from nevo.db.models.onboarding import SchoolOnboarding
+
+    _, _, sessions = me
+    admin_id, school_id = _school(sessions)
+    app = _client(sessions, admin_id)
+    assert _post(app, "/api/v1/onboarding/confirm").status_code == 200
+
+    async def raise_invoice():
+        async with sessions.begin() as session:
+            invoice = Invoice(
+                invoice_number=f"S76-{uuid.uuid4().hex[:6]}",
+                school_id=school_id,
+                issued_at=date.today(),
+                amount=Decimal("10.00"),
+                status="pending",
+                due_at=date.today() + timedelta(days=14),
+                pdf_url="/x.pdf",
+            )
+            session.add(invoice)
+            await session.flush()
+            record = await session.scalar(
+                select(SchoolOnboarding).where(SchoolOnboarding.school_id == school_id)
+            )
+            record.invoice_id = invoice.id
+
+    asyncio.run(raise_invoice())
+    dropped = _patch(app, {"corrections": [{"normalisedName": "jss 1b", "drop": True}]})
+    assert dropped.status_code == 409
+    assert dropped.json()["detail"]["code"] == "invoice_already_raised"
+    renamed = _patch(app, {"corrections": [{"normalisedName": "jss 1b", "renameTo": "JSS 1 Blue"}]})
+    assert renamed.status_code == 200, renamed.text

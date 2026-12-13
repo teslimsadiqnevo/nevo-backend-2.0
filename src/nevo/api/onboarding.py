@@ -512,7 +512,18 @@ EDITABLE_STAGES = (
 )
 
 
-@router.patch("/classes", response_model=OnboardingState)
+@router.patch(
+    "/classes",
+    response_model=OnboardingState,
+    responses={
+        409: {
+            "description": (
+                "onboarding_already_activated; or invoice_already_raised: a drop "
+                "after the invoice was raised (S76). Renames are still allowed."
+            )
+        }
+    },
+)
 async def correct_derived_classes(
     payload: ClassCorrections,
     principal: PrincipalDependency,
@@ -536,6 +547,21 @@ async def correct_derived_classes(
                 "message": (
                     "This school is running. Change classes in the admin "
                     "console, so nobody is billed twice for the same child."
+                ),
+            },
+        )
+    if record.invoice_id is not None and any(item.drop for item in payload.corrections):
+        # S76: the invoice was raised on this headcount, and a drop would
+        # change who is on the roster without changing what it bills.
+        # Refused rather than re-invoiced: raising a different invoice is a
+        # billing decision, not a side effect of an edit. Renames stay open.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "invoice_already_raised",
+                "message": (
+                    "Your invoice has been raised for these classes, so a class "
+                    "cannot be dropped now. You can still rename one."
                 ),
             },
         )

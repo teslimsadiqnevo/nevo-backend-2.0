@@ -202,6 +202,13 @@ def test_completed_lesson_reopens_for_review_and_late_save_cannot_undo_it(runtim
         r for r in dashboard.json()["recentProgress"] if r["lessonId"] == str(runtime.ids["lesson"])
     )
     assert row["status"] == "completed" and row["completedAt"]
+    # S86: the subject page's markers come with each lesson row.
+    progress = runtime.client.get(f"/api/students/{runtime.ids['student']}/progress")
+    assert progress.status_code == 200, progress.text
+    marked = next(
+        r for r in progress.json()["lessons"] if r["lessonId"] == str(runtime.ids["lesson"])
+    )
+    assert {"minutesSpent", "estimatedMinutes", "pace", "note"} <= set(marked)
 
 
 def test_handoff_uses_that_questions_own_guided_questions(runtime):

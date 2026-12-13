@@ -97,6 +97,8 @@ def test_the_dashboard_renders_with_no_school_shaped_keys(me):
     assert body["student"]["firstName"] == "Ada"
     assert body["recentProgress"] == []
     assert body["onboardingComplete"] is False
+    # S85: not caught up before onboarding is done, even with nothing to do.
+    assert body["caughtUp"] is False
 
 
 def test_an_under_18_waiting_on_a_guardian_still_has_a_home(me):

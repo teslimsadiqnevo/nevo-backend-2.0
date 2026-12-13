@@ -262,6 +262,42 @@ def _clamp(value: float, minimum: float, maximum: float) -> float:
 TRIAL_CONDITIONS = ("congruent", "incongruent", "dot_ratio", "reading_mode")
 
 
+def mark_from_stimulus(
+    *,
+    response: str | None,
+    target: str | None = None,
+    left_count: int | None = None,
+    right_count: int | None = None,
+    presented_sequence: list[str] | None = None,
+    recalled_sequence: list[str] | None = None,
+) -> bool | None:
+    """Mark a trial from what was shown and what the child did (S83).
+
+    The device marks nothing: given the stimulus, the server works out what
+    was right. None when the trial does not carry enough to mark it, which
+    leaves the caller to decide (a probe item's key, or nothing).
+
+    - A target side (LEFT/RIGHT): right when the response names it.
+    - Two dot counts: right when the response names the larger side; a tie
+      has no right answer and is not marked.
+    - A presented sequence and a recalled one: right when they match in
+      order.
+    """
+
+    if presented_sequence is not None and recalled_sequence is not None:
+        return [str(item).casefold() for item in presented_sequence] == [
+            str(item).casefold() for item in recalled_sequence
+        ]
+    answer = (response or "").strip().upper()
+    if left_count is not None and right_count is not None:
+        if left_count == right_count or not answer:
+            return None
+        return answer == ("LEFT" if left_count > right_count else "RIGHT")
+    if target is not None and answer:
+        return answer == target.upper()
+    return None
+
+
 def reduce_trials(
     trials: Iterable[Mapping[str, object]],
 ) -> list[dict[str, object]]:

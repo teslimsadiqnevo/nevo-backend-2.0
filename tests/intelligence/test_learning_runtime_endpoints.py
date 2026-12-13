@@ -595,6 +595,9 @@ def test_calculation_marking_rejects_distractor_alias_in_historical_data(runtime
     )
     assert response.status_code == 201, response.text
     assert response.json()["correct"] is False
+    # S88: nothing is given away while the child can still retry.
+    assert response.json()["reviewedAnswer"] is None
+    assert response.json()["explanation"] is None
 
 
 def test_completed_review_updates_existing_schedule_once(runtime):
@@ -788,6 +791,8 @@ def test_numeric_equivalence_is_saved_and_survives_read(runtime):
     result = answer(runtime, sitting, "0.5")
     assert result.status_code == 201, result.text
     assert result.json()["correct"] is True
+    # S88: a right answer brings back the answer as reviewed.
+    assert result.json()["reviewedAnswer"] == "1/2"
     result = answer(runtime, sitting, "one half")
     assert result.status_code == 201 and result.json()["correct"] is True
 
@@ -1506,3 +1511,23 @@ def test_depth_backfill_review_keeps_original_approval_and_hides_pending_text(ru
             assert row.depth_variants["simplified"]["reviewedBy"] == str(runtime.ids["teacher"])
 
     run(inspect())
+
+
+def test_s84_a_touch_screen_with_no_motor_timing_gets_the_motor_warm_up(runtime, monkeypatch):
+    monkeypatch.setattr("nevo.api.frontend_unblockers._today_dimension", lambda _: "reading")
+    url = f"/api/baseline/recalibrate-prompt/{runtime.ids['student']}"
+    assert runtime.client.get(url).json()["dimension"] == "reading"
+    touch = runtime.client.get(url, params={"formFactor": "tablet_touch"}).json()
+    assert touch["dimension"] == "motor_speed" and touch["motorTask"]
+    done = runtime.client.post(
+        f"{url}/response",
+        json={"formFactor": "tablet_touch", "motorSamplesMs": [400] * 8, "trials": []},
+    )
+    assert done.status_code == 200, done.text
+
+    async def held():
+        async with runtime.sessions() as session:
+            student = await session.get(User, runtime.ids["student"])
+            return student.baseline_profile["motor_baselines"]
+
+    assert "tablet_touch" in run(held())

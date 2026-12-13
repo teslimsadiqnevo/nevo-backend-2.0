@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Any, Literal
+from typing import Any, Literal, cast
 from uuid import UUID
 
 from pydantic import (
@@ -734,6 +734,23 @@ class ClassPractical(CamelResponse):
     approved_at: datetime
 
 
+def co_construction_chunk(chunks: list[tuple[str, str]], statements: list[str]) -> str | None:
+    """The chunk after which co-construction starts (S87).
+
+    The first chunk that states the calculation, compared without spaces or
+    case; otherwise the last chunk; None for a part with no chunks.
+    """
+
+    def squash(text: str) -> str:
+        return "".join(text.split()).casefold()
+
+    wanted = [squash(text) for text in statements if text and squash(text)]
+    for chunk_id, text in chunks:
+        if any(item in squash(text) for item in wanted):
+            return chunk_id
+    return chunks[-1][0] if chunks else None
+
+
 class LessonSegmentResponse(CamelResponse):
     #: /me only, and only when true: the safety check flagged this section
     #: and it was released to the learner (ruling A).
@@ -760,11 +777,31 @@ class LessonSegmentResponse(CamelResponse):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def mechanism(self) -> Literal["co_construction", "interactive", "explanation"]:
-        if self.calculation_variant is not None:
-            return "co_construction"
-        if self.interactive_variant is not None:
-            return "interactive"
-        return "explanation"
+        from nevo.harness.trace import block_mechanism
+
+        return cast(
+            Literal["co_construction", "interactive", "explanation"],
+            block_mechanism(self.calculation_variant, self.interactive_variant),
+        )
+
+    #: S87: where in this part the player enters co-construction. chunkId is
+    #: the reading chunk to read up to and including (the first that states
+    #: the calculation, else the last, so the worked steps follow the
+    #: reading); stepId is the step to start on. The chunks after chunkId are
+    #: read once the steps finish. Null unless mechanism is co_construction.
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def co_construction_entry(self) -> dict[str, str | None] | None:
+        if self.mechanism != "co_construction" or self.calculation_variant is None:
+            return None
+        steps = self.calculation_variant.steps
+        return {
+            "chunkId": co_construction_chunk(
+                [(chunk.id, chunk.text) for chunk in self.reading_chunks],
+                [self.calculation_variant.expression, self.calculation_variant.full_equation],
+            ),
+            "stepId": steps[0].step_id if steps else None,
+        }
 
     reading_groups: list[ReadingGroup] = Field(default_factory=list)
     #: Which concept this segment teaches. SCRUM-177, ask B25.
@@ -1055,6 +1092,12 @@ class LessonQuestionAttemptResponse(CamelResponse):
         ),
     )
     guided_prompts: list[SocraticHandoffPrompt] = Field(default_factory=list)
+    #: S88: the check's own explanation and the answer as reviewed, sent once
+    #: nothing is left to guess - a right answer, or a finished lesson's
+    #: review. Null on a wrong answer the child can still retry, and null
+    #: when the check has none. Not removed by STRIP_STUDENT_ANSWERS.
+    explanation: str | None = None
+    reviewed_answer: str | None = None
     advance_after_handoff: bool = Field(
         default=False,
         description=(
@@ -1107,6 +1150,10 @@ class StudentDashboardResponse(CamelResponse):
     recent_progress: list[RecentProgressResponse]
     onboarding_complete: bool = False
     next_work: LearningWorkResponse | None = None
+    #: S85: true when there is nothing to do: onboarding finished, no
+    #: assignment outstanding, and no next work, reviews included. Home says
+    #: "You're all caught up" on this alone.
+    caught_up: bool = False
 
 
 class LearnerProfileSummaryResponse(CamelResponse):
@@ -1406,11 +1453,12 @@ class OfflinePackageSegment(CamelResponse):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def mechanism(self) -> Literal["co_construction", "interactive", "explanation"]:
-        if self.modality_variants.calculation:
-            return "co_construction"
-        if self.modality_variants.interactive is not None:
-            return "interactive"
-        return "explanation"
+        from nevo.harness.trace import block_mechanism
+
+        return cast(
+            Literal["co_construction", "interactive", "explanation"],
+            block_mechanism(self.modality_variants.calculation, self.modality_variants.interactive),
+        )
 
 
 class OfflinePackage(CamelResponse):
@@ -1905,6 +1953,17 @@ class LessonProgressItemResponse(CamelResponse):
     module_number: int
     segment_number: int
     updated_at: datetime
+    #: S86, for the subject page's markers. Minutes across this child's
+    #: finished sittings (a sitting left open counts up to two hours); null
+    #: before one ends.
+    minutes_spent: float | None = None
+    #: The lesson's own plan, in minutes; null when it has none.
+    estimated_minutes: int | None = None
+    #: A finished lesson's time against its plan, never a speed of the child.
+    pace: Literal["quicker_than_planned", "about_as_planned", "longer_than_planned"] | None = None
+    #: Nevo's line about the last sitting, the dashboard's resultNote. Null
+    #: when there is nothing to say.
+    note: str | None = None
 
 
 class StudentProgressResponse(CamelResponse):

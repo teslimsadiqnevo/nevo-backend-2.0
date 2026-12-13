@@ -203,3 +203,32 @@ def test_setting_the_level_of_a_teachers_own_question_keeps_the_rest_live(me):
 
     assert response.status_code == 200, response.json()
     assert _live(sessions, lesson) == (1, {"mine", "nevos"})
+
+
+def test_s79_a_teacher_changes_a_checks_answer_and_it_needs_approving_again(me):
+    _, _, sessions = me
+    teacher, lesson, segment = _signed_off_lesson(
+        sessions, [_question("q1", level="knowledge"), _question("q2", level="knowledge")]
+    )
+    path = f"/api/v1/lessons/{lesson}/checks/q1/answer"
+    body = {"scope": "checkpoint", "segmentId": str(segment)}
+
+    wrong = _put(sessions, teacher, path, {**body, "answerKey": "z"})
+    assert wrong.status_code == 422
+    assert wrong.json()["detail"]["code"] == "answer_does_not_fit"
+    assert _live(sessions, lesson) == (1, {"q1", "q2"})
+
+    changed = _put(sessions, teacher, path, {**body, "answerKey": "b"})
+    assert changed.status_code == 200, changed.json()
+
+    from nevo.db.models.content import LessonSegment
+
+    async def held():
+        async with sessions() as session:
+            row = await session.get(LessonSegment, segment)
+            return {q["id"]: q["answerKey"] for q in row.comprehension_checkpoints}
+
+    assert asyncio.run(held()) == {"q1": "b", "q2": "a"}
+    # What Nevo marks against changed, so the checks are no longer signed off.
+    _, served = _live(sessions, lesson)
+    assert "q1" not in served

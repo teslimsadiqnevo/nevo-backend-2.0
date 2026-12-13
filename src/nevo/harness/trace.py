@@ -65,20 +65,38 @@ def signals(**present: bool) -> tuple[list[str], list[str]]:
     )
 
 
-def mechanism(segment: object) -> str:
-    """The mechanism a stored block was given.
+def block_mechanism(calculation: object, interactive: object) -> str:
+    """The one rule for which mechanism teaches a block (S120).
 
-    Co-construction is a calculation that kept its worked variant; a
-    calculation that lost it falls back to text (service.validated_delivery).
-    Otherwise the block is taught through the modalities it kept.
+    The lesson read, the offline package and the decision log all call this,
+    so the child's screen and the engine's record cannot disagree.
+
+    Co-construction is a calculation variant of type co_construction, as a
+    stored dict or a validated model; a calculation that lost its variant
+    falls back to text (service.validated_delivery). Then interactive, for an
+    activity variant that is present and not empty. Otherwise explanation.
     """
 
-    variant = getattr(segment, "calculation_variant", None)
-    if isinstance(variant, dict) and variant.get("type") == CO_CONSTRUCTION:
+    # A stored variant written before "type" existed is a co-construction:
+    # that is the model's default, and what the player has always shown it as.
+    if isinstance(calculation, dict):
+        kind = calculation.get("type", CO_CONSTRUCTION) if calculation else None
+    else:
+        kind = getattr(calculation, "type", None)
+    if kind == CO_CONSTRUCTION:
         return CO_CONSTRUCTION
-    if getattr(segment, "interactive_variant", None):
+    if interactive is not None and interactive != {} and interactive != []:
         return "interactive"
     return "explanation"
+
+
+def mechanism(segment: object) -> str:
+    """The mechanism a stored block was given (block_mechanism)."""
+
+    return block_mechanism(
+        getattr(segment, "calculation_variant", None),
+        getattr(segment, "interactive_variant", None),
+    )
 
 
 def lesson_prepared(

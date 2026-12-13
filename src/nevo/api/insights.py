@@ -294,9 +294,10 @@ async def student_progress(
     service: InsightsServiceDependency,
 ) -> dict[str, object]:
     await require_student_access(session, principal, student_id)
-    return await service.student_progress(
+    body = await service.student_progress(
         student_id=student_id, subject=None, student_view=principal.role == "student"
     )
+    return await _with_lesson_markers(session, student_id, body)
 
 
 @router.get("/students/{student_id}/progress/{subject}", response_model=StudentProgressResponse)
@@ -308,9 +309,89 @@ async def student_subject_progress(
     service: InsightsServiceDependency,
 ) -> dict[str, object]:
     await require_student_access(session, principal, student_id)
-    return await service.student_progress(
+    body = await service.student_progress(
         student_id=student_id, subject=subject, student_view=principal.role == "student"
     )
+    return await _with_lesson_markers(session, student_id, body)
+
+
+#: A sitting longer than this was left open, not worked through; it counts
+#: up to this much.
+SITTING_CAP_SECONDS = 2 * 60 * 60
+
+
+def lesson_pace(minutes_spent: float, estimated_minutes: int) -> str | None:
+    """How a finished lesson's time compares with its plan (S86).
+
+    Named against the lesson's plan, never as a speed of the child.
+    """
+
+    if estimated_minutes <= 0 or minutes_spent <= 0:
+        return None
+    ratio = minutes_spent / estimated_minutes
+    if ratio < 0.75:
+        return "quicker_than_planned"
+    if ratio > 1.5:
+        return "longer_than_planned"
+    return "about_as_planned"
+
+
+async def _with_lesson_markers(
+    session: AsyncSession, student_id: UUID, body: dict[str, object]
+) -> dict[str, object]:
+    """S86: time spent, pace and Nevo's note for each lesson row."""
+
+    from sqlalchemy import select
+
+    from nevo.api.product_learning import _check_in_outcome, _result_note
+    from nevo.db.models.content import Lesson
+    from nevo.db.models.signal_event import LessonSession
+
+    rows = cast(list[dict[str, object]], body.get("lessons") or [])
+    ids = [UUID(str(row["lessonId"])) for row in rows]
+    if not ids:
+        return body
+    estimates = dict(
+        (
+            await session.execute(
+                select(Lesson.id, Lesson.estimated_minutes).where(Lesson.id.in_(ids))
+            )
+        )
+        .tuples()
+        .all()
+    )
+    spent: dict[UUID, float] = {}
+    latest: dict[UUID, LessonSession] = {}
+    for sitting in await session.scalars(
+        select(LessonSession)
+        .where(LessonSession.student_id == student_id, LessonSession.lesson_id.in_(ids))
+        .order_by(LessonSession.started_at)
+    ):
+        lesson_id = cast(UUID, sitting.lesson_id)
+        if sitting.ended_at is not None:
+            seconds = (sitting.ended_at - sitting.started_at).total_seconds()
+            spent[lesson_id] = spent.get(lesson_id, 0.0) + min(
+                max(seconds, 0.0), SITTING_CAP_SECONDS
+            )
+        latest[lesson_id] = sitting
+    for row in rows:
+        lesson_id = UUID(str(row["lessonId"]))
+        minutes = round(spent[lesson_id] / 60, 1) if lesson_id in spent else None
+        estimate = int(estimates.get(lesson_id) or 0)
+        row["minutesSpent"] = minutes
+        row["estimatedMinutes"] = estimate or None
+        row["pace"] = (
+            lesson_pace(minutes, estimate)
+            if minutes is not None and row.get("status") == "completed"
+            else None
+        )
+        sitting = latest.get(lesson_id)
+        row["note"] = (
+            _result_note(*await _check_in_outcome(session, sitting.id)) or None
+            if sitting is not None
+            else None
+        )
+    return body
 
 
 async def _scope_students(

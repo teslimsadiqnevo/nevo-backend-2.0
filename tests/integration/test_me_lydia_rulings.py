@@ -241,7 +241,21 @@ def test_a_failed_preparation_reads_as_lydia_wrote_it(me):
     asyncio.run(fail())
     status = client.get(f"/api/v1/uploads/{upload_id}", headers=auth).json()
 
-    assert status["failureReason"] == (
-        "Nevo could not prepare this one. Try uploading it again, and if it still does "
-        "not work, send it to us and we will look at it."
+    # ME-K28: the "send it to us" clause stays out until support@ is read.
+    assert status["failureReason"] == "Nevo could not prepare this one. Try uploading it again."
+
+
+def test_me_k32_a_scan_whose_only_text_is_the_scanners_name_is_refused_and_not_counted(me):
+    from nevo.api.product_learning import has_lesson_text
+
+    client, mailer, _ = me
+    _, auth = _signed_in(client, mailer)
+    watermark = "\f".join(["CamScanner"] * 76 + ["Scanned with CamScanner"] * 3)
+    refused = client.post(
+        "/api/v1/uploads",
+        headers=auth,
+        files={"file": ("scan.txt", watermark.encode(), "text/plain")},
     )
+    assert refused.status_code == 400, refused.text
+    assert client.get("/api/v1/me/usage", headers=auth).json()["used"] == 0
+    assert has_lesson_text("Osmosis moves water across a membrane.")

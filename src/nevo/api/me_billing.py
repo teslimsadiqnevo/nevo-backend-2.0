@@ -17,7 +17,7 @@ never on the learner's word.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, status
@@ -93,6 +93,11 @@ class MeCheckoutStatusResponse(CamelResponse):
     #: ends." (Lydia's M11; ME-K17).
     period_start: datetime | None = None
     period_end: datetime | None = None
+    #: ME-K30: on success, whether this month waits behind one already
+    #: running, decided on the server's clock so a device running behind
+    #: can't show M11 for a month that started at once. Read this rather
+    #: than comparing periodStart with the device's time.
+    queued: bool | None = None
     #: Paystack's page for this checkout, to finish it. Only when abandoned,
     #: and only for checkouts started from 28 November, when it began to be kept.
     payment_url: str | None = None
@@ -266,6 +271,11 @@ async def me_checkout_status(
         status=state,
         period_start=purchase.period_start if state == "success" else None,
         period_end=purchase.period_end if state == "success" else None,
+        queued=(
+            purchase.period_start is not None and purchase.period_start > datetime.now(UTC)
+            if state == "success"
+            else None
+        ),
         payment_url=purchase.checkout_url if state == "abandoned" else None,
         paid_twice=(
             await billing.paired_with(session, purchase) is not None if state == "success" else None

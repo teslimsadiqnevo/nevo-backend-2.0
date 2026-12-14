@@ -1,6 +1,7 @@
 import hashlib
 import json
 import logging
+import re
 import secrets
 from collections.abc import Sequence
 from datetime import UTC, datetime, time, timedelta
@@ -167,7 +168,7 @@ from nevo.intelligence.session_delivery import delivery_snapshot
 from nevo.learner_profiles.post_lesson_worker import enqueue_post_lesson
 from nevo.learning_support.grants import holds_learning_support
 from nevo.me.usage import UploadRefused, require_upload_allowed
-from nevo.notifications.me_copy import COULD_NOT_PREPARE
+from nevo.notifications.me_copy import COULD_NOT_PREPARE, without_contact_clause
 from nevo.sso.service import SsoService
 
 logger = logging.getLogger(__name__)
@@ -801,7 +802,7 @@ async def _question_for_attempt(
 
         approved = await approved_check_ids(session, lesson.id)
         questions = checkpoint_payloads(
-            lesson.assessment or [],
+            await assessment_with_concepts(session, lesson),
             segment_key="lesson-assessment",
             presentation_seed=presentation_seed,
             reviewed_question_ids={
@@ -944,6 +945,41 @@ async def _question_for_attempt(
                 "conceptName": readable_concept_name(bound.name),
             }
     return question, segment_id
+
+
+async def assessment_with_concepts(
+    session: AsyncSession, lesson: Lesson
+) -> list[dict[str, object]]:
+    """S131: each end-check question names the idea it tests.
+
+    The model writes an end-check question's conceptName itself and leaves
+    conceptId empty, so a lesson of four ideas listed eight. A question that
+    came from a section takes that section's concept, by id and by name, so
+    the end check and the quick checks name the same ideas.
+    """
+
+    questions = list(lesson.assessment or [])
+    if not any(item.get("sourceSegmentId") for item in questions):
+        return questions
+    rows = (
+        await session.execute(
+            select(LessonSegment.id, Concept.id, Concept.name)
+            .join(Concept, Concept.id == LessonSegment.concept_id)
+            .where(LessonSegment.lesson_id == lesson.id)
+        )
+    ).all()
+    by_segment = {str(segment_id): (concept_id, name) for segment_id, concept_id, name in rows}
+    bound = []
+    for item in questions:
+        concept = by_segment.get(str(item.get("sourceSegmentId")))
+        if concept is None:
+            bound.append(item)
+            continue
+        concept_id, name = concept
+        bound.append(
+            {**item, "conceptId": str(concept_id), "conceptName": readable_concept_name(name)}
+        )
+    return bound
 
 
 async def _classes_for_lesson(session: DatabaseSession, lesson_id: UUID) -> list[dict[str, object]]:
@@ -1115,11 +1151,14 @@ async def _individual_lessons(session: DatabaseSession, principal) -> JSONRespon
     # not_started, in_progress or completed, and when it was finished.
     progress = (
         {
-            lesson_id: (state, completed_at)
-            for lesson_id, state, completed_at in (
+            lesson_id: (state, completed_at, position)
+            for lesson_id, state, completed_at, position in (
                 await session.execute(
                     select(
-                        LessonProgress.lesson_id, LessonProgress.status, LessonProgress.completed_at
+                        LessonProgress.lesson_id,
+                        LessonProgress.status,
+                        LessonProgress.completed_at,
+                        LessonProgress.segment_position,
                     ).where(
                         LessonProgress.student_id == actor.id,
                         LessonProgress.lesson_id.in_([item.id for item in rows]),
@@ -1139,11 +1178,13 @@ async def _individual_lessons(session: DatabaseSession, principal) -> JSONRespon
         body = LessonSummaryResponse.model_validate(summary).model_dump(
             mode="json", by_alias=True, exclude=INDIVIDUAL_LESSON_OMITS
         )
-        state, completed_at = progress.get(item.id, (None, None))
+        state, completed_at, position = progress.get(item.id, (None, None, None))
         # The values the dashboard's recentProgress already sends.
         body["progress"] = {
             "status": state or "not_started",
             "completedAt": completed_at.isoformat() if completed_at else None,
+            # ME-K34: how far through, zero-based, only while in progress.
+            "segmentPosition": position if state == "in_progress" else None,
         }
         summaries.append(body)
     return JSONResponse(summaries)
@@ -1249,13 +1290,13 @@ async def lesson_detail(
         "recap": lesson.recap,
         "assessment": (
             checkpoint_payloads(
-                lesson.assessment or [],
+                await assessment_with_concepts(session, lesson),
                 segment_key="lesson-assessment",
                 presentation_seed=str(actor.id),
             )
             if for_teacher
             else student_checkpoint_payloads(
-                lesson.assessment or [],
+                await assessment_with_concepts(session, lesson),
                 segment_key="lesson-assessment",
                 presentation_seed=str(actor.id),
                 reviewed_question_ids={
@@ -1425,7 +1466,11 @@ async def _with_safety_passages(
                 {
                     "pages": pages,
                     "category": note.get("reasonCategory"),
-                    **({"message": note["message"]} if note.get("message") else {}),
+                    **(
+                        {"message": without_contact_clause(str(note["message"]))}
+                        if note.get("message")
+                        else {}
+                    ),
                 }
             )
     if flagged:
@@ -1480,7 +1525,9 @@ async def _held_sections(
     ]
     messages = (
         [
-            note.get("message") if note.get("code") == "lesson_text_refused_hard" else None
+            without_contact_clause(note.get("message"))
+            if note.get("code") == "lesson_text_refused_hard"
+            else None
             for note in holds
         ]
         if len(holds) == len(runs)
@@ -3656,6 +3703,23 @@ def _same_school(actor: User):
     return UploadJob.school_id == actor.school_id
 
 
+#: ME-K32: fewer distinct words than this is a scanner's mark, not a lesson.
+MIN_DISTINCT_WORDS = 4
+
+
+def has_lesson_text(text: str) -> bool:
+    """Whether an upload has any text to make a lesson from.
+
+    A phone scan has no text of its own, but some scanner apps print their
+    name as real text on every page ("CamScanner", "Scanned with
+    CamScanner"). That passed the empty check and became a lesson of the one
+    word. Three distinct words or fewer is refused the same way as no text:
+    before preparation starts, so it never counts against a learner's month.
+    """
+
+    return len(set(re.findall(r"[^\W\d_]+", text.casefold()))) >= MIN_DISTINCT_WORDS
+
+
 def _failure_for(actor: User, job: UploadJob) -> str | None:
     """The failure text: a /me learner reads Lydia's sentence, not a teacher's."""
 
@@ -3843,7 +3907,7 @@ async def _ingest_one_file(
         raise
     except Exception as error:
         raise HTTPException(status_code=400, detail="Could not read lesson file") from error
-    if not source_text.strip():
+    if not has_lesson_text(source_text):
         raise HTTPException(status_code=400, detail="No readable lesson text was found")
     if principal.account_type == "individual":
         # /me: a learner uploads for an audience of one. The gate is in
@@ -3977,7 +4041,7 @@ async def import_cloud_file(
     if len(cloud_file.content) > 50 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="Cloud file exceeds 50 MB")
     source_text = _extract_text(cloud_file.filename, cloud_file.content)
-    if not source_text.strip():
+    if not has_lesson_text(source_text):
         raise HTTPException(status_code=400, detail="No readable lesson text was found")
     result = await _queue_upload(
         UploadRequest(
@@ -4337,7 +4401,7 @@ async def _offline_package_payload(
         ],
         "recap": lesson.recap,
         "assessment": student_checkpoint_payloads(
-            lesson.assessment or [],
+            await assessment_with_concepts(session, lesson),
             segment_key="lesson-assessment",
             presentation_seed=str(actor.id),
             reviewed_question_ids={qid for sid, qid in reviewed_checks if sid == str(lesson.id)},

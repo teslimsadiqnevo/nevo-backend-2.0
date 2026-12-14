@@ -10,6 +10,7 @@ import hashlib
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import Request
@@ -219,6 +220,24 @@ def already_registered_kind(
     if role is UserRole.TEACHER:
         return "school_staff", TEACHER_SIGN_IN_PATH
     return "school_staff", ADMIN_SIGN_IN_PATH
+
+
+#: S132: which sign-in a reset link ends on, by the sign-in page above.
+SignInFor = Literal["me", "teacher", "admin", "parent", "child"]
+_SIGN_IN_FOR: dict[str, SignInFor] = {
+    ME_SIGN_IN_PATH: "me",
+    TEACHER_SIGN_IN_PATH: "teacher",
+    ADMIN_SIGN_IN_PATH: "admin",
+    PARENT_SIGN_IN_PATH: "parent",
+    CHILD_SIGN_IN_PATH: "child",
+}
+
+
+def sign_in_for(user: User) -> SignInFor | None:
+    """S132: whose sign-in this account uses; None when it has none to use."""
+
+    _, path = already_registered_kind(user)
+    return _SIGN_IN_FOR.get(path) if path else None
 
 
 async def _tell_the_address_in_use(session: AsyncSession, request: Request, user: User) -> None:

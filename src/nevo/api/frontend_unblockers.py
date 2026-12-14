@@ -1591,8 +1591,9 @@ async def lesson_detail(
     )
     recommendations = (sitting.delivery_state or {}).get("recommendations", {}) if sitting else {}
     from nevo.api.lesson_review import _review_result, approved_check_ids, approved_level_ids
-    from nevo.api.product_learning import _unapproved_counts
+    from nevo.api.product_learning import _unapproved_counts, assessment_with_concepts
 
+    end_check = await assessment_with_concepts(session, lesson)  # S131
     review = await _review_result(session, lesson) if actor.role != UserRole.STUDENT else None
     reviewed_checks = await approved_check_ids(session, lesson.id)
     reviewed_levels = (
@@ -1614,7 +1615,7 @@ async def lesson_detail(
             ComprehensionCheckpoint.model_validate(item)
             for item in (
                 student_checkpoint_payloads(
-                    lesson.assessment or [],
+                    end_check,
                     segment_key="lesson-assessment",
                     presentation_seed=str(actor.id),
                     reviewed_question_ids={
@@ -1626,7 +1627,7 @@ async def lesson_detail(
                 )
                 if actor.role == UserRole.STUDENT
                 else checkpoint_payloads(
-                    lesson.assessment or [],
+                    end_check,
                     segment_key="lesson-assessment",
                     presentation_seed=str(actor.id),
                 )
@@ -3593,6 +3594,7 @@ async def request_password_reset(
     payload: ForgotPasswordRequest,
     auth_service: AuthServiceDependency,
     request: Request,
+    session: DatabaseSession,
 ) -> ResetReceipt:
     mailer = getattr(request.app.state, "email_delivery", None)
     if not isinstance(mailer, ResendEmailDelivery) or not mailer.configured:
@@ -3600,7 +3602,16 @@ async def request_password_reset(
     token = await auth_service.create_password_reset_token(email=payload.email.lower())
     if token is not None:
         try:
-            reset_url = password_reset_url(mailer.frontend_base_url, token=token)
+            from nevo.auth.individual import sign_in_for
+
+            account = await session.scalar(
+                select(User).where(func.lower(User.email) == payload.email.lower())
+            )
+            reset_url = password_reset_url(
+                mailer.frontend_base_url,
+                token=token,
+                sign_in_for=sign_in_for(account) if account else None,
+            )
             await mailer.send(
                 to=str(payload.email),
                 subject="Reset your Nevo password",

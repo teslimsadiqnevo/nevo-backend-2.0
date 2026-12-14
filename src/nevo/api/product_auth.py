@@ -607,7 +607,20 @@ RESET_LINK_INVALID = {
 async def complete_password_reset(
     payload: PasswordResetCompleteRequest,
     auth_service: AuthServiceDependency,
-) -> dict[str, str]:
+    session: DatabaseSession,
+) -> dict[str, str | None]:
+    from nevo.auth.individual import sign_in_for
+    from nevo.db.models.account import User
+    from nevo.db.models.frontend_support import PasswordResetToken
+
+    # S132: whose sign-in, read before the token is spent, and only sent
+    # once it has been accepted below.
+    account = await session.scalar(
+        select(User)
+        .join(PasswordResetToken, PasswordResetToken.user_id == User.id)
+        .where(PasswordResetToken.token_digest == _digest(payload.token))
+    )
+    signs_in_at = sign_in_for(account) if account else None
     try:
         account_type = await auth_service.complete_password_reset(
             token_digest=_digest(payload.token),
@@ -620,7 +633,7 @@ async def complete_password_reset(
         ) from None
     # Which sign-in to send them to: a /me learner's or a school's (ME-K19).
     # Only after the token is accepted, so it tells nothing about an address.
-    return {"status": "password_updated", "accountType": account_type}
+    return {"status": "password_updated", "accountType": account_type, "signInFor": signs_in_at}
 
 
 @router.get("/auth/sessions", response_model=list[AuthSessionRecordResponse])

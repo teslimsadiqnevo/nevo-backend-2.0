@@ -71,7 +71,12 @@ def admin_email_confirmation_url(base_url: str, *, token: str) -> str:
     return _url(base_url, f"{ADMIN_EMAIL_CONFIRMATION_PATH}/{quote(token, safe='')}")
 
 
-def password_reset_url(base_url: str, *, token: str) -> str:
+def password_reset_url(base_url: str, *, token: str, sign_in_for: str | None = None) -> str:
+    """S132: &for= names whose sign-in the page ends on: me, teacher, admin,
+    parent or child. Left out when the account has no sign-in to end on."""
+
+    if sign_in_for:
+        return _url(base_url, PASSWORD_RESET_PATH, token=token, **{"for": sign_in_for})
     return _url(base_url, PASSWORD_RESET_PATH, token=token)
 
 

@@ -116,6 +116,9 @@ class OwnLessonProgress(CamelResponse):
 
     status: Literal["not_started", "in_progress", "completed"]
     completed_at: datetime | None = None
+    #: ME-K34: the section the learner is on, zero-based, as the school's
+    #: progress rows have it. Only while in_progress; null otherwise.
+    segment_position: int | None = None
 
 
 class LibraryTotalsResponse(CamelResponse):

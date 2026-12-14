@@ -187,3 +187,28 @@ def test_the_baseline_assessment_records_for_an_individual(me):
     }
     assert modules["grid_span"]["completed"] is True
     assert modules["pattern_flanker"]["completed"] is False
+
+
+def test_me_k34_a_lesson_under_way_says_how_far_through_it_is(me):
+    from nevo.db.models.product import LessonProgress
+
+    client, mailer, sessions = me
+    email, auth = _signed_in(client, mailer)
+    owner_id, lessons, _ = _seed_lessons(sessions, email)
+
+    async def seed():
+        async with sessions.begin() as session:
+            session.add(
+                LessonProgress(
+                    id=__import__("uuid").uuid4(),
+                    student_id=owner_id,
+                    lesson_id=lessons["mine"],
+                    status="in_progress",
+                    segment_position=2,
+                )
+            )
+
+    asyncio.run(seed())
+    listed = {item["id"]: item for item in client.get("/api/v1/lessons", headers=auth).json()}
+    assert listed[str(lessons["mine"])]["progress"]["segmentPosition"] == 2
+    assert listed[str(lessons["draft"])]["progress"]["segmentPosition"] is None

@@ -340,3 +340,37 @@ def test_s95_the_adaptation_log_names_the_section_and_can_leave_the_child_out(me
     assert row["studentId"] is None and row["studentFirstName"] is None
     assert row["learnerKey"] == key == learner_key(school_id, child_id)
     assert "Ada" not in str(row) and str(child_id) not in str(row)
+
+
+def test_s131_an_end_check_question_names_the_idea_of_its_section(me):
+    from nevo.api.product_learning import assessment_with_concepts
+    from nevo.db.models.content import Lesson, LessonSegment
+    from nevo.db.models.frontend_support import Concept
+
+    _, _, sessions = me
+    _, lesson_id, segment_id = _signed_off_lesson(sessions, [_question("q1", level="knowledge")])
+
+    async def run():
+        async with sessions.begin() as session:
+            lesson = await session.get(Lesson, lesson_id)
+            concept = Concept(
+                school_id=lesson.school_id, lesson_id=lesson.id, name="Heat conduction"
+            )
+            session.add(concept)
+            await session.flush()
+            (await session.get(LessonSegment, segment_id)).concept_id = concept.id
+            lesson.assessment = [
+                {
+                    **_question("e1", level="knowledge"),
+                    "sourceSegmentId": str(segment_id),
+                    "conceptName": "Understanding Why Metal Feels Cold",
+                },
+                {**_question("e2", level="knowledge"), "conceptName": "Unplaced"},
+            ]
+            await session.flush()
+            return concept.id, await assessment_with_concepts(session, lesson)
+
+    concept_id, [placed, unplaced] = asyncio.run(run())
+    assert placed["conceptId"] == str(concept_id)
+    assert placed["conceptName"] == "Heat conduction"
+    assert unplaced["conceptName"] == "Unplaced" and not unplaced.get("conceptId")

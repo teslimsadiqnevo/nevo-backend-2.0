@@ -300,13 +300,18 @@ def test_password_reset_reaches_an_individual_account(me):
     assert requested.status_code == 200
     link = mailer.sent[-1]["text"]
     token = re.search(r"token=([\w-]+)", link).group(1)
+    assert "for=me" in link  # S132: the link says whose sign-in it ends on
 
     done = client.post(
         "/api/v1/auth/password-reset/complete",
         json={"token": token, "password": "a brand new passphrase"},
     )
     assert done.status_code == 200
-    assert done.json() == {"status": "password_updated", "accountType": "individual"}  # ME-K19
+    assert done.json() == {
+        "status": "password_updated",
+        "accountType": "individual",  # ME-K19
+        "signInFor": "me",  # S132
+    }
     signed_in = client.post(
         "/api/v1/auth/login/password",
         json={"email": email, "password": "a brand new passphrase"},

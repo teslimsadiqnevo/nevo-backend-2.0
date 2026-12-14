@@ -257,12 +257,36 @@ def lapsed_paragraphs(*, first_name: str | None) -> list[str]:
 
 # -- Lessons -----------------------------------------------------------------
 
+#: ME-K28, Lydia's M31: the "send it to us" clauses stay only while
+#: support@nevolearning.com is read. Off until it is; turning this on puts
+#: both sentences back exactly as she wrote them.
+CONTACT_CLAUSE_ON = False
+
 #: A /me learner's own upload that could not be prepared. Replaces the
 #: teacher-facing failure text, which assumes a teacher and a review.
-COULD_NOT_PREPARE = (
+COULD_NOT_PREPARE_WITH_CONTACT = (
     "Nevo could not prepare this one. Try uploading it again, and if it still does "
     "not work, send it to us and we will look at it."
 )
+COULD_NOT_PREPARE_WITHOUT_CONTACT = "Nevo could not prepare this one. Try uploading it again."
+COULD_NOT_PREPARE = (
+    COULD_NOT_PREPARE_WITH_CONTACT if CONTACT_CLAUSE_ON else COULD_NOT_PREPARE_WITHOUT_CONTACT
+)
+
+#: The last sentence of the hard-tier refusal, kept apart so it can go.
+HARD_REFUSAL_CONTACT = "If you think that's wrong, send it to us and we'll look at it."
+
+
+def without_contact_clause(message: str | None) -> str | None:
+    """ME-K28: a stored refusal, as it reads with the switch as it is now.
+
+    Refusals are stored when the lesson is prepared, so one stored while the
+    clause was on still carries it; this takes it off at the time it is sent.
+    """
+
+    if message is None or CONTACT_CLAUSE_ON:
+        return message
+    return message.removesuffix(" " + HARD_REFUSAL_CONTACT).removesuffix(HARD_REFUSAL_CONTACT)
 
 
 def hard_refusal_message(*, category: str | None, page: int | None) -> str | None:
@@ -276,8 +300,8 @@ def hard_refusal_message(*, category: str | None, page: int | None) -> str | Non
 
     if category != "self_harm" or page is None:
         return None
-    return (
+    message = (
         f"Nevo can't teach this one. The passage on page {page} tells a reader to harm "
-        "themselves and keep it from an adult, and that isn't something Nevo will teach. "
-        "If you think that's wrong, send it to us and we'll look at it."
+        "themselves and keep it from an adult, and that isn't something Nevo will teach."
     )
+    return f"{message} {HARD_REFUSAL_CONTACT}" if CONTACT_CLAUSE_ON else message

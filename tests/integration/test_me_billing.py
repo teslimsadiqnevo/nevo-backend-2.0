@@ -267,6 +267,8 @@ def test_a_different_plan_waits_its_turn_and_no_day_is_lost(paying, first, secon
     status = client.get(f"/api/v1/me/checkout/{queued}", headers=auth).json()
 
     assert datetime.fromisoformat(status["periodStart"]) == datetime.fromisoformat(running_end)
+    assert status["queued"] is True  # ME-K30, on the server's clock
+    assert client.get(f"/api/v1/me/checkout/{running}", headers=auth).json()["queued"] is False
     subscription = client.get("/api/v1/me/subscription", headers=auth).json()
     assert subscription["tier"] == first[0], "the month already running stays in force"
     assert subscription["periodEnd"] == status["periodEnd"], "paid access runs to the queued end"

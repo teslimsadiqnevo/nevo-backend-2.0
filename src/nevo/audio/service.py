@@ -1,15 +1,19 @@
 import asyncio
 import hashlib
+import logging
 import time
 from dataclasses import dataclass, field
 from typing import Any
 from weakref import WeakKeyDictionary
 
 import httpx
+from pydantic import SecretStr
 
 from nevo.audio.config import AudioSettings
 from nevo.ops.media_usage import cache_hit, provider_request, tracked_generation
 from nevo.storage import StorageError, SupabaseStorage
+
+logger = logging.getLogger(__name__)
 
 #: Two thousand characters of speech takes YarnGPT longer than a minute on a
 #: busy day. At sixty seconds one slow segment timed out mid-upload.
@@ -41,6 +45,10 @@ class AudioGenerationError(RuntimeError):
     pass
 
 
+class _OutOfCredit(AudioGenerationError):
+    """This key has no credit; another key may."""
+
+
 class AudioGenerationService:
     def __init__(self, settings: AudioSettings) -> None:
         self._settings = settings
@@ -55,7 +63,7 @@ class AudioGenerationService:
 
     @property
     def configured(self) -> bool:
-        return bool(self._settings.yarngpt_api_key and self._storage.configured)
+        return bool(self._settings.yarngpt_keys() and self._storage.configured)
 
     @tracked_generation("audio")
     async def generate(self, script: str) -> dict[str, object]:
@@ -101,15 +109,35 @@ class AudioGenerationService:
         }
 
     async def _generate_audio(self, text: str) -> bytes:
-        api_key = self._settings.yarngpt_api_key
-        if api_key is None:
+        """Narrate with the first key that has credit.
+
+        A key out of credit is skipped while it is paused, and the next one
+        is tried, so a run of keys is used up in order without anyone
+        swapping them. Only when every key is out does narration stop.
+        """
+
+        keys = self._settings.yarngpt_keys()
+        if not keys:
             raise AudioGenerationError("YarnGPT is not configured")
+        last: _OutOfCredit | None = None
+        for key in keys:
+            try:
+                return await self._generate_with_key(text, SecretStr(key))
+            except _OutOfCredit as error:
+                last = error
+                logger.warning("YarnGPT key %s of %s out of credit", keys.index(key) + 1, len(keys))
+        assert last is not None
+        raise AudioGenerationError(
+            f"{last} (all {len(keys)} YarnGPT key{'s' if len(keys) > 1 else ''} out of credit)"
+        )
+
+    async def _generate_with_key(self, text: str, api_key: SecretStr) -> bytes:
         fingerprint = hashlib.sha256(api_key.get_secret_value().encode()).hexdigest()
         gates = _GATES.setdefault(asyncio.get_running_loop(), {})
         gate = gates.setdefault(fingerprint, _AccountGate())
         async with gate.lock:
             if gate.quota_error and time.monotonic() < gate.quota_retry_at:
-                raise AudioGenerationError(
+                raise _OutOfCredit(
                     f"YarnGPT requests paused after {gate.quota_error}; "
                     "credit/account action required"
                 )
@@ -264,6 +292,9 @@ class AudioGenerationService:
                 if response.status_code == 402:
                     gate.quota_error = code
                     gate.quota_retry_at = time.monotonic() + 300
+                    raise _OutOfCredit(
+                        f"YarnGPT requests paused after {code}; credit/account action required"
+                    )
                 body = kwargs.get("json")
                 if (
                     response.status_code == 404

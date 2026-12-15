@@ -240,3 +240,51 @@ async def test_quota_refusal_stops_following_provider_attempts(monkeypatch):
         with pytest.raises(AudioGenerationError, match="QUOTA_EXCEEDED"):
             await AudioGenerationService(_settings())._generate_audio(f"Section {number}")
     assert len(attempts) == 1
+
+
+def _keyed(*keys: str, single: str | None = None) -> AudioSettings:
+    return _settings().model_copy(
+        update={
+            "yarngpt_api_keys": SecretStr(", ".join(keys)) if keys else None,
+            "yarngpt_api_key": SecretStr(single) if single else None,
+        }
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_key_out_of_credit_hands_over_to_the_next(monkeypatch):
+    used = []
+
+    def handler(request):
+        key = request.headers["Authorization"].removeprefix("Bearer ")
+        used.append(key)
+        if key in {"empty-one", "empty-two"}:
+            return httpx.Response(402, json={"error": {"code": "QUOTA_EXCEEDED"}})
+        return httpx.Response(200, content=b"mp3")
+
+    _install(monkeypatch, handler)
+    service = AudioGenerationService(_keyed("empty-one", "empty-two", "has-credit", "spare"))
+    assert await service._generate_audio("First section.") == b"mp3"
+    assert used == ["empty-one", "empty-two", "has-credit"]
+
+    used.clear()
+    # The empty keys stay paused, so the next section goes straight to credit.
+    assert await service._generate_audio("Second section.") == b"mp3"
+    assert used == ["has-credit"]
+
+
+@pytest.mark.asyncio
+async def test_when_every_key_is_out_narration_says_so(monkeypatch):
+    def handler(request):
+        return httpx.Response(402, json={"error": {"code": "QUOTA_EXCEEDED"}})
+
+    _install(monkeypatch, handler)
+    service = AudioGenerationService(_keyed("dry-a", "dry-b"))
+    with pytest.raises(AudioGenerationError, match=r"QUOTA_EXCEEDED.*all 2 YarnGPT keys"):
+        await service._generate_audio("A lesson.")
+
+
+def test_keys_are_read_in_order_once_each_with_the_single_key_last():
+    settings = _keyed(" k1 ", "k2", "", "k1", single="k3")
+    assert settings.yarngpt_keys() == ["k1", "k2", "k3"]
+    assert _keyed(single="only").yarngpt_keys() == ["only"]

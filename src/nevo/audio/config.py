@@ -14,6 +14,24 @@ class AudioSettings(BaseSettings):
         default=None,
         validation_alias="YARNGPT_API_KEY",
     )
+    #: Several YarnGPT keys, comma-separated, used in order. When one runs out
+    #: of credit, narration moves on to the next by itself, and comes back to
+    #: a key once it has credit again. YARNGPT_API_KEY, if also set, is tried
+    #: after these.
+    yarngpt_api_keys: SecretStr | None = Field(
+        default=None,
+        validation_alias="YARNGPT_API_KEYS",
+    )
+
+    def yarngpt_keys(self) -> list[str]:
+        """Every configured key, in order, each once."""
+
+        raw = [
+            *(self.yarngpt_api_keys.get_secret_value().split(",") if self.yarngpt_api_keys else []),
+            *([self.yarngpt_api_key.get_secret_value()] if self.yarngpt_api_key else []),
+        ]
+        return list(dict.fromkeys(key.strip() for key in raw if key.strip()))
+
     yarngpt_api_url: AnyHttpUrl = Field(
         default=AnyHttpUrl("https://api.yarngpt.ai/api/v1/tts"),
         validation_alias="YARNGPT_API_URL",

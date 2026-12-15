@@ -138,59 +138,7 @@ class SqlAlchemyStudentRosterRepository:
             )
 
     async def _guardians(self, session: AsyncSession, student_id: UUID) -> list[GuardianInfo]:
-        """Each guardian linked to the child, oldest link first. S31."""
-
-        links = list(
-            await session.scalars(
-                select(ParentLink)
-                .where(ParentLink.student_id == student_id)
-                .order_by(ParentLink.created_at, ParentLink.id)
-            )
-        )
-        guardians: list[GuardianInfo] = []
-        for index, link in enumerate(links):
-            parent = await session.get(User, link.parent_id) if link.parent_id else None
-            relationship = await session.scalar(
-                select(ConsentRecord.parent_relationship)
-                .where(
-                    ConsentRecord.consent_holder_parent_link_id == link.id,
-                    ConsentRecord.parent_relationship.is_not(None),
-                )
-                .limit(1)
-            ) or await session.scalar(
-                select(GuardianInvitation.guardian_relationship)
-                .where(
-                    GuardianInvitation.student_id == student_id,
-                    func.lower(GuardianInvitation.contact) == link.parent_contact.lower(),
-                    GuardianInvitation.guardian_relationship.is_not(None),
-                )
-                .limit(1)
-            )
-            last_active = (
-                await session.scalar(
-                    select(func.max(AuthSession.last_seen_at)).where(
-                        AuthSession.user_id == link.parent_id
-                    )
-                )
-                if link.parent_id
-                else None
-            )
-            own = " ".join(
-                part.strip()
-                for part in ((parent.first_name, parent.last_name) if parent else ())
-                if part and part.strip()
-            )
-            guardians.append(
-                GuardianInfo(
-                    parent_link_id=link.id,
-                    name=own or " ".join(link.parent_name.split()) or None,
-                    relationship=relationship,
-                    primary_contact=index == 0,
-                    account_created=link.account_created,
-                    last_active_at=last_active,
-                )
-            )
-        return guardians
+        return await guardian_details(session, student_id)
 
     async def sign_in_details(
         self, school_id: UUID, *, class_id: UUID | None
@@ -424,3 +372,63 @@ class SqlAlchemyStudentRosterRepository:
                 already_cleared=False,
                 class_ids=class_ids,
             )
+
+
+async def guardian_details(session: AsyncSession, student_id: UUID) -> list[GuardianInfo]:
+    """Each guardian linked to the child, oldest link first. S31.
+
+    Shared by the student record and the parent-links read, so both say the
+    same relationship, primary contact and last-active for the same guardian.
+    """
+
+    links = list(
+        await session.scalars(
+            select(ParentLink)
+            .where(ParentLink.student_id == student_id)
+            .order_by(ParentLink.created_at, ParentLink.id)
+        )
+    )
+    guardians: list[GuardianInfo] = []
+    for index, link in enumerate(links):
+        parent = await session.get(User, link.parent_id) if link.parent_id else None
+        relationship = await session.scalar(
+            select(ConsentRecord.parent_relationship)
+            .where(
+                ConsentRecord.consent_holder_parent_link_id == link.id,
+                ConsentRecord.parent_relationship.is_not(None),
+            )
+            .limit(1)
+        ) or await session.scalar(
+            select(GuardianInvitation.guardian_relationship)
+            .where(
+                GuardianInvitation.student_id == student_id,
+                func.lower(GuardianInvitation.contact) == link.parent_contact.lower(),
+                GuardianInvitation.guardian_relationship.is_not(None),
+            )
+            .limit(1)
+        )
+        last_active = (
+            await session.scalar(
+                select(func.max(AuthSession.last_seen_at)).where(
+                    AuthSession.user_id == link.parent_id
+                )
+            )
+            if link.parent_id
+            else None
+        )
+        own = " ".join(
+            part.strip()
+            for part in ((parent.first_name, parent.last_name) if parent else ())
+            if part and part.strip()
+        )
+        guardians.append(
+            GuardianInfo(
+                parent_link_id=link.id,
+                name=own or " ".join(link.parent_name.split()) or None,
+                relationship=relationship,
+                primary_contact=index == 0,
+                account_created=link.account_created,
+                last_active_at=last_active,
+            )
+        )
+    return guardians

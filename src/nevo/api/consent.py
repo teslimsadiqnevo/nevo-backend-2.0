@@ -59,6 +59,8 @@ from nevo.domain.consent.vocabulary import (
 )
 from nevo.domain.permissions.entities import PermissionSnapshot
 from nevo.domain.permissions.vocabulary import PermissionScope
+from nevo.domain.student_roster.entities import GuardianInfo
+from nevo.student_roster.repositories import guardian_details
 
 router = APIRouter(prefix="/api/v1", tags=["consent"])
 
@@ -284,10 +286,29 @@ class ParentLinkResponse(BaseModel):
     parent_contact: str
     contact_method: ParentContactMethod
     account_created: bool
+    #: S31: as the guardian gave it (mother, father, guardian...); null if
+    #: never given. The same values the student record's guardians carry.
+    relationship: str | None = None
+    #: S31: the guardian the school entered with the child (the oldest link).
+    primary_contact: bool = False
+    #: S31: the guardian's latest signed-in activity; null with no account.
+    last_active_at: datetime | None = None
 
     @classmethod
-    def from_link(cls, link: ParentLinkView) -> "ParentLinkResponse":
-        return cls(**asdict(link))
+    def from_link(
+        cls, link: ParentLinkView, details: dict[UUID, GuardianInfo] | None = None
+    ) -> "ParentLinkResponse":
+        info = (details or {}).get(link.id)
+        return cls(
+            **asdict(link),
+            relationship=info.relationship if info else None,
+            primary_contact=info.primary_contact if info else False,
+            last_active_at=info.last_active_at if info else None,
+        )
+
+
+async def _guardian_details(session: AsyncSession, student_id: UUID) -> dict[UUID, GuardianInfo]:
+    return {item.parent_link_id: item for item in await guardian_details(session, student_id)}
 
 
 class ParentConsentInvitationResponse(BaseModel):
@@ -723,6 +744,7 @@ async def list_parent_links(
     student_id: UUID,
     actor: ConsentRequesterDependency,
     service: ConsentServiceDependency,
+    session: DatabaseSession,
 ) -> list[ParentLinkResponse]:
     try:
         links = await service.parent_links(
@@ -731,7 +753,8 @@ async def list_parent_links(
         )
     except ConsentError as error:
         raise public_consent_error(error) from error
-    return [ParentLinkResponse.from_link(link) for link in links]
+    details = await _guardian_details(session, student_id)
+    return [ParentLinkResponse.from_link(link, details) for link in links]
 
 
 class AddGuardianRequest(BaseModel):
@@ -763,6 +786,7 @@ async def add_guardian(
     payload: AddGuardianRequest,
     actor: ConsentRequesterDependency,
     service: ConsentServiceDependency,
+    session: DatabaseSession,
 ) -> ParentLinkResponse:
     """Add another guardian to a learner, with their own parent account (T18, D07d).
 
@@ -782,7 +806,7 @@ async def add_guardian(
         )
     except ConsentError as error:
         raise public_consent_error(error) from error
-    return ParentLinkResponse.from_link(link)
+    return ParentLinkResponse.from_link(link, await _guardian_details(session, student_id))
 
 
 class ParentRightLogRow(BaseModel):

@@ -27,7 +27,7 @@ def _seed(sessions):
         async with sessions.begin() as session:
             school = School(
                 name="Test School",
-                school_code=uuid4().hex[:4].upper(),
+                school_code=uuid4().hex[:8].upper(),
                 school_url_slug=f"test-{uuid4().hex[:8]}",
             )
             session.add(school)

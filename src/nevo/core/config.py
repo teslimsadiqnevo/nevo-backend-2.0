@@ -115,6 +115,13 @@ class Settings(BaseSettings):
     me_earlier_ideas_enabled: bool = Field(
         default=True, validation_alias="ME_EARLIER_IDEAS_ENABLED"
     )
+    #: ME-K35: write More support and Fewer steps (a step's conceptExplanation
+    #: and miniSteps) for a /me lesson's calculations as it is prepared
+    #: (nevo.content_parsing.calculation_support), approved by the safety
+    #: check as ME-K24 approves the rest. One model call per calculation section.
+    me_calculation_support_enabled: bool = Field(
+        default=True, validation_alias="ME_CALCULATION_SUPPORT_ENABLED"
+    )
     #: nevo.safety.child_wording on responses to learners: replace swaps a
     #: listed phrase for a neutral line, log only records it, off skips it.
     child_wording_guard: str = Field(default="replace", validation_alias="CHILD_WORDING_GUARD")

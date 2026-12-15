@@ -992,3 +992,41 @@ def test_a_section_removed_in_the_structure_editor_is_gone_after_confirm(me):
     shown = client.get(f"/api/v1/lessons/{lesson_id}", headers=auth).json()["segments"]
     assert before[1] not in {item.get("segmentKey") for item in shown}
     assert len(shown) == len(kept)
+
+
+def test_me_k14_ci_reseeds_a_named_scenario_only_with_the_token(me, monkeypatch):
+    from nevo.api.harness_seed import router
+
+    client, _, _ = me
+    client.app.include_router(router)
+    name = next(iter(SCENARIOS))
+    path = f"/api/v1/harness/scenarios/{name}/seed"
+
+    monkeypatch.delenv("HARNESS_SEED_TOKEN", raising=False)
+    assert client.post(path, headers={"X-Harness-Token": "anything"}).status_code == 404
+
+    monkeypatch.setenv("HARNESS_SEED_TOKEN", "t" * 40)
+    assert client.post(path, headers={"X-Harness-Token": "t" * 39}).status_code == 404
+    assert client.post(path).status_code == 404
+    unknown = client.post(
+        "/api/v1/harness/scenarios/no-such/seed", headers={"X-Harness-Token": "t" * 40}
+    )
+    assert unknown.json()["detail"]["code"] == "unknown_scenario"
+
+    first = client.post(path, headers={"X-Harness-Token": "t" * 40})
+    assert first.status_code == 200, first.text
+    assert is_reserved_address(first.json()["email"])
+    again = client.post(path, headers={"X-Harness-Token": "t" * 40}).json()
+    assert again["email"] == first.json()["email"] and again["password"] != first.json()["password"]
+    signed_in = client.post(
+        "/api/v1/auth/login/password",
+        json={"email": again["email"], "password": again["password"]},
+    )
+    assert signed_in.status_code == 200, signed_in.text
+
+
+def test_me_k14_a_short_token_keeps_the_route_off(monkeypatch):
+    from nevo.api.harness_seed import _allowed
+
+    monkeypatch.setenv("HARNESS_SEED_TOKEN", "short")
+    assert not _allowed("short")

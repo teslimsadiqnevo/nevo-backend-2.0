@@ -60,3 +60,23 @@ def test_the_shipped_earlier_ideas_prompt_renders():
         {"new_ideas": json.dumps([{"id": "a"}]), "earlier_ideas": json.dumps([{"id": "b"}])},
     )
     assert "earlierIds" in rendered.system_instruction
+
+
+def test_the_shipped_calculation_support_prompt_renders():
+    path = MIGRATION.parent / "20261215_0182_calculation_support_prompt.py"
+    spec = importlib.util.spec_from_file_location("m0182", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    template = PromptTemplate(
+        id=uuid4(),
+        service=AiService.LESSON_GENERATION,
+        name="calculation_support.default",
+        version=1,
+        system_template=module.SYSTEM,
+        user_template=module.USER,
+        required_variables=frozenset({"source_text", "steps_json"}),
+    )
+    rendered = PromptRenderer().render(
+        template, {"source_text": "Area {is} 12.", "steps_json": json.dumps([{"stepId": "s1"}])}
+    )
+    assert "miniSteps" in rendered.system_instruction

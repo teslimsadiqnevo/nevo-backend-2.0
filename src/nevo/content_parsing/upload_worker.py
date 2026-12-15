@@ -257,6 +257,17 @@ class UploadParsingWorker:
             except Exception:
                 logger.warning("Transfer sets not added lesson=%s", lesson_id, exc_info=True)
 
+        if settings.me_calculation_support_enabled:
+            from nevo.content_parsing.calculation_support import add_calculation_support
+
+            try:
+                async with asyncio.timeout(5 * 60):
+                    supported = await add_calculation_support(
+                        self.sessions, gateway, lesson_id, actor_id
+                    )
+                logger.info("Calculation support lesson=%s steps=%s", lesson_id, supported)
+            except Exception:
+                logger.warning("Calculation support not added lesson=%s", lesson_id, exc_info=True)
         if settings.me_earlier_ideas_enabled:
             from nevo.content_parsing.earlier_ideas import link_earlier_ideas
 

@@ -24,7 +24,7 @@ def _school_with_people(sessions):
         async with sessions.begin() as session:
             school = School(
                 name="S",
-                school_code=uuid.uuid4().hex[:4].upper(),
+                school_code=uuid.uuid4().hex[:8].upper(),
                 school_url_slug=f"s-{uuid.uuid4().hex[:8]}",
             )
             session.add(school)

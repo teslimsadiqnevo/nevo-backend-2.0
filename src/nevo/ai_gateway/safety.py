@@ -641,6 +641,7 @@ class ContentSafetyGuard:
         "content_guided_steps_backfill",
         "content_check_help",
         "concept_prerequisites",
+        "calculation_support",
     )
     PHASE_PREFIXES = ("input:", "output:", "final:")
 

@@ -18,6 +18,9 @@ def test_online_offline_and_marked_snapshot_use_the_same_option_order(runtime):
         "answerType": "single_choice",
         "answerKey": 5,
         "options": [{"value": n, "label": str(n)} for n in (5, 2, 3, 4)],
+        # A teacher's question: unreviewed model-written checks are held back
+        # from children, so without this nothing was served to compare.
+        "authoredBy": "person",
     }
 
     async def seed():

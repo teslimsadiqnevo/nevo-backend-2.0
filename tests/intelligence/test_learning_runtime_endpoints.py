@@ -1047,6 +1047,9 @@ def test_five_distinct_lessons_activate_reading_on_next_sitting(runtime):
                     lesson_id=lesson.id,
                     started_at=datetime.now(UTC) - timedelta(days=index + 1),
                     completion_status="completed",
+                    # Counted lessons are the ones we judged finished
+                    # (baaa557, 22 Nov), not the app's claim alone.
+                    verified_complete_at=datetime.now(UTC) - timedelta(days=index + 1),
                 )
                 session.add(sitting)
                 await session.flush()

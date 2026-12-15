@@ -101,16 +101,20 @@ def test_existing_completed_progress_recovers_its_reopened_sitting(runtime):
 
 def test_partial_progress_save_keeps_existing_cursor(runtime):
     sitting = start(runtime)
+    # Cursors are validated against the lesson and gated on its checks (23
+    # Oct): this lesson has one section, so its check is answered first and
+    # the furthest cursor is 1. It used to save 3 against a one-section lesson.
+    assert answer(runtime, sitting, 5).status_code == 201
     url = f"/api/v1/lessons/{runtime.ids['lesson']}/progress"
     saved = runtime.client.put(
-        url, json={"sessionId": sitting, "segmentPosition": 3, "status": "in_progress"}
+        url, json={"sessionId": sitting, "segmentPosition": 1, "status": "in_progress"}
     )
     assert saved.status_code == 200, saved.text
     partial = runtime.client.put(
         url, json={"sessionId": sitting, "checkPosition": 1, "status": "in_progress"}
     )
     assert partial.status_code == 200, partial.text
-    assert partial.json()["segmentPosition"] == 3
+    assert partial.json()["segmentPosition"] == 1
 
 
 def test_concurrent_progress_adapt_and_signal_flushes(runtime):

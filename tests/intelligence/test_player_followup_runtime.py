@@ -184,7 +184,10 @@ def test_engagement_decline_can_use_permitted_interruption_events_not_raw_touch(
     assert engagement_decline_seconds(events, 1.0, now + timedelta(seconds=31)) == 0
 
 
-def test_engine_emits_engagement_decline_from_sustained_stored_evidence(runtime):
+def test_leaving_and_coming_back_does_not_offer_a_break(runtime):
+    """Sustained task_switch and return_after_pause evidence: since 12 Nov
+    (3157336) going somewhere else is not a reason to interrupt a child, so
+    the break offer stays quiet; the adaptation engine still reads it."""
     sitting = start(runtime)
     now = datetime.now(UTC)
 
@@ -216,7 +219,7 @@ def test_engine_emits_engagement_decline_from_sustained_stored_evidence(runtime)
     run(seed())
     response = adapt(runtime, sitting)
     assert response.status_code == 200, response.text
-    assert "engagement_decline" in response.json()["breakSuggestion"]["triggeredThresholds"]
+    assert "engagement_decline" not in response.json()["breakSuggestion"]["triggeredThresholds"]
 
 
 @pytest.mark.parametrize("band", ["early_primary", "junior_secondary", "senior_secondary", None])

@@ -210,14 +210,18 @@ def test_hold_recheck_parent_precedence_and_authorisation_over_http():
             assert check.resolved_by_user_id == ids["parent"]
             assert check.school_rechecked_by == ids["admin"]
             assert check.school_notified_at == notified
-            assert (
-                await session.scalar(
-                    select(func.count())
-                    .select_from(Notification)
-                    .where(Notification.recipient_id == ids["admin"])
+            # One asking the school to recheck, and - since the parent's date
+            # differs and is now the one Nevo uses - one asking it to update
+            # the roster (notify_school_operative_date, 29 Oct).
+            titles = sorted(
+                await session.scalars(
+                    select(Notification.title).where(Notification.recipient_id == ids["admin"])
                 )
-                == 1
             )
+            assert titles == [
+                "Please recheck a pupil's date of birth",
+                "Update the pupil's roster date of birth",
+            ]
         assert (
             await SqlAlchemyUserRepository(sessions).find_by_id(ids["child"])
         ).status == "active"

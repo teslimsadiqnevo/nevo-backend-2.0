@@ -226,12 +226,23 @@ async def test_ledger_failure_prevents_unmetered_provider_spend(monkeypatch):
     assert not reached
 
 
+def _require_disposable(url: str) -> None:
+    """The same guard as the other runtime tests: local and the disposable
+    database. It pinned one machine's throwaway port (55439), so it failed
+    everywhere else even pointed at the right database."""
+    from sqlalchemy.engine import make_url
+
+    parsed = make_url(url)
+    assert parsed.host in {"127.0.0.1", "localhost"}
+    assert parsed.database == "nevo_adaptation_tests"
+
+
 @pytest.mark.integration
 async def test_audio_adapter_persists_calls_and_cache_hits_on_postgres(monkeypatch):
     url = os.environ.get("NEVO_RUNTIME_TEST_DATABASE_URL")
     if not url:
         pytest.skip("Requires explicit disposable PostgreSQL URL")
-    assert "127.0.0.1:55439/" in url
+    _require_disposable(url)
     from nevo.audio.config import AudioSettings
     from nevo.audio.service import AudioGenerationService
     from nevo.db.session import create_engine
@@ -300,7 +311,7 @@ async def test_postgres_persistence_reporting_and_job_deduplication():
     url = os.environ.get("NEVO_RUNTIME_TEST_DATABASE_URL")
     if not url:
         pytest.skip("Requires explicit disposable PostgreSQL URL")
-    assert "127.0.0.1:55439/" in url
+    _require_disposable(url)
     from nevo.db.session import create_engine
 
     engine = create_engine(url)

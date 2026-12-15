@@ -144,3 +144,20 @@ def test_a_failed_draft_says_why_instead_of_a_500(me, failure, status_code, code
     assert response.status_code == status_code, response.text
     assert response.json()["detail"]["code"] == code
     assert response.json()["detail"]["message"]
+
+
+def test_the_writer_is_not_sent_record_ids():
+    from nevo.exports.service import for_the_writer
+
+    evidence = {
+        "student": {"id": "a1", "name": "Learner"},
+        "escalations": [{"teacherId": "t1", "teacherNote": "keen"}],
+        "interventionRecommendations": [{"attentionFlagId": "f1", "recommendationText": "x"}],
+    }
+    sent = for_the_writer(evidence)
+    assert sent == {
+        "student": {"name": "Learner"},
+        "escalations": [{"teacherNote": "keen"}],
+        "interventionRecommendations": [{"recommendationText": "x"}],
+    }
+    assert evidence["student"]["id"] == "a1"

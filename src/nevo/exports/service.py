@@ -110,7 +110,7 @@ class IepExportService:
                     "period_start": period_start.isoformat(),
                     "period_end": period_end.isoformat(),
                     "evidence_summary": json.dumps(
-                        evidence.payload,
+                        for_the_writer(evidence.payload),
                         sort_keys=True,
                         default=str,
                     ),
@@ -206,3 +206,26 @@ class IepExportService:
         if role == UserRole.PARENT_GUARDIAN.value:
             return
         self._require_staff(role)
+
+
+#: Keys the draft's writer never needs. The stored source summary keeps them
+#: (it is the school's own record); the model is sent the evidence without.
+_RECORD_KEYS = frozenset({"id", "teacherId", "attentionFlagId"})
+
+
+def for_the_writer(payload: object) -> object:
+    """The evidence as the model sees it: no record identifiers.
+
+    S18. Every draft attempt on production (8 and 23 Nov) was refused by the
+    input safety check as privacy_abuse. Database ids of the child and their
+    teachers add nothing a writer can use and read as an identifying record,
+    so they stay behind. The rest of the evidence is what the report is about.
+    """
+
+    if isinstance(payload, dict):
+        return {
+            key: for_the_writer(value) for key, value in payload.items() if key not in _RECORD_KEYS
+        }
+    if isinstance(payload, list):
+        return [for_the_writer(item) for item in payload]
+    return payload

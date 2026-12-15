@@ -1,3 +1,5 @@
+from uuid import UUID
+
 import pytest
 from sqlalchemy import select
 
@@ -219,8 +221,22 @@ def test_handoff_uses_that_questions_own_guided_questions(runtime):
     async def seed():
         async with runtime.sessions.begin() as session:
             row = await session.get(LessonSegment, runtime.ids["segment"])
+            # Since 25 Oct (58b1a55) the hand-off serves the question's own
+            # guidedSteps, and only once a teacher has approved them.
             row.comprehension_checkpoints = [
-                {**row.comprehension_checkpoints[0], "guidedQuestions": expected}
+                {
+                    **row.comprehension_checkpoints[0],
+                    "guidedSteps": [
+                        {
+                            "id": f"g{index}",
+                            "prompt": prompt,
+                            "answerType": "numeric",
+                            "answerKey": 1,
+                        }
+                        for index, prompt in enumerate(expected)
+                    ],
+                    "guidedStepsReviewStatus": "approved",
+                }
             ]
 
     run(seed())
@@ -228,22 +244,10 @@ def test_handoff_uses_that_questions_own_guided_questions(runtime):
     for _ in range(3):
         result = answer(runtime, sitting, 0)
         assert result.status_code == 201, result.text
-    assert result.json()["handoffTo"] is None
-    assert result.json()["handoffAvailableAt"]
-
-    async def pass_grace():
-        from datetime import timedelta
-
-        from nevo.db.models.product import LessonQuestionAttempt
-
-        async with runtime.sessions.begin() as session:
-            rows = await session.scalars(
-                select(LessonQuestionAttempt).where(LessonQuestionAttempt.session_id == sitting)
-            )
-            for row in rows:
-                row.submitted_at -= timedelta(seconds=100)
-
-    run(pass_grace())
+    # Under SCRUM-281 a marked miss opens the guidance at once; there is no
+    # longer a grace period to wait out.
+    assert result.json()["handoffTo"] == "socratic_panel"
+    assert [row["prompt"] for row in result.json()["guidedPrompts"]] == expected
     result = runtime.client.get(
         f"/api/v1/lessons/{runtime.ids['lesson']}/attempts?sessionId={sitting}"
     )
@@ -299,8 +303,21 @@ def test_finishing_without_marked_answers_does_not_invent_completion(runtime):
     )
     assert response.status_code == 200, response.text
     assert response.json()["resultState"] == "not_attempted"
-    assert response.json()["status"] == "in_progress"
-    assert response.json()["intelligence"]["status"] == "not_run"
+    # Since 23 Oct (f15134d) completing is gated on the in-lesson checks and
+    # the old not-attempted reopen is gone, so status records the app's claim
+    # and post-lesson processing is queued. Since 22 Nov (baaa557) whether the
+    # lesson counts is our own judgement, verified_complete_at, which is all
+    # the learner profile reads - and with nothing marked it stays empty.
+    assert response.json()["status"] == "completed"
+
+    async def judged():
+        from nevo.db.models.signal_event import LessonSession
+
+        async with runtime.sessions() as session:
+            row = await session.get(LessonSession, UUID(sitting))
+            return row.verified_complete_at
+
+    assert run(judged()) is None
 
 
 def test_no_bank_is_unestablished_and_only_module_four_reopens_when_bank_arrives(runtime):
@@ -392,11 +409,13 @@ def test_word_conflict_contract_accepts_conditions_and_withholds_measurement(run
         {
             "dimension": "interference_control",
             "condition": condition,
-            "correct": True if condition == "congruent" else index < 8,
+            "correct": True if condition == "congruent" else index < 11,
             "responseTimeMs": 700 if condition == "congruent" else 1100,
         }
+        # 32 scored trials, the deployed player's run: the validator has
+        # required that count since 29 Oct (ed123cb), and this test sent 24.
         for condition in ("congruent", "incongruent")
-        for index in range(12)
+        for index in range(16)
     ]
     result = runtime.client.post(
         "/api/baseline/trials", json={"sessionId": "word-conflict", "trials": trials}
@@ -408,7 +427,10 @@ def test_word_conflict_contract_accepts_conditions_and_withholds_measurement(run
     async def verify():
         async with runtime.sessions() as session:
             student = await session.get(User, runtime.ids["student"])
-            measurement = student.baseline_profile["measurements"]["interference_control"]
+            # Word Conflict is recorded as inhibition
+            # (binary-word-conflict-inhibition-v1) whichever dimension the
+            # trials are labelled with.
+            measurement = student.baseline_profile["measurements"]["inhibition"]
             assert measurement["status"] == "established"
             assert "trials" not in measurement
 

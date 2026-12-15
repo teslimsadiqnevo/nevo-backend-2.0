@@ -2922,8 +2922,9 @@ async def save_lesson_progress(
     progress.started_at = progress.started_at or lesson_session.started_at
     lesson_session.exit_position = str(progress.segment_position)
     derived_result = await _derive_result_state(session, lesson_session.id)
-    # A lesson that was never attempted is not the "nothing landed" result.
-    # Keep its sitting open at the saved cursor so the next launch resumes it.
+    # A never-attempted lesson used to be reopened here; since the
+    # comprehension gates (23 Oct) completing requires the in-lesson checks,
+    # and whether a sitting counts is judged below, not by reopening it.
     if payload.status in {"completed", "exited"}:
         lesson_session.ended_at = lesson_session.ended_at or datetime.now(UTC)
         lesson_session.completion_status = LessonCompletionStatus(payload.status)

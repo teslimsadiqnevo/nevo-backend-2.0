@@ -257,6 +257,16 @@ class UploadParsingWorker:
             except Exception:
                 logger.warning("Transfer sets not added lesson=%s", lesson_id, exc_info=True)
 
+        if settings.me_earlier_ideas_enabled:
+            from nevo.content_parsing.earlier_ideas import link_earlier_ideas
+
+            try:
+                async with asyncio.timeout(2 * 60):
+                    linked = await link_earlier_ideas(self.sessions, gateway, lesson_id, actor_id)
+                logger.info("Earlier ideas lesson=%s linked=%s", lesson_id, linked)
+            except Exception:
+                logger.warning("Earlier ideas not linked lesson=%s", lesson_id, exc_info=True)
+
     async def _release(self, upload_id: UUID, token: UUID):
         async with self.sessions.begin() as session:
             job = await session.get(UploadJob, upload_id)

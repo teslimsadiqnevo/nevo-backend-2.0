@@ -107,6 +107,14 @@ class Settings(BaseSettings):
     #: explanation part that has none (nevo.content_parsing.check_help), as a
     #: lesson is prepared. One model call per twelve parts.
     auto_check_help_enabled: bool = Field(default=False, validation_alias="AUTO_CHECK_HELP_ENABLED")
+    #: ME-K22, Lydia 10 Dec: link a /me lesson's ideas to the learner's
+    #: earlier ones in the same subject as it is prepared
+    #: (nevo.content_parsing.earlier_ideas), so holding back works on /me.
+    #: One model call per lesson, only once the learner has history in the
+    #: subject. On by default: it is her ruling, not new words.
+    me_earlier_ideas_enabled: bool = Field(
+        default=True, validation_alias="ME_EARLIER_IDEAS_ENABLED"
+    )
     #: nevo.safety.child_wording on responses to learners: replace swaps a
     #: listed phrase for a neutral line, log only records it, off skips it.
     child_wording_guard: str = Field(default="replace", validation_alias="CHILD_WORDING_GUARD")

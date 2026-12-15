@@ -996,6 +996,9 @@ def test_prerequisite_refuses_session(runtime):
     response = runtime.client.post(f"/api/v1/lessons/{runtime.ids['lesson']}/session")
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "prerequisite_work_required"
+    # ME-K22: the earlier idea by name; no section teaches it, so no place.
+    [idea] = response.json()["detail"]["earlierIdeas"]
+    assert idea["conceptName"] == "Equal groups" and idea["segmentId"] is None
 
 
 def test_cooldown_comes_from_server_even_with_default_mode(runtime):

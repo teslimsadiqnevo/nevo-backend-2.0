@@ -262,14 +262,65 @@ async def ensure_prerequisites(
         for concept in concepts
     )
     if required - known and not eligible:
+        missing = sorted(required - known, key=str)
         raise HTTPException(
             409,
             detail={
                 "code": "prerequisite_work_required",
                 "message": "There is an earlier idea to work through first.",
-                "conceptIds": sorted(str(value) for value in required - known),
+                "conceptIds": [str(value) for value in missing],
+                "earlierIdeas": await earlier_ideas_to_work_on(session, missing),
             },
         )
+
+
+async def earlier_ideas_to_work_on(
+    session: AsyncSession, concept_ids: list[UUID]
+) -> list[dict[str, object]]:
+    """ME-K22: each earlier idea by name, and where to work on it.
+
+    The same keys as nextWork: the lesson, the first section that teaches
+    the idea, and its zero-based position in that lesson. lessonId and
+    segmentId are null when no section teaches it any more; the name is
+    still sent.
+    """
+
+    from nevo.content_parsing.concept_names import readable_concept_name
+    from nevo.db.models.content import LessonSegment
+
+    concepts = {
+        row.id: row
+        for row in await session.scalars(select(Concept).where(Concept.id.in_(concept_ids)))
+    }
+    lesson_ids = {row.lesson_id for row in concepts.values() if row.lesson_id}
+    segments = (
+        list(
+            await session.scalars(
+                select(LessonSegment)
+                .where(LessonSegment.lesson_id.in_(lesson_ids))
+                .order_by(LessonSegment.lesson_id, LessonSegment.sequence_order)
+            )
+        )
+        if lesson_ids
+        else []
+    )
+    ideas: list[dict[str, object]] = []
+    for concept_id in concept_ids:
+        concept = concepts.get(concept_id)
+        if concept is None:
+            continue
+        in_lesson = [row for row in segments if row.lesson_id == concept.lesson_id]
+        target = next((row for row in in_lesson if row.concept_id == concept.id), None)
+        ideas.append(
+            {
+                "conceptId": str(concept.id),
+                "conceptName": readable_concept_name(concept.name),
+                "lessonId": str(target.lesson_id) if target else None,
+                "segmentId": str(target.id) if target else None,
+                "segmentPosition": in_lesson.index(target) if target else None,
+            }
+        )
+    return ideas
 
 
 def minimum_reading_time(question: dict[str, Any]) -> int:

@@ -2017,7 +2017,9 @@ async def _approve_own_versions(session: DatabaseSession, actor: User, lesson_id
         409: {
             "description": (
                 "onboarding_required (with missingModules and navigatesTo) or "
-                "prerequisite_work_required (with conceptIds). "
+                "prerequisite_work_required (with conceptIds, and earlierIdeas: each "
+                "earlier idea's conceptName with the lessonId, segmentId and "
+                "segmentPosition to work on it, as nextWork has them). "
                 "Completed lessons retain completion and recover their review sitting."
             )
         },

@@ -1,5 +1,4 @@
 import asyncio
-from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -137,15 +136,14 @@ def test_unchanged_upload_reuses_prepared_lesson_and_counts_media(monkeypatch):
                         content=b"same bytes",
                     )
                 )
-            monkeypatch.setattr(
-                "nevo.api.product_learning._parse_into_job",
-                AsyncMock(side_effect=AssertionError("Must not invoke the parser")),
-            )
             async with sessions() as session:
                 result = await staged_upload(
-                    payload, AuthPrincipal(teacher, "teacher", uuid4()), session, None, sessions
+                    payload, AuthPrincipal(teacher, "teacher", uuid4()), session
                 )
                 assert result["reused"] is True and result["uploadId"] == str(job_id)
+                # Parsing is a durable worker's job since 23 Oct (1a02849), so
+                # "the parser was not run" is "no second upload was queued".
+                assert await _uploads(session, school) == 1
                 for content, subject, actor in (
                     (b"different", None, teacher),
                     (b"same bytes", "Biology", teacher),
@@ -223,18 +221,23 @@ def test_repeat_upload_reuses_an_in_flight_job_without_new_generation(monkeypatc
                 session.add(job)
                 await session.flush()
                 job_id = job.id
-            monkeypatch.setattr(
-                "nevo.api.product_learning._parse_into_job",
-                AsyncMock(side_effect=AssertionError("Duplicate generation")),
-            )
             async with sessions() as session:
                 response = await staged_upload(
-                    payload, AuthPrincipal(teacher, "teacher", uuid4()), session, None, sessions
+                    payload, AuthPrincipal(teacher, "teacher", uuid4()), session
                 )
                 assert response["uploadId"] == str(job_id)
                 assert response["status"] == "processing"
                 assert response["reused"] is True
+                assert await _uploads(session, school) == 1
         finally:
             await engine.dispose()
 
     asyncio.run(scenario())
+
+
+async def _uploads(session, school_id):
+    from sqlalchemy import func, select
+
+    return await session.scalar(
+        select(func.count()).select_from(UploadJob).where(UploadJob.school_id == school_id)
+    )

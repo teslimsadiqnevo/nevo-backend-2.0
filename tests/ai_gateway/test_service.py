@@ -262,3 +262,65 @@ async def test_missing_required_variable_is_rejected() -> None:
 
     with pytest.raises(PromptVariablesError):
         await service.generate(invalid)
+
+
+def _lesson_parse(service: AiGatewayService, source: str) -> AiGenerationRequest:
+    service._prompts.template = replace(
+        template(),
+        service=AiService.LESSON_GENERATION,
+        name="content_parse.default",
+        user_template="{source_text}",
+        required_variables=frozenset({"source_text"}),
+    )
+    return replace(
+        request(),
+        service=AiService.LESSON_GENERATION,
+        prompt_name="content_parse.default",
+        variables={"source_text": source},
+    )
+
+
+async def test_a_lesson_may_repeat_a_word_its_own_material_uses() -> None:
+    # 16 Dec: a business case's "strategic diagnosis" was rewritten three
+    # times and fell back, because the lesson faithfully repeated it.
+    provider = SequenceProvider([provider_response("Step 1: the strategic diagnosis of Jumia.")])
+    service, _, _ = service_with(provider)
+
+    result = await service.generate(
+        _lesson_parse(service, "A strategic diagnosis of Jumia's market position.")
+    )
+
+    assert result.fallback_used is False and result.compliance_retries == 0
+    assert "diagnosis" in result.text
+    assert len(provider.requests) == 1
+
+
+async def test_a_label_the_material_does_not_use_is_still_rejected() -> None:
+    provider = SequenceProvider(
+        [
+            provider_response("The learner's diagnosis means they need treatment."),
+            provider_response("Jumia's strategic diagnosis, step by step."),
+        ]
+    )
+    service, _, _ = service_with(provider)
+
+    result = await service.generate(
+        _lesson_parse(service, "A strategic diagnosis of Jumia's market position.")
+    )
+
+    # "treatment" is not in the material, so the first answer is refused.
+    assert result.compliance_retries == 1
+    assert result.text == "Jumia's strategic diagnosis, step by step."
+
+
+async def test_outside_lesson_material_the_policy_is_unchanged() -> None:
+    provider = SequenceProvider(
+        [provider_response("A diagnosis."), provider_response("Another diagnosis.")]
+    )
+    service, _, _ = service_with(provider, max_retries=1)
+
+    result = await service.generate(
+        replace(request(), variables={"source_text": "A diagnosis.", "instruction": "x"})
+    )
+
+    assert result.fallback_used is True

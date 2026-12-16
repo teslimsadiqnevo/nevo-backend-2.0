@@ -137,6 +137,13 @@ class AiGatewayService:
             raise PromptTemplateNotFoundError
         variables = request.variables
         lesson_characters: dict[str, str] = {}
+        #: Zero-Tag terms the uploaded material itself uses. The policy is
+        #: about what Nevo says of a person; a business case's "strategic
+        #: diagnosis" or a biology lesson's "treatment" is the teacher's text,
+        #: and a faithful lesson repeats it. Rejecting it could never succeed:
+        #: a Jumia case study on 16 Dec was rewritten three times, 6.6
+        #: minutes, then fell back, for one "diagnosis" in its source.
+        source_terms: frozenset[str] = frozenset()
         # Only parse-time educational material is reversible, never chat,
         # learner context, export evidence or model-invented identifiers.
         if request.service is AiService.LESSON_GENERATION:
@@ -151,6 +158,9 @@ class AiGatewayService:
                 "concept_prerequisites.default": frozenset({"new_ideas", "earlier_ideas"}),
                 "calculation_support.default": frozenset({"source_text", "steps_json"}),
             }.get(request.prompt_name, frozenset())
+            source_terms = self._compliance.inspect(
+                "\n".join(str(variables[key]) for key in material_keys if key in variables)
+            ).violations
             variables, lesson_characters = self._privacy.mask_lesson_characters(
                 variables,
                 material_keys=material_keys,
@@ -237,7 +247,7 @@ class AiGatewayService:
                 break
             responses.append(response)
             compliance = self._compliance.inspect(response.text)
-            if compliance.allowed:
+            if compliance.allowed or compliance.violations <= source_terms:
                 accepted = response
                 break
             error_code = "zero_tag_rejected"

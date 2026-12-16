@@ -28,6 +28,7 @@ def build_ai_gateway(
         scheduler=PriorityRateLimitedScheduler(
             max_concurrency=settings.max_concurrency,
             requests_per_minute=settings.requests_per_minute,
+            reserved_slots=settings.reserved_slots,
         ),
         compliance=compliance,
         renderer=PromptRenderer(),

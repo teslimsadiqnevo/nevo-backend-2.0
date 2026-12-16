@@ -46,6 +46,10 @@ class AiGatewaySettings(BaseSettings):
     request_timeout_seconds: float = Field(default=20, gt=0, le=120)
     requests_per_minute: PositiveInt = 60
     max_concurrency: PositiveInt = 4
+    #: Slots lesson writing never takes (AI_RESERVED_SLOTS), so Ask Nevo,
+    #: marking and adaptations are not queued behind uploads. See
+    #: scheduler.lesson_slots.
+    reserved_slots: int = Field(default=4, ge=0)
     max_compliance_retries: int = Field(default=2, ge=0, le=3)
 
     #: Published per-million prices, by model. The settings below are the

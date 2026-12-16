@@ -2,8 +2,10 @@
 
 import asyncio
 import logging
+import time
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 from sqlalchemy import or_, select
@@ -19,6 +21,14 @@ from nevo.ops.support_alerts import Alert
 
 logger = logging.getLogger(__name__)
 LEASE = timedelta(minutes=2)
+
+#: Extras lost to a restart are written again once the lesson has been ready
+#: this long - past the worst case of every extra's own timeout (17 min), so a
+#: run still going is never doubled - and for up to a day, twice at most.
+EXTRAS_GRACE = timedelta(minutes=20)
+EXTRAS_WINDOW = timedelta(hours=24)
+EXTRAS_RETRIES = 2
+EXTRAS_SWEEP_SECONDS = 60
 
 
 class UploadParsingWorker:
@@ -51,9 +61,13 @@ class UploadParsingWorker:
             await asyncio.gather(*list(self.extras), return_exceptions=True)
 
     async def _run(self):
+        next_sweep = 0.0
         while True:
             try:
                 if not await self.process_next():
+                    if time.monotonic() >= next_sweep:
+                        next_sweep = time.monotonic() + EXTRAS_SWEEP_SECONDS
+                        await self.retry_lost_extras()
                     await asyncio.sleep(1)
             except asyncio.CancelledError:
                 raise
@@ -266,6 +280,49 @@ class UploadParsingWorker:
             logger.warning(
                 "Upload timing not kept upload=%s", getattr(job, "id", None), exc_info=True
             )
+
+    async def retry_lost_extras(self, *, now: datetime | None = None) -> int:
+        """Write again the extras a restart cut short; how many were started.
+
+        A /me lesson reads ready before its extras are written, so a restart
+        in those minutes left it without them for good. Each extra adds only
+        what is missing, so a second run never doubles one.
+        """
+
+        now = now or datetime.now(UTC)
+        running = {task.get_name() for task in self.extras}
+        picked: list[tuple[UUID, UUID, UUID]] = []
+        async with self.sessions.begin() as session:
+            jobs = await session.scalars(
+                select(UploadJob)
+                .where(
+                    UploadJob.school_id.is_(None),
+                    UploadJob.status.in_(("ready", "confirmed")),
+                    UploadJob.completed_at >= now - EXTRAS_WINDOW,
+                    UploadJob.completed_at <= now - EXTRAS_GRACE,
+                )
+                .with_for_update(skip_locked=True)
+            )
+            for job in jobs:
+                times = dict(job.stage_times or {})
+                tries = times.get("extras_retries")
+                tries = tries if isinstance(tries, int) else 0
+                lesson_id = (job.structure or {}).get("lessonId")
+                if (
+                    "extras_done" in times
+                    or "ready_to_assign" not in times
+                    or tries >= EXTRAS_RETRIES
+                    or not lesson_id
+                    or job.requested_by_id is None
+                    or f"lesson-extras-{job.id}" in running
+                ):
+                    continue
+                job.stage_times = {**times, "extras_retries": tries + 1}
+                picked.append((job.id, UUID(str(lesson_id)), job.requested_by_id))
+        for upload_id, lesson_id, actor_id in picked:
+            logger.info("Lesson extras written again upload=%s", upload_id)
+            self._extras_after_ready(upload_id, SimpleNamespace(lesson_id=lesson_id), actor_id)
+        return len(picked)
 
     def _extras_after_ready(self, upload_id: UUID, parsed: object, actor_id: UUID) -> None:
         """Write the extras without holding the worker, so the next upload starts.

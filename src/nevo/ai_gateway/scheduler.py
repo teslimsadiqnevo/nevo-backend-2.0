@@ -18,14 +18,31 @@ class _ScheduledRequest:
     future: asyncio.Future[ProviderResponse] = field(compare=False)
 
 
+def lesson_slots(max_concurrency: int, reserved: int) -> int:
+    """How many calls lesson writing may hold at once; the rest stay free.
+
+    A call cannot be interrupted once it runs, and a lesson part runs for up
+    to 90 s. Since 16 Dec one upload writes 8 parts and 12 depth rewrites at
+    once, so two uploads could hold every slot and Ask Nevo, marking and
+    adaptations would wait behind them for a minute or more. Never fewer than
+    half the slots, so a small setting does not starve uploads instead.
+    """
+
+    return max(max_concurrency - reserved, max_concurrency // 2, 1)
+
+
 class PriorityRateLimitedScheduler:
     def __init__(
         self,
         *,
         max_concurrency: int,
         requests_per_minute: int,
+        reserved_slots: int = 0,
     ) -> None:
         self._max_concurrency = max_concurrency
+        #: Taken before a lesson-writing call is queued, so the reserved
+        #: workers are never all busy with lesson writing.
+        self._lesson_limit = asyncio.Semaphore(lesson_slots(max_concurrency, reserved_slots))
         self._requests_per_minute = requests_per_minute
         self._queue: asyncio.PriorityQueue[_ScheduledRequest] = asyncio.PriorityQueue()
         self._sequence = count()
@@ -42,6 +59,16 @@ class PriorityRateLimitedScheduler:
     ) -> ProviderResponse:
         if self._closed:
             raise SchedulerClosedError
+        if priority is AiPriority.LESSON_GENERATION:
+            async with self._lesson_limit:
+                return await self._run(priority, operation)
+        return await self._run(priority, operation)
+
+    async def _run(
+        self,
+        priority: AiPriority,
+        operation: ProviderOperation,
+    ) -> ProviderResponse:
         await self._ensure_workers()
         loop = asyncio.get_running_loop()
         future: asyncio.Future[ProviderResponse] = loop.create_future()

@@ -296,3 +296,52 @@ def test_a_me_lesson_reads_ready_before_its_extras_are_written(me, monkeypatch):
     seen, ready, before, after = asyncio.run(scenario())
     assert ready == "ready" and seen == ["ready"]
     assert "extras_done" not in before and "extras_done" in after
+
+
+def test_extras_a_restart_cut_short_are_written_again(me, monkeypatch):
+    """A restart in the minutes after ready used to lose them for good."""
+
+    from datetime import timedelta
+
+    from nevo.content_parsing.upload_worker import EXTRAS_GRACE, UploadParsingWorker
+    from nevo.db.models.product import UploadJob
+
+    client, mailer, sessions = me
+    _, auth = _signed_in(client, mailer)
+    upload = _upload(client, auth).json()["uploadId"]
+    lesson = uuid4()
+
+    async def scenario():
+        async with sessions.begin() as session:
+            job = await session.get(UploadJob, upload)
+            job.status, job.completed_at = "ready", datetime.now(UTC) - EXTRAS_GRACE * 2
+            job.structure = {**(job.structure or {}), "lessonId": str(lesson)}
+            job.stage_times = {
+                **(job.stage_times or {}),
+                "ready_to_assign": "2026-12-16T10:00:00+00:00",
+            }
+        written: list[object] = []
+
+        async def extras(parsed, actor_id):
+            written.append(parsed.lesson_id)
+
+        worker = UploadParsingWorker(sessions, object())
+        worker._complete_lesson = extras
+        first = await worker.retry_lost_extras()
+        await worker.drain()
+        again = await worker.retry_lost_extras()  # done now: not a third time
+        async with sessions() as session:
+            times = (await session.get(UploadJob, upload)).stage_times
+        # Too soon after ready: a run may still be going.
+        async with sessions.begin() as session:
+            job = await session.get(UploadJob, upload)
+            job.completed_at = datetime.now(UTC) - timedelta(minutes=1)
+            job.stage_times = {k: v for k, v in job.stage_times.items() if k != "extras_done"}
+        soon = await worker.retry_lost_extras()
+        return first, written, again, times, soon
+
+    first, written, again, times, soon = asyncio.run(scenario())
+    assert first >= 1 and lesson in written
+    assert "extras_done" in times and times["extras_retries"] == 1
+    assert (upload not in [str(x) for x in written[1:]] and again == 0) or lesson not in written[1:]
+    assert soon == 0

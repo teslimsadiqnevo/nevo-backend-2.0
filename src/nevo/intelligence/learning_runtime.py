@@ -366,31 +366,7 @@ async def apply_marked_attempt(
         .with_for_update()
     )
     engine = HybridAktMasteryEngine()
-    effective_hints = max(attempt.hint_count, int(question.get("supportStatus") == "supported"))
-    if question.get("calculationComplete") is True:
-        parts = list(
-            await session.scalars(
-                select(LessonQuestionAttempt).where(
-                    LessonQuestionAttempt.session_id == attempt.session_id,
-                    LessonQuestionAttempt.segment_id == attempt.segment_id,
-                    LessonQuestionAttempt.source == "calculation",
-                )
-            )
-        )
-        hints = {}
-        for part in parts:
-            hints[part.question_id] = max(hints.get(part.question_id, 0), part.hint_count)
-        effective_hints = max(
-            effective_hints,
-            sum(hints.values()),
-            int(
-                any(
-                    part.correct is False
-                    or part.question_snapshot.get("supportStatus") == "supported"
-                    for part in parts
-                )
-            ),
-        )
+    effective_hints = await _effective_hints(session, attempt, question)
     related_ids = tuple(UUID(value) for value in (concept.prerequisite_ids or []))
     related_mastery = {
         item.concept_id: item.mastery_probability_concept
@@ -464,6 +440,100 @@ async def apply_marked_attempt(
     else:
         for name, value in values.items():
             setattr(row, name, value)
+    await apply_level_mastery(
+        session, user, concept, attempt, state=state, effective_hints=effective_hints
+    )
+    trusted = (
+        attempt.response_time_ms is not None
+        and attempt.response_time_ms >= minimum_reading_time(question)
+    )
+    if attempt.correct and not trusted:
+        return
+    if attempt.source != "calculation" or question.get("calculationComplete") is True:
+        await _scaffold_attempt(session, user, concept.id, attempt)
+    if (
+        result.state.mastery_probability_concept >= MASTERY_THRESHOLD
+        and result.state.practice_count >= 3
+    ):
+        existing = await session.scalar(
+            select(StudentConceptScheduling).where(
+                StudentConceptScheduling.student_id == user.id,
+                StudentConceptScheduling.concept_id == concept.id,
+            )
+        )
+        if existing is None:
+            schedule = initial_schedule(
+                student_id=user.id,
+                concept_id=concept.id,
+                recall_successful=True,
+                reviewed_at=datetime.now(UTC),
+            )
+            session.add(
+                StudentConceptScheduling(
+                    **{
+                        name: getattr(schedule, name)
+                        for name in (
+                            "student_id",
+                            "concept_id",
+                            "stability",
+                            "difficulty",
+                            "last_review",
+                            "review_count",
+                            "next_review_due",
+                        )
+                    }
+                )
+            )
+
+
+async def _effective_hints(
+    session: AsyncSession, attempt: LessonQuestionAttempt, question: dict[str, Any]
+) -> int:
+    effective_hints = max(attempt.hint_count, int(question.get("supportStatus") == "supported"))
+    if question.get("calculationComplete") is True:
+        parts = list(
+            await session.scalars(
+                select(LessonQuestionAttempt).where(
+                    LessonQuestionAttempt.session_id == attempt.session_id,
+                    LessonQuestionAttempt.segment_id == attempt.segment_id,
+                    LessonQuestionAttempt.source == "calculation",
+                )
+            )
+        )
+        hints = {}
+        for part in parts:
+            hints[part.question_id] = max(hints.get(part.question_id, 0), part.hint_count)
+        effective_hints = max(
+            effective_hints,
+            sum(hints.values()),
+            int(
+                any(
+                    part.correct is False
+                    or part.question_snapshot.get("supportStatus") == "supported"
+                    for part in parts
+                )
+            ),
+        )
+    return effective_hints
+
+
+async def apply_level_mastery(
+    session: AsyncSession,
+    user: User,
+    concept: Concept,
+    attempt: LessonQuestionAttempt,
+    *,
+    state: MasteryState,
+    effective_hints: int,
+    at: datetime | None = None,
+) -> bool:
+    """Update the per-level mastery one marked answer earns, if it earns any.
+
+    Returns whether it counted. ``at`` dates a level strengthened by this
+    answer; a replay of an earlier answer passes when it was given.
+    """
+    question = attempt.question_snapshot
+    engine = HybridAktMasteryEngine()
     from nevo.core.config import get_settings
 
     level = question.get("masteryLevel")
@@ -534,49 +604,9 @@ async def apply_marked_attempt(
             and level_row.mastery_probability >= MASTERY_THRESHOLD
             and level_row.independent_pass_count >= 2
         ):
-            level_row.strengthened_at = datetime.now(UTC)
+            level_row.strengthened_at = at or datetime.now(UTC)
         level_row.last_response_correct = attempt.correct
-    trusted = (
-        attempt.response_time_ms is not None
-        and attempt.response_time_ms >= minimum_reading_time(question)
-    )
-    if attempt.correct and not trusted:
-        return
-    if attempt.source != "calculation" or question.get("calculationComplete") is True:
-        await _scaffold_attempt(session, user, concept.id, attempt)
-    if (
-        result.state.mastery_probability_concept >= MASTERY_THRESHOLD
-        and result.state.practice_count >= 3
-    ):
-        existing = await session.scalar(
-            select(StudentConceptScheduling).where(
-                StudentConceptScheduling.student_id == user.id,
-                StudentConceptScheduling.concept_id == concept.id,
-            )
-        )
-        if existing is None:
-            schedule = initial_schedule(
-                student_id=user.id,
-                concept_id=concept.id,
-                recall_successful=True,
-                reviewed_at=datetime.now(UTC),
-            )
-            session.add(
-                StudentConceptScheduling(
-                    **{
-                        name: getattr(schedule, name)
-                        for name in (
-                            "student_id",
-                            "concept_id",
-                            "stability",
-                            "difficulty",
-                            "last_review",
-                            "review_count",
-                            "next_review_due",
-                        )
-                    }
-                )
-            )
+    return collect_level
 
 
 async def _scaffold_attempt(session: AsyncSession, user, concept_id: UUID, attempt):

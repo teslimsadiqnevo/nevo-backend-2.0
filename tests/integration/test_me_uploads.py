@@ -183,3 +183,29 @@ def test_a_learners_upload_tells_the_parser_who_it_is_for(me):
             return (await session.get(UploadSourceBlob, upload_id)).parse_metadata
 
     assert asyncio.run(metadata())["sourceMetadata"] == {"meAudience": "individual"}
+
+
+def test_an_upload_says_how_long_it_will_take_while_it_is_prepared(me):
+    client, mailer, sessions = me
+    _, auth = _signed_in(client, mailer)
+    made = _upload(client, auth).json()
+    upload = made["uploadId"]
+
+    estimate = made["timeEstimate"]
+    assert estimate["secondsRemaining"] == estimate["totalSeconds"] > 0
+    assert estimate["runningLong"] is False
+    polled = client.get(f"/api/v1/uploads/{upload}", headers=auth).json()["timeEstimate"]
+    assert 0 < polled["secondsRemaining"] <= estimate["secondsRemaining"]
+    [listed] = client.get("/api/v1/uploads", headers=auth).json()
+    assert listed["timeEstimate"]["totalSeconds"] == estimate["totalSeconds"]
+
+    from nevo.db.models.product import UploadJob
+
+    async def finish():
+        async with sessions.begin() as session:
+            job = await session.get(UploadJob, upload)
+            assert set(job.stage_times) == {"started", "receiving_file"}
+            job.status, job.completed_at = "ready", datetime.now(UTC)
+
+    asyncio.run(finish())
+    assert client.get(f"/api/v1/uploads/{upload}", headers=auth).json()["timeEstimate"] is None

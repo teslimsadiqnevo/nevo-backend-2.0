@@ -219,6 +219,12 @@ class UploadJob(Base):
     undo_stack: Mapped[list[dict[str, object]]] = mapped_column(
         JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
     )
+    #: When this run of the upload began ("started") and when each stage
+    #: began, as ISO times. Read by nevo.content_parsing.upload_eta, which
+    #: learns how long uploads take from these.
+    stage_times: Mapped[dict[str, str]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
     #: Raw, for us: whatever the driver or the provider said. Never prose and
     #: never to be shown to a teacher.
     error_message: Mapped[str | None] = mapped_column(Text)

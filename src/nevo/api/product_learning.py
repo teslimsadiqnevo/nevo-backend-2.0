@@ -92,6 +92,7 @@ from nevo.api.response_models import (
 )
 from nevo.assignments.errors import AssignmentNotFoundError
 from nevo.assignments.service import AssignmentService
+from nevo.content_parsing import upload_eta
 from nevo.content_parsing.activity import activity_for_delivery
 from nevo.content_parsing.chunks import reading_chunks, reading_groups
 from nevo.content_parsing.concept_names import readable_concept_name
@@ -3833,6 +3834,7 @@ async def _queue_upload(
         stage=UploadStage.RECEIVING_FILE.value,
         structure={"sourceCacheKey": fingerprint},
     )
+    upload_eta.start_run(job)
     session.add(job)
     await session.flush()
     session.add(
@@ -3861,7 +3863,13 @@ async def _queue_upload(
         len(source_content),
         payload.source_type.value,
     )
-    return {"uploadId": str(job.id), "status": job.status, "stage": job.stage}
+    eta = await upload_eta.estimate(session, job)
+    return {
+        "uploadId": str(job.id),
+        "status": job.status,
+        "stage": job.stage,
+        "timeEstimate": eta.as_response() if eta else None,
+    }
 
 
 @router.post(
@@ -4107,6 +4115,7 @@ async def retry_upload_pages(
     job.undo_stack = [*job.undo_stack, job.structure][-20:]
     job.status = "processing"
     job.stage = UploadStage.RECEIVING_FILE.value
+    upload_eta.start_run(job)
     job.error_message = None
     job.failure_reason = None
     job.incident_id = None
@@ -4193,6 +4202,11 @@ async def upload_list(
             select(Lesson.id, Lesson.title).where(Lesson.id.in_(lesson_ids))
         )
         titles = {lesson_id: title for lesson_id, title in rows.all()}  # noqa: C416
+    estimates = {}
+    for job in jobs:
+        eta = await upload_eta.estimate(session, job)
+        if eta is not None:
+            estimates[job.id] = eta.as_response()
     return [
         {
             "id": str(job.id),
@@ -4210,6 +4224,7 @@ async def upload_list(
             "failureReason": _failure_for(actor, job),
             "reasonCode": _upload_reason_code(job),
             "incidentId": job.incident_id,
+            "timeEstimate": estimates.get(job.id),
         }
         for job in jobs
     ]
@@ -4240,6 +4255,7 @@ async def upload_status(
     )
     from nevo.media_review.service import media_summary
 
+    eta = await upload_eta.estimate(session, job) if job is not None else None
     return {
         "id": str(job.id),
         "status": job.status,
@@ -4264,6 +4280,7 @@ async def upload_status(
         "failureReason": _failure_for(actor, job),
         "reasonCode": _upload_reason_code(job),
         "incidentId": job.incident_id,
+        "timeEstimate": eta.as_response() if eta else None,
     }
 
 

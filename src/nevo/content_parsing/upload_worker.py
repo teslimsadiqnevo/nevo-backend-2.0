@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import or_, select
 
+from nevo.content_parsing import upload_eta
 from nevo.content_parsing.failures import failure_reason, new_incident
 from nevo.db.models.account import School
 from nevo.db.models.product import UploadJob, UploadSourceBlob
@@ -151,6 +152,7 @@ class UploadParsingWorker:
                     job = await session.get(UploadJob, upload_id)
                     if job is not None and job.parse_lease_token == token:
                         job.stage = stage.value
+                        upload_eta.note_stage(job, stage.value)
                         logger.info("Upload parse stage upload=%s stage=%s", upload_id, stage.value)
 
             async with asyncio.timeout(20 * 60):
@@ -168,6 +170,7 @@ class UploadParsingWorker:
                 fingerprint = job.structure.get("sourceCacheKey")
                 job.status = "ready"
                 job.stage = UploadStage.READY_TO_ASSIGN.value
+                upload_eta.note_stage(job, job.stage)
                 job.structure = {
                     **_upload_structure(parsed),
                     **({"sourceCacheKey": fingerprint} if fingerprint else {}),

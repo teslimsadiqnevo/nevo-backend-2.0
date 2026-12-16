@@ -1565,6 +1565,8 @@ class UploadCreatedResponse(CamelResponse):
     stage: UploadStage
     reused: bool = False
     review_ready: bool = False
+    #: While it is being prepared: how long it is expected to take.
+    time_estimate: "UploadTimeEstimate | None" = None
 
 
 class BatchUploadItemResponse(CamelResponse):
@@ -1608,10 +1610,28 @@ class UploadSegmentDocument(CamelResponse):
     needs_review: bool = False
 
 
+class UploadTimeEstimate(CamelResponse):
+    """How long an upload still being prepared has to go (nevo.content_parsing.upload_eta).
+
+    Learned from real uploads of the same kind, refined by the stage reached.
+    Present only while the upload is pending or processing.
+    """
+
+    total_seconds: int = Field(description="The whole upload, as now expected.")
+    seconds_remaining: int = Field(
+        description="Never negative. 0 with runningLong once past the estimate."
+    )
+    running_long: bool = Field(
+        description="Past the estimate: show that it is nearly there, not a countdown."
+    )
+    based_on: int = Field(description="Past uploads behind the figure; 0 is the default.")
+
+
 class UploadStatusResponse(CamelResponse):
     id: UUID
     status: UploadStatus
     stage: UploadStage
+    time_estimate: UploadTimeEstimate | None = None
     review_ready: bool = False
     media_preparation: "MediaPreparation | None" = None
     #: Lesson title for this upload, so a batch screen can show titles rather

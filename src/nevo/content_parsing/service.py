@@ -139,6 +139,19 @@ CHUNK_HEADROOM = 0.8
 #: lesson fell back to the deterministic splitter.
 MAX_CHUNK_CHARS = int(PARSE_OUTPUT_TOKENS / OUTPUT_TOKENS_PER_SOURCE_CHAR * CHUNK_HEADROOM)
 PROMPT_NAME = "content_parse.default"
+
+#: Source per part, so a part is written in under a minute. The model writes
+#: about two tokens a character at roughly 85 tokens a second, so a part of
+#: 4,400 characters took about 90 seconds: on 16 Dec a 1,729-word case study
+#: was three of those, two at a time. 2,000 characters is about 45 seconds,
+#: and every part is written at once (PARALLEL_PARTS), so the whole lesson
+#: takes about as long as one part.
+PART_CHARS = 2_000
+
+#: Parts written at once. Anthropic allows this account 2 million output
+#: tokens and 10,000 requests a minute (16 Dec), so the limit that matters is
+#: the gateway's own: AI_MAX_CONCURRENCY and AI_REQUESTS_PER_MINUTE.
+PARALLEL_PARTS = 8
 CALCULATION_INPUT_TYPES = {"selection", "numeric", "text", "drag"}
 #: The kinds that need something on screen to choose between. Numeric and text
 #: are typed, so an empty options list is correct for those and only those.
@@ -288,7 +301,7 @@ class ContentParsingService:
         source, navigation_pages = _without_contents_pages(source)
         modules = []
         await _report(on_stage, UploadStage.READING_DOCUMENT)
-        chunks = _bounded_chunks(source.strip(), MAX_CHUNK_CHARS - 2100)
+        chunks = _bounded_chunks(source.strip(), min(PART_CHARS, MAX_CHUNK_CHARS - 2100))
         chunk_pages = _pages_per_chunk(source.strip(), chunks)
         blocked_source = {}
         safe_chunks = list(chunks)
@@ -368,7 +381,7 @@ class ContentParsingService:
         title: str | None = None
         assessment: list[dict[str, object]] = []
 
-        pass_limit = asyncio.Semaphore(2)
+        pass_limit = asyncio.Semaphore(PARALLEL_PARTS)
 
         async def read_pass(index: int, chunk: str):
             if index in blocked_source:

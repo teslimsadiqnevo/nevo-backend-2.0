@@ -92,7 +92,15 @@ async def test_passes_overlap_with_context_and_wrapups_are_only_at_the_end():
         ),
         requested_by_user_id=uuid4(),
     )
-    assert gateway.peak == 2
+    # Bounded, but no longer two at a time: 16 Dec, a lesson waited on that.
+    from nevo.content_parsing.service import PARALLEL_PARTS
+
+    assert gateway.peak == PARALLEL_PARTS
+    # Parts of about 2,000 characters, so each is written in under a minute.
+    from nevo.content_parsing.service import PART_CHARS
+
+    parts = int(gateway.requests[0].variables["chunk_count"])
+    assert parts >= len("Some source material. " * 1000) // PART_CHARS
     assert len(gateway.requests) > 2
     # The budget is for what the model writes back, about two tokens per
     # character of CURRENT SOURCE. Neighbour context is orientation, never

@@ -27,6 +27,8 @@ class UploadParsingWorker:
         #: Tells support a lesson failed to process (S124). None sends nothing.
         self.alert = alert
         self.tasks: list[asyncio.Task] = []
+        #: A /me lesson's extras, still being written after it reads ready.
+        self.extras: set[asyncio.Task[None]] = set()
 
     def start(self):
         if not self.tasks:
@@ -36,10 +38,17 @@ class UploadParsingWorker:
             ]
 
     async def stop(self):
-        for task in self.tasks:
+        for task in [*self.tasks, *self.extras]:
             task.cancel()
-        await asyncio.gather(*self.tasks, return_exceptions=True)
+        await asyncio.gather(*self.tasks, *self.extras, return_exceptions=True)
         self.tasks.clear()
+        self.extras.clear()
+
+    async def drain(self) -> None:
+        """Wait for every lesson's extras still being written."""
+
+        while self.extras:
+            await asyncio.gather(*list(self.extras), return_exceptions=True)
 
     async def _run(self):
         while True:
@@ -163,7 +172,18 @@ class UploadParsingWorker:
                     parse_run_id=upload_id,
                     on_stage=note_stage,
                 )
-            await self._complete_lesson(parsed, actor_id)
+            # A /me lesson reads ready as soon as it can be opened: the extras
+            # (check help, real-world questions, calculation help, earlier
+            # ideas) took about two minutes more on 16 Dec, and a learner
+            # does not reach any of them in the first minutes. Each already
+            # adds to a finished lesson. A school upload keeps them first:
+            # the teacher's confirm can split the lesson into several, and
+            # a sign-off of its checks must see them.
+            async with self.sessions.begin() as session:
+                job = await session.get(UploadJob, upload_id)
+                extras_first = job is None or job.school_id is not None
+            if extras_first:
+                await self._complete_lesson(parsed, actor_id)
             async with self.sessions.begin() as session:
                 job = await session.get(UploadJob, upload_id)
                 if job is None or job.parse_lease_token != token:
@@ -181,6 +201,8 @@ class UploadParsingWorker:
                 job.completed_at = datetime.now(UTC)
                 await self._keep_timing(session, job, "ready", len(content))
                 logger.info("Upload parse completed upload=%s", upload_id)
+            if not extras_first:
+                self._extras_after_ready(upload_id, parsed, actor_id)
         except asyncio.CancelledError:
             await self._release(upload_id, token)
             raise
@@ -244,6 +266,29 @@ class UploadParsingWorker:
             logger.warning(
                 "Upload timing not kept upload=%s", getattr(job, "id", None), exc_info=True
             )
+
+    def _extras_after_ready(self, upload_id: UUID, parsed: object, actor_id: UUID) -> None:
+        """Write the extras without holding the worker, so the next upload starts.
+
+        A restart in the two minutes they take loses them for that lesson;
+        stage_times.extras_done says which lessons have them.
+        """
+
+        async def write() -> None:
+            try:
+                await self._complete_lesson(parsed, actor_id)
+                async with self.sessions.begin() as session:
+                    job = await session.get(UploadJob, upload_id)
+                    if job is not None:
+                        upload_eta.note_stage(job, "extras_done")
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.warning("Lesson extras not finished upload=%s", upload_id, exc_info=True)
+
+        task = asyncio.create_task(write(), name=f"lesson-extras-{upload_id}")
+        self.extras.add(task)
+        task.add_done_callback(self.extras.discard)
 
     async def _complete_lesson(self, parsed: object, actor_id: UUID) -> None:
         """What the lesson carries for the engine, before it reads ready. Never its failure.

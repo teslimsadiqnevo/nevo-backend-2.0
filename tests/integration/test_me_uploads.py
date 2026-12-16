@@ -246,3 +246,53 @@ def test_a_finished_run_keeps_its_timing_beside_what_it_was_told(me):
     assert set(timing.stage_seconds) == {"receiving_file", "reading_document"}
     assert timing.total_seconds >= sum(timing.stage_seconds.values()) - 0.01
     assert timing.source_bytes and timing.run_number == 1
+
+
+def test_a_me_lesson_reads_ready_before_its_extras_are_written(me, monkeypatch):
+    """16 Dec: the extras took two minutes after the lesson could be opened."""
+
+    from types import SimpleNamespace
+
+    from nevo.content_parsing import upload_worker
+    from nevo.content_parsing.upload_worker import UploadParsingWorker
+    from nevo.db.models.product import UploadJob
+
+    client, mailer, sessions = me
+    _, auth = _signed_in(client, mailer)
+    upload = _upload(client, auth).json()["uploadId"]
+    monkeypatch.setattr(upload_worker, "_upload_structure", lambda parsed: {})
+
+    class Parser:
+        async def parse(self, **_):
+            return SimpleNamespace(lesson_id=uuid4())
+
+    async def scenario():
+        worker = UploadParsingWorker(sessions, Parser())
+        release = asyncio.Event()
+        seen: list[str] = []
+
+        async def extras(parsed, actor_id):
+            async with sessions() as session:
+                seen.append((await session.get(UploadJob, upload)).status)
+            await release.wait()
+
+        worker._complete_lesson = extras
+        while True:
+            async with sessions() as session:
+                if (await session.get(UploadJob, upload)).status != "processing":
+                    break
+            assert await worker.process_next()
+        await asyncio.sleep(0)
+        async with sessions() as session:
+            job = await session.get(UploadJob, upload)
+            ready, before = job.status, set(job.stage_times)
+        assert worker.extras  # still writing, and the worker is free
+        release.set()
+        await worker.drain()
+        async with sessions() as session:
+            after = set((await session.get(UploadJob, upload)).stage_times)
+        return seen, ready, before, after
+
+    seen, ready, before, after = asyncio.run(scenario())
+    assert ready == "ready" and seen == ["ready"]
+    assert "extras_done" not in before and "extras_done" in after

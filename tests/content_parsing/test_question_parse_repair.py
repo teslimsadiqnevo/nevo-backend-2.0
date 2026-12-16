@@ -110,7 +110,11 @@ async def test_a_malformed_question_is_corrected_or_dropped_but_never_sinks_the_
         # The teacher is told which question went and that the rest is intact.
         assert "Which gas is needed?" in note["questions"]
         assert note["textRetained"] is True
-        assert sum(1 for item in gateway.requests if item.prompt_name == REPAIR_PROMPT) == 3
+        # One go since 16 Dec: three in a row added 29 s to the wait for ready.
+        from nevo.content_parsing.question_repair import REPAIR_ATTEMPTS
+
+        assert REPAIR_ATTEMPTS == 1
+        assert sum(1 for item in gateway.requests if item.prompt_name == REPAIR_PROMPT) == 1
 
 
 @pytest.mark.asyncio

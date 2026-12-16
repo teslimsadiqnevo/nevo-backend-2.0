@@ -10,6 +10,12 @@ from nevo.domain.ai_gateway.vocabulary import AiService
 
 PROMPT_NAME = "content_question_repair.default"
 
+#: One go, not three. Repair runs after its part is written, so every go sits
+#: on the wait for "ready": on 16 Dec three goes in a row added 29 s to a
+#: lesson whose writing took 129 s. A question still unusable after one go is
+#: dropped and the lesson kept, as it was after three.
+REPAIR_ATTEMPTS = 1
+
 
 async def repair_questions(
     payload, *, source, gateway, requester_user_id: UUID, lesson_safety_context=None
@@ -43,7 +49,7 @@ async def repair_questions(
     if not broken:
         raise UnclassifiableQuestionError("Unclassifiable question outside supported repair")
     last_error = None
-    for _attempt in range(3):
+    for _attempt in range(REPAIR_ATTEMPTS):
         response = await gateway.generate(
             AiGenerationRequest(
                 requester_user_id=requester_user_id,

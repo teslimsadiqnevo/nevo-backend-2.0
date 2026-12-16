@@ -114,6 +114,9 @@ async def replay(*, write: bool) -> Counter[str]:
                     at=attempt.submitted_at,
                 )
                 tally["counted" if counted else "skipped: not a reviewed levelled question"] += 1
+                # Each live answer is its own transaction; without autoflush the
+                # next answer would not see a level row this one just made.
+                await session.flush()
         tally["level rows now"] = len(
             list(
                 await session.scalars(

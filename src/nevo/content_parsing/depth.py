@@ -65,8 +65,10 @@ LENGTH_MARGIN = 0.9
 NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 
 #: How many segments are rewritten at once. The gateway serialises by priority
-#: anyway; this stops one long lesson from filling the queue.
-DEPTH_CONCURRENCY = 4
+#: anyway; this stops one long lesson from filling the queue. 12 against the
+#: gateway's 16 (AI_MAX_CONCURRENCY) since 16 Dec: at 4, a lesson's 21
+#: sections took a minute after the last part was written.
+DEPTH_CONCURRENCY = 12
 
 
 class DepthVariantError(RuntimeError):

@@ -33,6 +33,13 @@ class AiGatewaySettings(BaseSettings):
     anthropic_api_key: SecretStr | None = None
     anthropic_model: str = "claude-haiku-4-5"
     anthropic_sonnet_model: str = "claude-sonnet-5"
+    #: The model that writes a lesson from an upload (AI_PARSE_MODEL). Unset
+    #: means anthropic_model. Measured 16 Dec on four real uploads, parts
+    #: written at once: Haiku 5.5 took 31-48 s where Haiku 4.5 took 47-73 s,
+    #: but it writes about 1.7 times as much and 2 of its 13 parts had a
+    #: question the app cannot show (repair then has a go). Switch only after
+    #: someone has read its lessons side by side.
+    parse_model: str | None = None
     anthropic_base_url: AnyHttpUrl = AnyHttpUrl("https://api.anthropic.com/v1")
     anthropic_version: str = "2023-06-01"
     prompt_caching_enabled: bool = True

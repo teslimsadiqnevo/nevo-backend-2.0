@@ -120,3 +120,85 @@ def _current(prompt: str) -> str:
     if "CURRENT SOURCE:\n" not in prompt:
         return prompt
     return prompt.split("CURRENT SOURCE:\n", 1)[1].split("\nNEXT CONTEXT ONLY:", 1)[0]
+
+
+@pytest.mark.asyncio
+async def test_depth_starts_as_each_part_lands_and_runs_once_per_section():
+    """16 Dec: depth waited for the slowest part, then took another minute."""
+
+    events: list[str] = []
+    long_body = "Plants make food from light, water and air in their leaves. " * 6
+
+    class Gateway(FakeGateway):
+        async def generate(self, request):
+            index = int(request.variables["chunk_number"])
+            if index == 2:
+                await asyncio.sleep(0.05)  # the slow part
+            self.text = json.dumps(
+                {
+                    "segments": [
+                        {
+                            "segment_key": "topic",
+                            "title": f"Topic {index}",
+                            "body": f"{long_body} Part {index}.",
+                            "availableModalities": ["text"],
+                        }
+                    ]
+                }
+            )
+            events.append(f"part {index} written")
+            return await super().generate(request)
+
+    class Depth:
+        configured = True
+
+        def __init__(self):
+            self.calls: list[str] = []
+
+        def worth_rewriting(self, body):
+            return True
+
+        async def generate(self, *, title, **_):
+            self.calls.append(title)
+            events.append(f"depth {title}")
+            raise RuntimeError("not needed for this test")
+
+    depth = Depth()
+    service = ContentParsingService(
+        repository=FakeRepository(), ai_gateway=Gateway(""), depth_variants=depth
+    )
+    from nevo.content_parsing import service as parsing
+
+    original = parsing.DepthVariantError
+    parsing.DepthVariantError = RuntimeError  # a failed rewrite is a note, as in production
+    try:
+        await service.parse(
+            request=ContentParseRequest(
+                title="Two parts",
+                source_type=LessonSourceType.TEXT,
+                source_text=("Plants make food. " * 120) + "\n\n" + ("Leaves are green. " * 120),
+            ),
+            requested_by_user_id=uuid4(),
+        )
+    finally:
+        parsing.DepthVariantError = original
+
+    assert events.index("depth Topic 1") < events.index("part 2 written")
+    assert sorted(depth.calls) == sorted(set(depth.calls))  # once per section
+
+
+@pytest.mark.asyncio
+async def test_the_writing_model_is_a_setting(monkeypatch):
+    gateway = FakeGateway(json.dumps({"segments": [{"title": "A", "body": "Plants make food."}]}))
+    service = ContentParsingService(repository=FakeRepository(), ai_gateway=gateway)
+    request = ContentParseRequest(
+        title="Model", source_type=LessonSourceType.TEXT, source_text="Plants make food."
+    )
+
+    monkeypatch.delenv("AI_PARSE_MODEL", raising=False)
+    await service.parse(request=request, requested_by_user_id=uuid4())
+    assert gateway.requests[-1].model is None  # the gateway's own default
+
+    monkeypatch.setenv("AI_PARSE_MODEL", "claude-haiku-5-5")
+    await service.parse(request=request, requested_by_user_id=uuid4())
+    assert gateway.requests[-1].model == "claude-haiku-5-5"

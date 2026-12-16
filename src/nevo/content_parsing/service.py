@@ -383,6 +383,45 @@ class ContentParsingService:
 
         pass_limit = asyncio.Semaphore(PARALLEL_PARTS)
 
+        # Depth versions start the moment a part is written, not after every
+        # part: on 16 Dec they waited for the slowest part and then took
+        # another minute. A section is matched later by title and body, which
+        # nothing between here and assembly changes; a section that is then
+        # dropped (a repeat, a wrap-up) has its early call cancelled.
+        depth_limit = asyncio.Semaphore(DEPTH_CONCURRENCY)
+        early_depth: dict[tuple[str | None, str], asyncio.Task[Any]] = {}
+
+        def start_depth(index: int, candidate: dict[str, Any]) -> None:
+            if not self._depth_variants.configured:
+                return
+            try:
+                found = _segments_from_payload_list(candidate, sequence_offset=0)
+            except Exception:
+                return
+            for segment in found:
+                key = (segment.title, segment.body)
+                if (
+                    key in early_depth
+                    or _is_wrapup(segment.title)
+                    or not self._depth_variants.worth_rewriting(segment.body)
+                ):
+                    continue
+
+                async def write(segment: ParsedLessonSegment = segment) -> Any:
+                    async with depth_limit:
+                        return await self._depth_variants.generate(
+                            **_depth_arguments(
+                                segment,
+                                requested_by_user_id,
+                                lesson_safety_context,
+                                section_id=f"chunk-{index}-{segment.segment_key}",
+                            )
+                        )
+
+                task = asyncio.create_task(write())
+                task.add_done_callback(lambda done: done.cancelled() or done.exception())
+                early_depth[key] = task
+
         async def read_pass(index: int, chunk: str):
             if index in blocked_source:
                 return blocked_source[index], 0
@@ -450,6 +489,7 @@ class ContentParsingService:
                             if index == len(chunks):
                                 _assessment_questions(candidate)
                         generated = replace(generated, text=json.dumps(candidate))
+                    start_depth(index, candidate)
                     return generated, calls
                 except json.JSONDecodeError:
                     # Keep provider stop/token metadata on the fallback diagnostic.
@@ -505,6 +545,7 @@ class ContentParsingService:
                         max_output_tokens=PARSE_OUTPUT_TOKENS,
                         timeout_seconds=PARSE_TIMEOUT_SECONDS,
                         json_output=True,
+                        model=_parse_model(),
                     )
                 )
             except (AiGatewayError, ValueError):
@@ -790,16 +831,21 @@ class ContentParsingService:
         # segment the learner never sees, which is why each has a cap.
         media_notes: list[dict[str, object]] = []
         await _report(on_stage, UploadStage.PREPARING_ADAPTATIONS)
-        prepared_segments = await _in_parallel(
-            lambda segment: self._generate_segment_depth(
-                segment,
-                media_notes,
-                requested_by_user_id=requested_by_user_id,
-                lesson_safety_context=lesson_safety_context,
-            ),
-            segments,
-            limit=DEPTH_CONCURRENCY,
-        )
+        try:
+            prepared_segments = await _in_parallel(
+                lambda segment: self._generate_segment_depth(
+                    segment,
+                    media_notes,
+                    requested_by_user_id=requested_by_user_id,
+                    lesson_safety_context=lesson_safety_context,
+                    early=early_depth,
+                ),
+                segments,
+                limit=DEPTH_CONCURRENCY,
+            )
+        finally:
+            for task in early_depth.values():
+                task.cancel()
         from nevo.content_parsing.deferred_media import core_only
 
         normalized_segments = [
@@ -956,6 +1002,7 @@ class ContentParsingService:
         *,
         requested_by_user_id: UUID,
         lesson_safety_context=None,
+        early: dict[tuple[str | None, str], asyncio.Task[Any]] | None = None,
     ) -> ParsedLessonSegment:
         """The simpler and the longer version of one segment's text.
 
@@ -966,22 +1013,19 @@ class ContentParsingService:
 
         if not self._depth_variants.worth_rewriting(segment.body):
             return segment
+        started = (early or {}).pop((segment.title, segment.body), None)
         try:
-            variants, model = await self._depth_variants.generate(
-                title=segment.title,
-                body=segment.body,
-                requested_by_user_id=requested_by_user_id,
-                lesson_safety_context=(
-                    lesson_safety_context.model_copy(update={"section_id": segment.segment_key})
-                    if lesson_safety_context
-                    else None
-                ),
-                key_terms=[
-                    str(item.get("term"))
-                    for item in (segment.text_variant or {}).get("keyTerms", [])
-                    if isinstance(item, dict) and item.get("term")
-                ],
-            )
+            if started is not None:
+                variants, model = await started
+            else:
+                variants, model = await self._depth_variants.generate(
+                    **_depth_arguments(
+                        segment,
+                        requested_by_user_id,
+                        lesson_safety_context,
+                        section_id=segment.segment_key,
+                    )
+                )
         except DepthVariantError as error:
             notes.append(
                 {
@@ -1384,6 +1428,40 @@ def _bounded_chunks(source: str, limit: int) -> list[str]:
     if start < len(source):
         chunks.append(source[start:])
     return chunks or [""]
+
+
+def _parse_model() -> str | None:
+    """AI_PARSE_MODEL, read per upload so a config change needs no deploy of code."""
+
+    from nevo.ai_gateway.config import AiGatewaySettings
+
+    return AiGatewaySettings().parse_model or None
+
+
+def _depth_arguments(
+    segment: ParsedLessonSegment,
+    requested_by_user_id: UUID,
+    lesson_safety_context: Any,
+    *,
+    section_id: str,
+) -> dict[str, Any]:
+    """What a section's depth call is asked with, wherever it starts."""
+
+    return {
+        "title": segment.title,
+        "body": segment.body,
+        "requested_by_user_id": requested_by_user_id,
+        "lesson_safety_context": (
+            lesson_safety_context.model_copy(update={"section_id": section_id})
+            if lesson_safety_context
+            else None
+        ),
+        "key_terms": [
+            str(item.get("term"))
+            for item in (segment.text_variant or {}).get("keyTerms", [])
+            if isinstance(item, dict) and item.get("term")
+        ],
+    }
 
 
 def _missing_text_pages(source: str) -> list[int]:

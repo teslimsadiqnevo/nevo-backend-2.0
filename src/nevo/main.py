@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from time import perf_counter
 from uuid import uuid4
 
-from fastapi import FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
@@ -53,6 +53,7 @@ from nevo.api.me_billing import router as me_billing_router
 from nevo.api.me_calibration import router as me_calibration_router
 from nevo.api.me_mastery import router as me_mastery_router
 from nevo.api.me_usage import router as me_usage_router
+from nevo.api.media_ops import ops_access
 from nevo.api.media_ops import router as media_ops_router
 from nevo.api.onboarding import router as onboarding_router
 from nevo.api.out_of_school import router as out_of_school_router
@@ -566,6 +567,18 @@ async def health(request: Request, response: Response) -> dict[str, str]:
     if holds_ops_key(request):
         return full
     return {key: full[key] for key in PUBLIC_HEALTH}
+
+
+@app.get("/health/details", tags=["system"], dependencies=[Depends(ops_access)])
+async def health_details(request: Request) -> dict[str, str]:
+    """The full /health, for a person in a browser.
+
+    Opened without the ops key it answers 401 with a Basic challenge, so the
+    browser asks for a username and password: "ops", and the ops key. The
+    browser then sends them itself for the rest of the session. X-Nevo-Ops-Key
+    works too, as everywhere the ops key does.
+    """
+    return await _health_detail(request)
 
 
 async def _health_detail(request: Request) -> dict[str, str]:

@@ -33,3 +33,16 @@ def test_with_no_ops_key_set_nobody_sees_the_detail(monkeypatch):
     monkeypatch.delenv("OPS_REPORT_KEY", raising=False)
     body = TestClient(app).get("/health", headers={"X-Nevo-Ops-Key": ""}).json()
     assert set(body) == set(PUBLIC_HEALTH)
+
+
+def test_the_details_page_asks_a_browser_for_the_password(monkeypatch):
+    monkeypatch.setenv("OPS_REPORT_KEY", OPS_KEY)
+    client = TestClient(app)
+    asked = client.get("/health/details")
+    assert asked.status_code == 401
+    assert asked.headers["WWW-Authenticate"].startswith("Basic")
+    wrong = client.get("/health/details", auth=("ops", "nope" * 10))
+    assert wrong.status_code == 401
+    shown = client.get("/health/details", auth=("ops", OPS_KEY))
+    assert shown.status_code == 200 and "paymentsMode" in shown.json()
+    assert shown.headers["Cache-Control"] == "no-store"

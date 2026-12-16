@@ -204,8 +204,45 @@ def test_an_upload_says_how_long_it_will_take_while_it_is_prepared(me):
     async def finish():
         async with sessions.begin() as session:
             job = await session.get(UploadJob, upload)
-            assert set(job.stage_times) == {"started", "receiving_file"}
+            assert set(job.stage_times) == {"started", "receiving_file", "estimatedSeconds"}
             job.status, job.completed_at = "ready", datetime.now(UTC)
 
     asyncio.run(finish())
     assert client.get(f"/api/v1/uploads/{upload}", headers=auth).json()["timeEstimate"] is None
+
+
+def test_a_finished_run_keeps_its_timing_beside_what_it_was_told(me):
+    from nevo.content_parsing.upload_worker import UploadParsingWorker
+    from nevo.db.models.product import UploadJob, UploadTiming
+
+    client, mailer, sessions = me
+    _, auth = _signed_in(client, mailer)
+    made = _upload(client, auth).json()
+    upload = made["uploadId"]
+
+    class BrokenParser:
+        async def parse(self, *, on_stage, **_):
+            from nevo.domain.intelligence.vocabulary import UploadStage
+
+            await on_stage(UploadStage.READING_DOCUMENT)
+            raise RuntimeError("the reader fell over")
+
+    async def run_until_this_one():
+        worker = UploadParsingWorker(sessions, BrokenParser())
+        while True:
+            async with sessions() as session:
+                if (await session.get(UploadJob, upload)).status != "processing":
+                    break
+            assert await worker.process_next()
+        async with sessions() as session:
+            return list(
+                await session.scalars(select(UploadTiming).where(UploadTiming.upload_id == upload))
+            )
+
+    [timing] = asyncio.run(run_until_this_one())
+    assert timing.outcome == "failed" and timing.for_me and timing.kind == "text"
+    assert timing.synthetic  # a test-suite address: kept, but never history
+    assert timing.estimated_seconds == made["timeEstimate"]["totalSeconds"]
+    assert set(timing.stage_seconds) == {"receiving_file", "reading_document"}
+    assert timing.total_seconds >= sum(timing.stage_seconds.values()) - 0.01
+    assert timing.source_bytes and timing.run_number == 1

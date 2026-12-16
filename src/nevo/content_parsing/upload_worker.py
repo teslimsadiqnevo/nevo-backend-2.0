@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.content_parsing import upload_eta
 from nevo.content_parsing.failures import failure_reason, new_incident
@@ -178,6 +179,7 @@ class UploadParsingWorker:
                 job.parse_lease_token = None
                 job.parse_lease_until = None
                 job.completed_at = datetime.now(UTC)
+                await self._keep_timing(session, job, "ready", len(content))
                 logger.info("Upload parse completed upload=%s", upload_id)
         except asyncio.CancelledError:
             await self._release(upload_id, token)
@@ -205,6 +207,7 @@ class UploadParsingWorker:
                     job.parse_lease_token = None
                     job.parse_lease_until = None
                     job.completed_at = datetime.now(UTC)
+                    await self._keep_timing(session, job, "failed", len(content))
                     school = await session.get(School, job.school_id) if job.school_id else None
                     alert_lines = [
                         "A lesson upload failed to process.",
@@ -225,6 +228,22 @@ class UploadParsingWorker:
             with suppress(asyncio.CancelledError, Exception):
                 await heartbeat
         return True
+
+    @staticmethod
+    async def _keep_timing(
+        session: AsyncSession, job: UploadJob, outcome: str, source_bytes: int
+    ) -> None:
+        """The run's timing, kept apart from the upload. Never the upload's failure."""
+
+        try:
+            async with session.begin_nested():
+                await upload_eta.record_timing(
+                    session, job, outcome=outcome, source_bytes=source_bytes, now=job.completed_at
+                )
+        except Exception:
+            logger.warning(
+                "Upload timing not kept upload=%s", getattr(job, "id", None), exc_info=True
+            )
 
     async def _complete_lesson(self, parsed: object, actor_id: UUID) -> None:
         """What the lesson carries for the engine, before it reads ready. Never its failure.

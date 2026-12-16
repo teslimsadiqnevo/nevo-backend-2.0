@@ -185,3 +185,72 @@ def _when(value: object) -> datetime | None:
     except ValueError:
         return None
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
+#: Where the upload response's estimate is kept on stage_times, for the timing
+#: row. An int, so _when never reads it as a stage.
+ESTIMATE_KEY = "estimatedSeconds"
+
+
+def note_estimate(job: UploadJob, estimate: TimeEstimate | None) -> None:
+    """Keep what the uploader was told, to set beside what happened."""
+
+    if estimate is not None:
+        job.stage_times = {**(job.stage_times or {}), ESTIMATE_KEY: estimate.total_seconds}
+
+
+def stage_seconds(times: dict[str, Any], finished: datetime) -> dict[str, float]:
+    """Seconds spent in each stage, from when each began to when the next did."""
+
+    began = sorted(
+        (moment, stage)
+        for stage, value in times.items()
+        if stage != "started" and (moment := _when(value)) is not None
+    )
+    ends = [moment for moment, _ in began[1:]] + [finished]
+    return {
+        stage: round(max(0.0, (end - moment).total_seconds()), 3)
+        for (moment, stage), end in zip(began, ends, strict=True)
+    }
+
+
+async def record_timing(
+    session: AsyncSession,
+    job: UploadJob,
+    *,
+    outcome: str,
+    source_bytes: int | None = None,
+    now: datetime | None = None,
+) -> None:
+    """Keep this run's timing in upload_timings; the upload is overwritten next run."""
+
+    from nevo.db.models.product import UploadTiming
+
+    finished = now or datetime.now(UTC)
+    began = started_at(job)
+    email = await session.scalar(select(User.email).where(User.id == job.requested_by_id))
+    structure = job.structure or {}
+    estimated = (job.stage_times or {}).get(ESTIMATE_KEY)
+    synthetic = email is not None and any(
+        email.endswith(pattern.lstrip("%")) for pattern in NOT_HISTORY
+    )
+    pages = structure.get("pageTotal")
+    segments = structure.get("segments")
+    session.add(
+        UploadTiming(
+            upload_id=job.id,
+            for_me=job.school_id is None,
+            synthetic=synthetic,
+            kind=kind_of(job.filename),
+            outcome=outcome,
+            run_number=max(1, job.parse_attempts or 1),
+            started_at=began,
+            finished_at=finished,
+            total_seconds=round(max(0.0, (finished - began).total_seconds()), 3),
+            stage_seconds=stage_seconds(job.stage_times or {}, finished),
+            estimated_seconds=estimated if isinstance(estimated, int) else None,
+            source_bytes=source_bytes,
+            page_total=pages if isinstance(pages, int) else None,
+            section_count=len(segments) if isinstance(segments, list) else None,
+        )
+    )

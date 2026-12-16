@@ -5,6 +5,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -222,7 +223,7 @@ class UploadJob(Base):
     #: When this run of the upload began ("started") and when each stage
     #: began, as ISO times. Read by nevo.content_parsing.upload_eta, which
     #: learns how long uploads take from these.
-    stage_times: Mapped[dict[str, str]] = mapped_column(
+    stage_times: Mapped[dict[str, object]] = mapped_column(
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )
     #: Raw, for us: whatever the driver or the provider said. Never prose and
@@ -245,6 +246,49 @@ class UploadJob(Base):
     parse_lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     parse_attempts: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
+    )
+
+
+class UploadTiming(Base):
+    """How long one finished run of an upload took, kept for good.
+
+    One row each time an upload finishes preparing or fails, a page re-read
+    included, written by nevo.content_parsing.upload_eta.record_timing. The
+    upload itself is overwritten by its next run; this is not. It holds what
+    the learner was told to expect beside what happened, so the estimate can
+    be judged and the slow stages found.
+    """
+
+    __tablename__ = "upload_timings"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    #: Kept when the upload is deleted: the timing is still history.
+    upload_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("upload_jobs.id", ondelete="SET NULL"), index=True
+    )
+    for_me: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    #: A seeded or test account: not history for the estimate.
+    synthetic: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    #: pdf, docx, text or other (upload_eta.kind_of).
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    #: ready or failed.
+    outcome: Mapped[str] = mapped_column(String(10), nullable=False)
+    #: The upload's parse attempt this run was.
+    run_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    finished_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    total_seconds: Mapped[float] = mapped_column(Float, nullable=False)
+    #: Seconds spent in each stage reached, by stage name.
+    stage_seconds: Mapped[dict[str, float]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    #: What the upload response told the uploader to expect, if anything.
+    estimated_seconds: Mapped[int | None] = mapped_column(Integer)
+    source_bytes: Mapped[int | None] = mapped_column(Integer)
+    page_total: Mapped[int | None] = mapped_column(Integer)
+    section_count: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
 

@@ -3864,6 +3864,8 @@ async def _queue_upload(
         payload.source_type.value,
     )
     eta = await upload_eta.estimate(session, job)
+    upload_eta.note_estimate(job, eta)
+    await session.commit()
     return {
         "uploadId": str(job.id),
         "status": job.status,

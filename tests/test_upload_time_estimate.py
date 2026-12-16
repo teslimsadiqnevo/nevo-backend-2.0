@@ -107,3 +107,18 @@ def test_a_re_read_starts_the_clock_again():
 def test_a_bad_stored_time_falls_back_to_when_the_upload_was_made(value):
     job = _job(ago=30, times={"started": value})
     assert upload_eta.started_at(job) == job.created_at
+
+
+def test_each_stage_runs_until_the_next_one_begins():
+    times = {
+        "started": NOW.isoformat(),
+        "receiving_file": NOW.isoformat(),
+        "reading_document": (NOW + timedelta(seconds=4)).isoformat(),
+        "preparing_adaptations": (NOW + timedelta(seconds=94)).isoformat(),
+        upload_eta.ESTIMATE_KEY: 180,
+    }
+    assert upload_eta.stage_seconds(times, NOW + timedelta(seconds=100)) == {
+        "receiving_file": 4.0,
+        "reading_document": 90.0,
+        "preparing_adaptations": 6.0,
+    }

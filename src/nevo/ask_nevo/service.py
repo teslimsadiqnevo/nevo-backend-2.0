@@ -40,6 +40,15 @@ ROLE_INSTRUCTIONS = {
     ),
 }
 
+#: A /me learner. The student instruction says "a learner"; this one also
+#: says there is nobody else in the picture, because the student voice's
+#: habit of sending a child to their teacher is a dead end here.
+INDIVIDUAL_INSTRUCTION = (
+    "The authenticated asker is an independent learner studying material they "
+    "uploaded themselves. They have no teacher or school on Nevo, so never tell "
+    "them to ask a teacher; help them yourself or say plainly what you cannot do."
+)
+
 _STAFF_AS_LEARNER = re.compile(
     r"\b(?:you're|you are) (?:a |an )?(?:student|learner|pupil|child)\b"
     r"|\b(?:ask|talk to|reach out to|contact) your teacher\b"
@@ -176,13 +185,20 @@ class AskNevoService:
         *,
         actor_user_id: UUID,
         request: AskNevoRequest,
+        allowance: Allowance | None = None,
     ) -> AskNevoResponse:
+        """Answer one question.
+
+        ``allowance`` is passed when the caller has already worked it out from
+        something other than the role - a /me learner's plan (nevo.me.ask).
+        """
         now = datetime.now(UTC)
-        allowance = await self._repository.allowance(
-            actor_user_id=actor_user_id,
-            role=request.role,
-            now=now,
-        )
+        if allowance is None:
+            allowance = await self._repository.allowance(
+                actor_user_id=actor_user_id,
+                role=request.role,
+                now=now,
+            )
         if allowance.exhausted:
             # Checked before the context is built, so a person who has used
             # their day does not wait on work whose answer is already no.
@@ -221,8 +237,8 @@ class AskNevoService:
                 student_id=context.student_id_for_gateway,
                 service=AiService.NARRATIVE,
                 lesson_safety_context=_lesson_tag(context),
-                prompt_name=_prompt_for(request.role),
-                system_instruction_suffix=ROLE_INSTRUCTIONS[request.role],
+                prompt_name=_prompt_for(request.role, individual=request.individual),
+                system_instruction_suffix=_instruction_for(request),
                 variables={
                     "question": request.question,
                     "context": json.dumps(context.payload, sort_keys=True, default=str),
@@ -244,9 +260,9 @@ class AskNevoService:
                     student_id=context.student_id_for_gateway,
                     service=AiService.NARRATIVE,
                     lesson_safety_context=_lesson_tag(context),
-                    prompt_name=_prompt_for(request.role),
+                    prompt_name=_prompt_for(request.role, individual=request.individual),
                     system_instruction_suffix=(
-                        ROLE_INSTRUCTIONS[request.role]
+                        _instruction_for(request)
                         + " The previous draft wrongly treated the asker as a learner. "
                         "Answer the original question for the authenticated staff member."
                     ),
@@ -280,8 +296,8 @@ class AskNevoService:
                     student_id=context.student_id_for_gateway,
                     service=AiService.NARRATIVE,
                     lesson_safety_context=_lesson_tag(context),
-                    prompt_name=_prompt_for(request.role),
-                    system_instruction_suffix=ROLE_INSTRUCTIONS[request.role],
+                    prompt_name=_prompt_for(request.role, individual=request.individual),
+                    system_instruction_suffix=_instruction_for(request),
                     variables={
                         "question": (
                             f"{request.question}\n\nRewrite your answer using only "
@@ -312,7 +328,9 @@ class AskNevoService:
                 else "I couldn't prepare a reliable answer for your admin "
                 "account. Please try again."
             )
-        can_help, cannot_help_reason, answer = interpret_help_state(answer, role=request.role)
+        can_help, cannot_help_reason, answer = interpret_help_state(
+            answer, role=request.role, individual=request.individual
+        )
         # Names go back only here, on the way to the user. The model saw
         # pseudonyms throughout, including in every tool result.
         if directory is not None:
@@ -438,13 +456,23 @@ def classify_question(question: str) -> AskNevoQuestionCategory:
     return AskNevoQuestionCategory.GENERAL
 
 
-def _prompt_for(role: AskNevoRole) -> str:
+def _instruction_for(request: AskNevoRequest) -> str:
+    if request.individual:
+        return INDIVIDUAL_INSTRUCTION
+    return ROLE_INSTRUCTIONS[request.role]
+
+
+def _prompt_for(role: AskNevoRole, *, individual: bool = False) -> str:
     """Which voice answers.
 
     An administrator gets the teacher's voice - the questions are the same
     shape - but a wider toolset. A parent has their own, because the thing
-    they must never be handed is a number about their child.
+    they must never be handed is a number about their child. A /me learner
+    has their own too: no teacher to hand them to, and their own uploads to
+    teach from.
     """
+    if role is AskNevoRole.STUDENT and individual:
+        return "ask_nevo.individual"
     if role is AskNevoRole.STUDENT:
         return "ask_nevo.student"
     if role is AskNevoRole.PARENT:
@@ -466,13 +494,19 @@ def blocks_for(answer: str) -> list[dict[str, object]]:
 
 
 def interpret_help_state(
-    answer: str, *, role: AskNevoRole = AskNevoRole.STUDENT
+    answer: str, *, role: AskNevoRole = AskNevoRole.STUDENT, individual: bool = False
 ) -> tuple[bool, str | None, str]:
     """Turn the model's explicit refusal marker into an API contract."""
     stripped = answer.lstrip()
     if not stripped.startswith(CANNOT_HELP_MARKER):
         return True, None, answer
     visible = stripped.removeprefix(CANNOT_HELP_MARKER).lstrip(" :\n")
+    if not visible and individual:
+        # DRAFT, for Lydia (nevo.me.ask): a /me learner has no teacher.
+        visible = (
+            "I can't help with that one. I can help with your lessons and "
+            "anything you're studying - try asking about those."
+        )
     if not visible:
         visible = (
             "I can't help with that here. You can ask your teacher for support."

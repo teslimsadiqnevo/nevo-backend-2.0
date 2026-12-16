@@ -49,6 +49,7 @@ from nevo.api.lesson_review import router as lesson_review_router
 from nevo.api.licences import router as licences_router
 from nevo.api.mastery import router as mastery_router
 from nevo.api.mastery_read import router as mastery_read_router
+from nevo.api.me_ask_nevo import router as me_ask_nevo_router
 from nevo.api.me_billing import router as me_billing_router
 from nevo.api.me_calibration import router as me_calibration_router
 from nevo.api.me_mastery import router as me_mastery_router
@@ -487,6 +488,7 @@ app.include_router(auth_router)
 app.include_router(individual_auth_router)
 app.include_router(guardian_consent_router)
 app.include_router(me_usage_router)
+app.include_router(me_ask_nevo_router)
 app.include_router(me_billing_router)
 app.include_router(me_mastery_router)
 app.include_router(mastery_read_router)

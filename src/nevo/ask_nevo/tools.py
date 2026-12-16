@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -24,6 +25,7 @@ from nevo.db.models.signal_event import LessonSession
 from nevo.domain.accounts.vocabulary import UserRole, UserStatus
 from nevo.domain.ask_nevo.vocabulary import AskNevoRole
 from nevo.domain.signal_events.vocabulary import LessonCompletionStatus
+from nevo.intelligence.learner_scope import is_individual, owned_lessons
 
 logger = logging.getLogger(__name__)
 
@@ -134,8 +136,22 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "list_my_own_lessons",
+        "roles": (AskNevoRole.STUDENT,),
+        # /me only: a learner studying their own uploads has nothing assigned.
+        "audience": "individual",
+        "description": (
+            "The lessons this learner has made from their own material, newest "
+            "first, with how far they have got in each. Use for 'what are my "
+            "lessons', 'what should I study next', 'what have I finished'."
+        ),
+        "input_schema": {"type": "object", "properties": {}, "required": []},
+    },
+    {
         "name": "get_my_work",
         "roles": (AskNevoRole.STUDENT,),
+        # Assignments come from a teacher, which a /me learner does not have.
+        "audience": "school",
         "description": (
             "What this learner has been set: lessons assigned to them, what is "
             "still to do, and anything with a due date. Use for 'what do I have "
@@ -312,7 +328,7 @@ async def execute_tool(ctx: ToolContext, name: str, arguments: dict[str, Any]) -
     handler = _HANDLERS.get(name)
     if handler is None:
         return {"error": "unknown_tool", "detail": f"No tool named {name}."}
-    if not permits(ctx.role, name):
+    if not permits(ctx.role, name, individual=is_individual(ctx.actor)):
         # The offered list is a convenience; this is the boundary. A model that
         # invents a tool name it was not given still cannot reach past its
         # asker's role.
@@ -489,6 +505,25 @@ def _for_a_child(ctx: ToolContext) -> bool:
     return ctx.actor.role is UserRole.STUDENT
 
 
+async def _learner_lessons(ctx: ToolContext) -> list[Lesson]:
+    """The lessons a learner may ask about.
+
+    In a school, what was assigned to them. On /me, what they made from their
+    own uploads: nothing is assigned there, so the school rule would refuse
+    every lesson they have.
+    """
+    if is_individual(ctx.actor):
+        return list(
+            await ctx.session.scalars(
+                select(Lesson)
+                .where(owned_lessons(ctx.actor))
+                .order_by(Lesson.created_at.desc())
+                .limit(200)
+            )
+        )
+    return await accessible_lessons(ctx.session, ctx.actor)
+
+
 def _deliverable_to_a_child(segment: LessonSegment) -> bool:
     """A section held by the safety check is never read back to a child."""
 
@@ -504,7 +539,7 @@ async def _get_lesson_overview(ctx: ToolContext, arguments: dict[str, Any]) -> d
         # by the same rule as the rest of the product: a withdrawn assignment
         # (status cancelled) drops out here. It used to check the school
         # alone, so a child could ask about any lesson in it. S11.
-        lessons = await accessible_lessons(ctx.session, ctx.actor)
+        lessons = await _learner_lessons(ctx)
         lesson = next((item for item in lessons if item.id == lesson_id), None)
         if lesson is None:
             return {"error": "not_permitted", "detail": "That lesson is not one of yours."}
@@ -650,7 +685,11 @@ async def _get_lesson_content(ctx: ToolContext, arguments: dict[str, Any]) -> di
     lesson_id = _uuid(arguments.get("lesson_id"))
     if lesson_id is None:
         return NOT_FOUND
-    lessons = await accessible_lessons(ctx.session, ctx.actor)
+    lessons = (
+        await _learner_lessons(ctx)
+        if _for_a_child(ctx)
+        else await accessible_lessons(ctx.session, ctx.actor)
+    )
     if not any(item.id == lesson_id for item in lessons):
         return {"error": "not_permitted", "detail": "That lesson is not one of yours."}
     query = select(LessonSegment).where(LessonSegment.lesson_id == lesson_id)
@@ -666,6 +705,7 @@ async def _get_lesson_content(ctx: ToolContext, arguments: dict[str, Any]) -> di
         segments = [item for item in segments if _deliverable_to_a_child(item)]
     if not segments:
         return NOT_FOUND
+    individual = is_individual(ctx.actor)
     return {
         "segments": [
             {
@@ -673,9 +713,76 @@ async def _get_lesson_content(ctx: ToolContext, arguments: dict[str, Any]) -> di
                 "title": item.title,
                 "body": item.body[:1500],
                 "available_ways_to_learn": item.available_modalities,
+                # On /me, the simpler version the learner can already open,
+                # so "explain it more simply" starts from words they will
+                # recognise. Only an approved one, as the player shows it.
+                **(
+                    {"simpler_version": simpler[:1000]}
+                    if individual and (simpler := _approved_simpler(item))
+                    else {}
+                ),
             }
             for item in segments
         ]
+    }
+
+
+def _approved_simpler(segment: LessonSegment) -> str | None:
+    from nevo.api import lesson_contracts
+
+    # Untyped in lesson_contracts; named here with its real shape.
+    approved: Callable[[Any], bool] = lesson_contracts.depth_approved
+    item = (segment.depth_variants or {}).get("simplified")
+    if isinstance(item, dict) and approved(item) and item.get("body"):
+        return str(item["body"])
+    return None
+
+
+async def _list_my_own_lessons(ctx: ToolContext, arguments: dict[str, Any]) -> dict[str, Any]:
+    del arguments
+    lessons = (await _learner_lessons(ctx))[:MAX_ROWS] if is_individual(ctx.actor) else []
+    finished = (
+        set(
+            await ctx.session.scalars(
+                select(LessonSession.lesson_id).where(
+                    LessonSession.student_id == ctx.actor.id,
+                    LessonSession.completion_status == LessonCompletionStatus.COMPLETED,
+                    LessonSession.lesson_id.in_([item.id for item in lessons]),
+                )
+            )
+        )
+        if lessons
+        else set()
+    )
+    started = (
+        set(
+            await ctx.session.scalars(
+                select(LessonSession.lesson_id).where(
+                    LessonSession.student_id == ctx.actor.id,
+                    LessonSession.lesson_id.in_([item.id for item in lessons]),
+                )
+            )
+        )
+        if lessons
+        else set()
+    )
+    return {
+        "lessons": [
+            {
+                "lesson_id": str(item.id),
+                "title": item.title,
+                "subject": item.subject,
+                "made_on": _date(item.created_at),
+                "progress": (
+                    "finished"
+                    if item.id in finished
+                    else "started"
+                    if item.id in started
+                    else "not started"
+                ),
+            }
+            for item in lessons
+        ],
     }
 
 
@@ -955,6 +1062,7 @@ _HANDLERS = {
     "get_recent_flags": _get_recent_flags,
     "get_lesson_overview": _get_lesson_overview,
     "get_my_work": _get_my_work,
+    "list_my_own_lessons": _list_my_own_lessons,
     "get_my_progress": _get_my_progress,
     "get_my_revision": _get_my_revision,
     "get_lesson_content": _get_lesson_content,
@@ -969,7 +1077,16 @@ _HANDLERS = {
 }
 
 
-def schemas_for(role: AskNevoRole) -> tuple[dict[str, Any], ...]:
+def _offered(schema: dict[str, Any], role: AskNevoRole, individual: bool) -> bool:
+    audience = schema.get("audience")
+    if audience == "individual" and not individual:
+        return False
+    if audience == "school" and individual:
+        return False
+    return role in schema["roles"]
+
+
+def schemas_for(role: AskNevoRole, *, individual: bool = False) -> tuple[dict[str, Any], ...]:
     """The tools this asker may use, with the gating stripped off.
 
     Every role used to be handed the same six, so a learner was offered
@@ -978,13 +1095,13 @@ def schemas_for(role: AskNevoRole) -> tuple[dict[str, Any], ...]:
     offering it.
     """
     return tuple(
-        {key: value for key, value in schema.items() if key != "roles"}
+        {key: value for key, value in schema.items() if key not in {"roles", "audience"}}
         for schema in TOOL_SCHEMAS
-        if role in schema["roles"]
+        if _offered(schema, role, individual)
     )
 
 
-def permits(role: AskNevoRole, name: str) -> bool:
+def permits(role: AskNevoRole, name: str, *, individual: bool = False) -> bool:
     """Whether this asker may run this tool at all.
 
     Checked at execution as well as at selection: the list offered to the
@@ -992,7 +1109,7 @@ def permits(role: AskNevoRole, name: str) -> bool:
     """
     for schema in TOOL_SCHEMAS:
         if schema["name"] == name:
-            return role in schema["roles"]
+            return _offered(schema, role, individual)
     return False
 
 

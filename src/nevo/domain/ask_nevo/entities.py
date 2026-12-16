@@ -25,6 +25,9 @@ class AskNevoRequest:
     current_page: str
     context_ids: AskNevoContextIds
     question: str
+    #: A /me learner: studying their own uploads, with no teacher or school.
+    #: Chooses the voice (ask_nevo.individual) and the wording of a handoff.
+    individual: bool = False
 
 
 @dataclass(frozen=True, slots=True)

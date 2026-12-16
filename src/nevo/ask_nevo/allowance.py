@@ -87,14 +87,51 @@ class Allowance:
     spent_units: int
     exchanges: int
     resets_at: datetime
+    #: A /me learner's day comes from their plan (nevo.me.tiers), not their
+    #: role. None means the role's day above.
+    daily_limit: int | None = None
+    #: A /me plan also has a ceiling for its whole period, so a month cannot
+    #: cost more than the plan brings in. None where there is no such period.
+    month_limit: int | None = None
+    month_spent: int = 0
+    month_resets_at: datetime | None = None
 
     @property
     def daily_units(self) -> int:
+        if self.daily_limit is not None:
+            return self.daily_limit
         return DAILY_UNITS.get(self.role, STUDENT_DAILY_UNITS)
 
     @property
-    def remaining_units(self) -> int:
+    def day_remaining_units(self) -> int:
         return max(0, self.daily_units - self.spent_units)
+
+    @property
+    def month_remaining_units(self) -> int | None:
+        if self.month_limit is None:
+            return None
+        return max(0, self.month_limit - self.month_spent)
+
+    @property
+    def remaining_units(self) -> int:
+        month = self.month_remaining_units
+        day = self.day_remaining_units
+        return day if month is None else min(day, month)
+
+    @property
+    def month_exhausted(self) -> bool:
+        """The plan period is spent, not just the day: tomorrow will not help."""
+
+        month = self.month_remaining_units
+        return month is not None and month < RESERVE_UNITS
+
+    @property
+    def available_again_at(self) -> datetime:
+        """When asking works again: tomorrow, or the next period if that is spent."""
+
+        if self.month_exhausted and self.month_resets_at is not None:
+            return self.month_resets_at
+        return self.resets_at
 
     @property
     def exhausted(self) -> bool:

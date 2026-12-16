@@ -33,12 +33,33 @@ class Tier:
     #: back) or "all" (ME-K29). The rule itself is nevo.me.mastery's.
     history: Literal["none", "rolling", "all"] = "none"
     history_days: int | None = None
+    #: Ask Nevo on /me, in the allowance's units (nevo.ask_nevo.allowance:
+    #: one input token's worth, output at five). A day's, so one sitting
+    #: cannot spend the month, and the plan period's, so the month has a
+    #: ceiling on what it costs. See ASK_COST below for the sums.
+    ask_units_per_day: int = 0
+    ask_units_per_month: int = 0
 
 
 #: The rolling progress window for a tier that has one (nevo.me.mastery).
 ROLLING_DAYS = 90
 
-FREE = Tier(key="free", lessons_per_month=3, price_naira=None, name="Free")
+#: ASK_COST. Ask Nevo answers on Haiku 4.5: $1 per million input tokens and
+#: $5 per million output, so one allowance unit is $0.000001 and a million
+#: units is $1. A real answer, tools included, is 2,600-5,000 units (the
+#: allowance holds back 4,000 before starting one). So, at most a month:
+#:   Free      100,000 units, about 25 questions, at most $0.10
+#:   Standard  600,000 units, about 150 questions, at most $0.60 of N2,499
+#:   Full    1,500,000 units, about 400 questions, at most $1.50 of N6,999
+#: and a day's share is about 5, 15 and 40 questions.
+FREE = Tier(
+    key="free",
+    lessons_per_month=3,
+    price_naira=None,
+    name="Free",
+    ask_units_per_day=20_000,
+    ask_units_per_month=100_000,
+)
 TWELVE = Tier(
     key="monthly_12",
     lessons_per_month=12,
@@ -46,9 +67,17 @@ TWELVE = Tier(
     name="Standard",
     history="rolling",
     history_days=ROLLING_DAYS,
+    ask_units_per_day=60_000,
+    ask_units_per_month=600_000,
 )
 TWENTY_FIVE = Tier(
-    key="monthly_25", lessons_per_month=25, price_naira=6_999, name="Full", history="all"
+    key="monthly_25",
+    lessons_per_month=25,
+    price_naira=6_999,
+    name="Full",
+    history="all",
+    ask_units_per_day=150_000,
+    ask_units_per_month=1_500_000,
 )
 
 TIERS: tuple[Tier, ...] = (FREE, TWELVE, TWENTY_FIVE)

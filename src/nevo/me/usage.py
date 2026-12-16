@@ -110,17 +110,32 @@ async def current_tier(session: AsyncSession, user: User, now: datetime) -> Tier
     return (await subscription_for(session, user.id, now)).tier
 
 
-async def usage_for(session: AsyncSession, user: User, now: datetime | None = None) -> Usage:
+async def allowance_period(
+    session: AsyncSession, user: User, now: datetime
+) -> tuple[Tier, datetime, datetime]:
+    """The tier in force and its period [start, end): the paid month, or the
+    calendar month on the free tier. Lessons and Ask Nevo count against the
+    same period, so both reset together."""
+
     from nevo.me.billing import current_purchase
 
-    now = now or datetime.now(UTC)
     purchase = await current_purchase(session, user.id, now)
+    month_start, month_end = month_window(now)
     if purchase is not None:
         tier = tiers.by_key(purchase.tier_key) or tiers.FREE
-        start, end = purchase.period_start, purchase.period_end
-    else:
-        tier = tiers.FREE
-        start, end = month_window(now)
+        # An active purchase always has its period; the calendar month only
+        # stands in for a row written without one.
+        return (
+            tier,
+            purchase.period_start or month_start,
+            purchase.period_end or month_end,
+        )
+    return tiers.FREE, month_start, month_end
+
+
+async def usage_for(session: AsyncSession, user: User, now: datetime | None = None) -> Usage:
+    now = now or datetime.now(UTC)
+    tier, start, end = await allowance_period(session, user, now)
     used = await session.scalar(
         select(func.count())
         .select_from(UploadJob)

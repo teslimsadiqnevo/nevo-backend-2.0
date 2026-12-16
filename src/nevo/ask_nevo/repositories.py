@@ -16,7 +16,7 @@ from nevo.db.models.ask_nevo import (
     AskNevoThread,
 )
 from nevo.db.models.attention_flag import AttentionFlag, Escalation
-from nevo.db.models.content import Lesson
+from nevo.db.models.content import Lesson, LessonSegment
 from nevo.db.models.learner_profile import LearnerProfile
 from nevo.db.models.signal_event import LessonSession
 from nevo.db.models.teacher_assignment import TeacherClassAssignment
@@ -32,6 +32,7 @@ from nevo.domain.ask_nevo.vocabulary import (
     AskNevoQuestionCategory,
     AskNevoRole,
 )
+from nevo.intelligence.learner_scope import is_individual
 
 
 def _teacher_thread_expired(thread: AskNevoThread, *, now: datetime | None = None) -> bool:
@@ -135,7 +136,25 @@ class SqlAlchemyAskNevoRepository:
                     "teacher_ids": [str(item.teacher_id) for item in assignments],
                 }
             lesson = None
-            if request.context_ids.lesson_id is not None:
+            if (
+                request.context_ids.lesson_id is not None
+                and actor is not None
+                and (is_individual(actor))
+            ):
+                # A /me learner's own upload, and only that: a school-less
+                # lesson matches a school-less actor on school alone, which
+                # would be anybody's.
+                found = await session.get(Lesson, request.context_ids.lesson_id)
+                if (
+                    found is not None
+                    and found.school_id is None
+                    and found.created_by_user_id == actor.id
+                ):
+                    lesson = found
+                    payload["lesson"] = await _own_lesson_payload(
+                        session, found, request.context_ids.segment_id
+                    )
+            elif request.context_ids.lesson_id is not None:
                 payload["lesson"] = {
                     "id": str(request.context_ids.lesson_id),
                     "segment_id": request.context_ids.segment_id,
@@ -487,7 +506,47 @@ class SqlAlchemyAskNevoRepository:
                     arguments,
                 )
 
-        return schemas_for(role), execute, directory
+        return schemas_for(role, individual=is_individual(actor)), execute, directory
+
+
+async def _own_lesson_payload(
+    session: AsyncSession, lesson: Lesson, segment_key: str | None
+) -> dict[str, object]:
+    """The lesson a /me learner is asking about, read in up front.
+
+    Its outline, and the part they were on in full, so the common question -
+    about the thing on their screen - needs no tool call before the answer
+    starts. A section the safety check held is left out, as the player
+    leaves it out.
+    """
+    segments = [
+        item
+        for item in await session.scalars(
+            select(LessonSegment)
+            .where(LessonSegment.lesson_id == lesson.id)
+            .order_by(LessonSegment.sequence_order)
+            .limit(80)
+        )
+        if "safety_hold" not in (item.review_reasons or ())
+    ]
+    current = next((item for item in segments if item.segment_key == segment_key), None)
+    return {
+        "id": str(lesson.id),
+        "title": lesson.title,
+        "subject": lesson.subject,
+        "outline": [{"segment_id": item.segment_key, "title": item.title} for item in segments],
+        **(
+            {
+                "current_part": {
+                    "segment_id": current.segment_key,
+                    "title": current.title,
+                    "body": current.body[:2500],
+                }
+            }
+            if current is not None
+            else {}
+        ),
+    }
 
 
 def _context_ids_payload(request: AskNevoRequest) -> dict[str, str | None]:

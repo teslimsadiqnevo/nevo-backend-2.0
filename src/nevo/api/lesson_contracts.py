@@ -536,6 +536,12 @@ class DepthVariantBody(BaseModel):
         return numbered_paragraphs(value)
 
     review_status: Literal["approved", "pending"] = Field(default="pending", alias="reviewStatus")
+    #: The safety policy the rewrite passed. Every reader and the /me
+    #: automatic approval (ME-K24) require the current one. This model did
+    #: not list it, so the check before saving dropped it from every rewrite:
+    #: until 16 Dec no /me version was ever approved, and simplify and expand
+    #: answered depth_unavailable on every /me lesson.
+    safety_policy_version: str | None = Field(default=None, alias="safetyPolicyVersion")
     source_claims: list[str] = Field(default_factory=list, alias="sourceClaims")
     reviewed_by: UUID | None = Field(default=None, alias="reviewedBy")
     reviewed_by_name: str | None = Field(default=None, alias="reviewedByName")

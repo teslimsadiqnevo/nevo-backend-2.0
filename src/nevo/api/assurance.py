@@ -162,6 +162,14 @@ async def assurance(request: Request, session: DatabaseSession) -> dict[str, obj
     purge = await _purge(session, now)
     backups = _backups(now)
     safety = await _safety(request, session)
+    from nevo.api.media_ops import holds_ops_key
+
+    ok = bool(purge["ok"] and backups["ok"] and safety["ok"])
+    if not holds_ops_key(request):
+        # Which chain is weak (no restore proof, a purge overdue) is a map
+        # for an attacker. Anyone sees pass or fail; the parts need the
+        # ops key, as /health's detail does.
+        return {"checkedAt": now.isoformat(), "ok": ok}
     return {
         "checkedAt": now.isoformat(),
         "purge": purge,
@@ -169,5 +177,5 @@ async def assurance(request: Request, session: DatabaseSession) -> dict[str, obj
         "safety": safety,
         # One field for a gate to read, and the parts beside it so a failure
         # says which chain broke without a second request.
-        "ok": bool(purge["ok"] and backups["ok"] and safety["ok"]),
+        "ok": ok,
     }

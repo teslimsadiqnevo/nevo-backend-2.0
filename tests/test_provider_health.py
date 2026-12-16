@@ -82,9 +82,10 @@ def test_the_parse_records_both_outcomes() -> None:
 
 
 def test_health_reports_it_separately_from_configured() -> None:
-    from nevo.main import health
+    from nevo.main import _health_detail
 
-    source = inspect.getsource(health)
+    # The full /health, which needs the ops key.
+    source = inspect.getsource(_health_detail)
 
     # Both, because they answer different questions.
     assert '"lessonImages"' in source

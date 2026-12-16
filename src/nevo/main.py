@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from time import perf_counter
 from uuid import uuid4
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
@@ -540,15 +540,35 @@ async def email_logo() -> FileResponse:
     )
 
 
-@app.get("/health", tags=["system"])
-async def health(request: Request) -> dict[str, str]:
-    """Liveness, plus whether the optional integrations are actually wired.
+#: What /health tells anyone. The deploy check needs commit and schema; the
+#: rest names the database host, region and projects, payment mode and
+#: provider failures, which are for us.
+PUBLIC_HEALTH = ("status", "commit", "schema")
 
-    A missing provider key does not stop the app serving traffic, so it used
-    to be invisible: AI answers quietly degraded to the rule-based fallback
-    and looked like a bad model rather than an unset variable. These flags
-    make that legible without reading the audit tables.
+
+@app.get("/health", tags=["system"])
+async def health(request: Request, response: Response) -> dict[str, str]:
+    """Liveness for anyone; the full picture for the ops key.
+
+    Without the key: status, commit and schema - enough for the deploy check
+    and an uptime monitor. With X-Nevo-Ops-Key (or basic auth as "ops"), the
+    same key as the media usage reports, whether the optional integrations
+    are actually wired. A missing provider key does not stop the app serving
+    traffic, so it used to be invisible: AI answers quietly degraded to the
+    rule-based fallback and looked like a bad model rather than an unset
+    variable. These flags make that legible without reading the audit tables.
     """
+    from nevo.api.media_ops import holds_ops_key
+
+    full = await _health_detail(request)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Vary"] = "Authorization, X-Nevo-Ops-Key"
+    if holds_ops_key(request):
+        return full
+    return {key: full[key] for key in PUBLIC_HEALTH}
+
+
+async def _health_detail(request: Request) -> dict[str, str]:
     settings = get_settings()
     ai_gateway = getattr(request.app.state, "ai_gateway", None)
     payments = getattr(request.app.state, "payment_service", None)

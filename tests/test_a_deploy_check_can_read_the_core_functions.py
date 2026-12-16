@@ -35,16 +35,29 @@ class FakeScalars:
         return self.answers.pop(0) if self.answers else 0
 
 
+OPS_KEY = "o" * 40
+
+
 @pytest.fixture
-def client():
-    def build(answers):
+def client(monkeypatch):
+    """The ops view: these tests read the parts, which need the ops key."""
+
+    monkeypatch.setenv("OPS_REPORT_KEY", OPS_KEY)
+
+    def build(answers, *, key=OPS_KEY):
         app = FastAPI()
         app.include_router(router)
         app.state.ai_gateway = None
         app.dependency_overrides[database_session] = lambda: FakeScalars(answers)
-        return TestClient(app)
+        return TestClient(app, headers={"X-Nevo-Ops-Key": key} if key else {})
 
     return build
+
+
+def test_without_the_ops_key_anyone_sees_only_pass_or_fail(client) -> None:
+    for key in (None, "wrong" * 8):
+        body = client(_answers(), key=key).get("/health/assurance").json()
+        assert set(body) == {"checkedAt", "ok"}
 
 
 def _answers(*, run=None, overdue=0, receipts=0, decided=0, blocked=0):

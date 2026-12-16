@@ -6,7 +6,7 @@ from decimal import Decimal
 from html import escape
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, ConfigDict, Field
@@ -39,6 +39,34 @@ def ops_access(
             detail={"code": "ops_access_required"},
             headers={"WWW-Authenticate": 'Basic realm="Nevo Ops"'},
         )
+
+
+def holds_ops_key(request: Request) -> bool:
+    """Whether a request carries the ops key, without refusing it if not.
+
+    The same key and the same two ways to send it as ops_access: the
+    X-Nevo-Ops-Key header, or basic auth as "ops". False when no key is set.
+    """
+
+    expected = OpsSettings().report_key
+    if expected is None:
+        return False
+    candidate = request.headers.get("X-Nevo-Ops-Key") or ""
+    authorization = request.headers.get("Authorization") or ""
+    if not candidate and authorization.lower().startswith("basic "):
+        import base64
+        import binascii
+
+        try:
+            user, _, password = (
+                base64.b64decode(authorization[6:].strip()).decode("utf-8").partition(":")
+            )
+        except (binascii.Error, UnicodeDecodeError):
+            return False
+        candidate = password if user == "ops" else ""
+    return bool(candidate) and secrets.compare_digest(
+        candidate.encode(), expected.get_secret_value().encode()
+    )
 
 
 class UsageGroup(BaseModel):

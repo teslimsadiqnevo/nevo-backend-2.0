@@ -91,9 +91,11 @@ async def test_being_behind_is_logged_as_an_error_with_both_revisions(monkeypatc
 def test_health_reports_it() -> None:
     import inspect
 
-    from nevo.main import health
+    from nevo.main import PUBLIC_HEALTH, _health_detail
 
-    source = inspect.getsource(health)
+    # The full /health (ops key) carries all three; anyone still sees schema.
+    assert "schema" in PUBLIC_HEALTH
+    source = inspect.getsource(_health_detail)
 
     assert '"schema"' in source
     assert "schemaExpected" in source

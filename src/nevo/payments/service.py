@@ -20,11 +20,11 @@ from nevo.payments.errors import (
     MissingBillingContactError,
     PaymentNotFoundError,
     PaymentProviderUnavailableError,
+    PaymentsInTestModeError,
 )
 from nevo.payments.paystack import (
     PaystackClient,
     to_minor_units,
-    verify_webhook_signature,
 )
 from nevo.payments.repositories import SqlAlchemyPaymentRepository
 
@@ -82,6 +82,10 @@ class PaymentService:
             raise InvoiceNotPayableError
         if not invoice.billing_email:
             raise MissingBillingContactError
+        if self._client.test_mode:
+            # A test card would mark a real invoice paid. /me testing is what
+            # test mode is for; a school pays in live mode or by transfer.
+            raise PaymentsInTestModeError
 
         reference = self._reference(invoice.invoice_number)
         currency = self._client.currency
@@ -121,7 +125,7 @@ class PaymentService:
         transaction = await self._repository.transaction_by_reference(reference)
         if transaction is None:
             raise PaymentNotFoundError
-        provider_transaction = await self._client.verify_transaction(reference)
+        provider_transaction = await self._client.verify_anywhere(reference)
         return await self._settle(provider_transaction)
 
     async def recheck_individual(self, reference: str) -> PaymentOutcome:
@@ -136,7 +140,7 @@ class PaymentService:
         self._require_configured()
         if not is_individual_reference(reference) or self._individual_settler is None:
             raise PaymentNotFoundError
-        provider_transaction = await self._client.verify_transaction(reference)
+        provider_transaction = await self._client.verify_anywhere(reference)
         return await self._individual_settler(provider_transaction)
 
     # charge_saved_method was here, and it is gone.
@@ -211,11 +215,8 @@ class PaymentService:
     ) -> PaymentOutcome | None:
         """Verify, de-duplicate, and apply one processor callback."""
         self._require_configured()
-        if not verify_webhook_signature(
-            payload=payload,
-            signature=signature,
-            secret=self._client.secret(),
-        ):
+        signed_with = self._client.webhook_secret_for(payload, signature)
+        if signed_with is None:
             raise InvalidWebhookSignatureError
         try:
             body: Any = json.loads(payload)
@@ -245,8 +246,12 @@ class PaymentService:
             return None
 
         try:
-            # Re-verify against the API rather than trusting the callback body.
-            provider_transaction = await self._client.verify_transaction(reference)
+            # Re-verify against the API rather than trusting the callback body,
+            # with the key that signed it: a live payment after a switch to
+            # test is looked up where it was made.
+            provider_transaction = await self._client.verify_transaction(
+                reference, secret=signed_with
+            )
             if is_individual_reference(reference):
                 if self._individual_settler is None:
                     raise PaymentNotFoundError

@@ -605,6 +605,9 @@ async def health(request: Request) -> dict[str, str]:
         "schemaError": str(schema.get("error") or ""),
         "ai": "configured" if getattr(ai_gateway, "configured", False) else "fallback_only",
         "payments": "configured" if getattr(payments, "configured", False) else "not_configured",
+        #: Which Paystack key is in use (PAYSTACK_MODE): "live" takes real
+        #: money, "test" takes only Paystack's test cards.
+        "paymentsMode": str(getattr(getattr(payments, "settings", None), "mode", "unknown")),
         # Whether this environment has been given the real receiving account,
         # or is still showing the placeholder. The real number lives only in
         # the deployed environment now, which is the right place for it and

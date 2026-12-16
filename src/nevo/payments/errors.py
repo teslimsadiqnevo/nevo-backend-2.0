@@ -33,6 +33,13 @@ class NoReusablePaymentMethodError(PaymentError):
     public_message = "No saved payment method is available to charge."
 
 
+class PaymentsInTestModeError(PaymentError):
+    code = "payments_in_test_mode"
+    public_message = (
+        "Card payments are in test mode, so a school invoice cannot be paid by card just now."
+    )
+
+
 class InvalidWebhookSignatureError(PaymentError):
     code = "invalid_webhook_signature"
     public_message = "The webhook signature was not valid."

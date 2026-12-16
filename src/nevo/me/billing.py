@@ -195,6 +195,7 @@ async def start_checkout(
         status="pending",
         created_at=now,
         replaces_reference=replaces.reference if replaces else None,
+        test_mode=client.test_mode,
     )
     session.add(purchase)
     await session.commit()

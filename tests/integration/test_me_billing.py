@@ -48,7 +48,7 @@ class FakePaystack:
                 fake.initialized.append(kwargs)
                 return f"https://checkout.paystack.test/{kwargs['reference']}"
 
-            async def verify_transaction(self, reference):
+            async def verify_transaction(self, reference, *, secret=None):
                 status, amount, currency = fake.verdicts[reference]
                 return ProviderTransaction(
                     reference=reference,
@@ -610,3 +610,22 @@ def test_a_payment_paystack_still_calls_waiting_stays_waiting_however_old(paying
     assert subscription["pendingPayment"]["reference"] == reference
     again = client.post("/api/v1/me/checkout", headers=auth, json={"tier": "monthly_12"})
     assert again.status_code == 409
+
+
+def test_a_purchase_in_test_mode_is_tagged_so_it_is_never_revenue(paying):
+    from sqlalchemy import select
+
+    from nevo.db.models.me import MePurchase
+
+    client, mailer, sessions, fake = paying
+    _, auth = _signed_in(client, mailer)
+    reference = _buy(client, auth, fake, verdict=("ongoing", 249_900, "NGN"))
+
+    async def tagged():
+        async with sessions() as session:
+            return await session.scalar(
+                select(MePurchase.test_mode).where(MePurchase.reference == reference)
+            )
+
+    # SECRET is a sk_test_ key, so this suite pays in test mode.
+    assert asyncio.run(tagged()) is True

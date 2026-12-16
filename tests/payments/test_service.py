@@ -322,3 +322,16 @@ async def test_a_transfer_can_be_recorded_without_a_payment_provider() -> None:
     )
 
     assert outcome.invoice_paid is True
+
+
+async def test_a_school_invoice_is_not_paid_by_card_in_test_mode() -> None:
+    from nevo.payments.errors import PaymentsInTestModeError
+
+    repository = FakePaymentRepository(invoice=payable_invoice())
+    client = FakePaystackClient(test_mode=True)
+
+    with pytest.raises(PaymentsInTestModeError):
+        await _service(repository, client).start_invoice_payment(
+            school_id=SCHOOL_ID, invoice_id=INVOICE_ID, actor_user_id=ACTOR_ID
+        )
+    assert client.initialized == []

@@ -58,11 +58,50 @@ class PaystackClient:
     def currency(self) -> PricingCurrency:
         return self._settings.currency
 
+    @property
+    def test_mode(self) -> bool:
+        """Paystack's test mode: test cards, no real money (PAYSTACK_MODE)."""
+
+        return self._settings.test_mode
+
     def secret(self) -> str:
         key = self._settings.secret_key
         if key is None:
             raise PaymentProviderUnavailableError
         return key.get_secret_value()
+
+    def webhook_secret_for(self, payload: bytes, signature: str | None) -> str | None:
+        """The key that signed this webhook, among the ones it may be.
+
+        The live key always: a real payment made just before the mode was
+        switched to test still lands. The test key only while in test mode:
+        a test card never buys a month while payments are live.
+        """
+
+        keys = [self._settings.key_for("live")]
+        if self.test_mode:
+            keys.insert(0, self._settings.key_for("test"))
+        for key in keys:
+            if key is not None and verify_webhook_signature(
+                payload=payload, signature=signature, secret=key.get_secret_value()
+            ):
+                return key.get_secret_value()
+        return None
+
+    async def verify_anywhere(self, reference: str) -> ProviderTransaction:
+        """Ask Paystack about a payment with the active key, then the live one.
+
+        A checkout begun in live mode is still found after a switch to test.
+        Never the reverse: in live mode a test payment is not looked up.
+        """
+
+        try:
+            return await self.verify_transaction(reference)
+        except PaymentProviderRejectedError:
+            live = self._settings.key_for("live")
+            if not self.test_mode or live is None:
+                raise
+            return await self.verify_transaction(reference, secret=live.get_secret_value())
 
     async def initialize_transaction(
         self,
@@ -92,8 +131,10 @@ class PaystackClient:
             raise PaymentProviderRejectedError("Paystack returned no authorization URL")
         return url
 
-    async def verify_transaction(self, reference: str) -> ProviderTransaction:
-        body = await self._get(f"/transaction/verify/{reference}")
+    async def verify_transaction(
+        self, reference: str, *, secret: str | None = None
+    ) -> ProviderTransaction:
+        body = await self._get(f"/transaction/verify/{reference}", secret=secret)
         return _parse_transaction(body)
 
     # charge_authorization was here, and it is gone. It was the only way to
@@ -110,17 +151,19 @@ class PaystackClient:
             )
         return self._unwrap(response)
 
-    async def _get(self, path: str) -> dict[str, Any]:
+    async def _get(self, path: str, *, secret: str | None = None) -> dict[str, Any]:
         async with httpx.AsyncClient(timeout=30) as client:
-            response = await client.get(f"{self._base()}{path}", headers=self._headers())
+            response = await client.get(
+                f"{self._base()}{path}", headers=self._headers(secret=secret)
+            )
         return self._unwrap(response)
 
     def _base(self) -> str:
         return str(self._settings.base_url).rstrip("/")
 
-    def _headers(self) -> dict[str, str]:
+    def _headers(self, *, secret: str | None = None) -> dict[str, str]:
         return {
-            "Authorization": f"Bearer {self.secret()}",
+            "Authorization": f"Bearer {secret or self.secret()}",
             "Content-Type": "application/json",
         }
 

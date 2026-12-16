@@ -156,17 +156,32 @@ class FakePaystackClient:
     charged: list[dict[str, Any]] = field(default_factory=list)
     verified: list[str] = field(default_factory=list)
 
+    #: The fake is not the real client's test mode: school checkouts open.
+    test_mode: bool = False
+
     def secret(self) -> str:
         return "sk_test_secret"
+
+    def webhook_secret_for(self, payload: bytes, signature: str | None) -> str | None:
+        from nevo.payments.paystack import verify_webhook_signature
+
+        secret = self.secret()
+        ok = verify_webhook_signature(payload=payload, signature=signature, secret=secret)
+        return secret if ok else None
 
     async def initialize_transaction(self, **kwargs: Any) -> str:
         self.initialized.append(kwargs)
         return self.authorization_url
 
-    async def verify_transaction(self, reference: str) -> ProviderTransaction:
+    async def verify_transaction(
+        self, reference: str, *, secret: str | None = None
+    ) -> ProviderTransaction:
         self.verified.append(reference)
         assert self.transaction is not None
         return self.transaction
+
+    async def verify_anywhere(self, reference: str) -> ProviderTransaction:
+        return await self.verify_transaction(reference)
 
     async def charge_authorization(self, **kwargs: Any) -> ProviderTransaction:
         self.charged.append(kwargs)

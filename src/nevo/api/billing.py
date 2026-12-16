@@ -65,6 +65,7 @@ from nevo.payments.errors import (
     PaymentNotFoundError,
     PaymentProviderRejectedError,
     PaymentProviderUnavailableError,
+    PaymentsInTestModeError,
 )
 from nevo.payments.service import PaymentService
 
@@ -1193,7 +1194,9 @@ def public_payment_error(error: PaymentError) -> HTTPException:
         status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     elif isinstance(error, PaymentProviderRejectedError):
         status_code = status.HTTP_502_BAD_GATEWAY
-    elif isinstance(error, InvoiceNotPayableError | NoReusablePaymentMethodError):
+    elif isinstance(
+        error, InvoiceNotPayableError | NoReusablePaymentMethodError | PaymentsInTestModeError
+    ):
         status_code = status.HTTP_409_CONFLICT
     elif isinstance(error, MissingBillingContactError):
         status_code = status.HTTP_422_UNPROCESSABLE_ENTITY

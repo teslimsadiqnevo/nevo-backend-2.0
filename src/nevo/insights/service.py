@@ -32,6 +32,7 @@ from nevo.domain.insights.entities import (
 )
 from nevo.domain.intelligence.pulse import pulse_label
 from nevo.domain.intelligence.vocabulary import AccommodationType, ClassInsightState
+from nevo.domain.mastery.thresholds import READING_GAP, READING_GAP_MIN_PRACTICE
 from nevo.domain.signal_events.vocabulary import LessonCompletionStatus, SignalEventType
 
 #: What the engine needs before it will call a week settled rather than
@@ -133,13 +134,6 @@ class InsightsRepository(Protocol):
     async def staff_session_attempts(
         self, *, student_id: UUID, session_id: UUID
     ) -> object | None: ...
-
-
-#: S109. The reading-path estimate has to trail understanding by this much,
-#: on at least this many practices, before the engine says reading may be
-#: what is holding a concept's results down.
-READING_GAP = 0.25
-READING_GAP_MIN_PRACTICE = 3
 
 
 def reading_may_affect(concept: float, reading: float, practice_count: int) -> bool:

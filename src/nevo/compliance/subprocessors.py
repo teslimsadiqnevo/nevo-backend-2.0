@@ -16,7 +16,7 @@ from datetime import date
 from typing import Literal
 
 REGISTER_STATUS: Literal["draft", "confirmed"] = "draft"
-LAST_REVIEWED = date(2026, 12, 13)
+LAST_REVIEWED = date(2026, 12, 17)
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,14 +37,31 @@ SUBPROCESSORS: tuple[Subprocessor, ...] = (
         "Heroku (Salesforce)",
         "Runs the Nevo service",
         "All data, while it is processed",
-        "EU",
+        "EU (Dublin)",
+        "always",
+    ),
+    # S142: the database is Render's, not Supabase's (/health reports
+    # databaseProvider render, a Frankfurt host).
+    Subprocessor(
+        "Render",
+        "The database",
+        "All stored data",
+        "Frankfurt",
         "always",
     ),
     Subprocessor(
         "Supabase",
-        "Database and file storage",
-        "All stored data, lesson files and generated media",
+        "File storage",
+        "Lesson files and generated media",
         "eu-west-2 (London)",
+        "always",
+    ),
+    Subprocessor(
+        "Vercel",
+        "Serves the Nevo app at nevolearning.com; the app's requests to the "
+        "service pass through it",
+        "Everything the app sends and receives, in transit",
+        "Dublin (dub1), behind a London edge",
         "always",
     ),
     Subprocessor(
@@ -72,6 +89,20 @@ SUBPROCESSORS: tuple[Subprocessor, ...] = (
         "Resend",
         "Sends email",
         "Email addresses and the messages sent to them",
+        None,
+        "always",
+    ),
+    Subprocessor(
+        "Zoho",
+        "Mailboxes for nevolearning.com addresses, support@ included",
+        "Emails a school or parent writes to Nevo, and Nevo's replies",
+        None,
+        "always",
+    ),
+    Subprocessor(
+        "WhatsApp (Meta)",
+        "The support number on Help and support",
+        "Messages a school sends to that number",
         None,
         "always",
     ),

@@ -67,3 +67,6 @@ class ConceptMasteryAggregate:
     student_count: int
     mastery_probability_concept: float
     mastery_probability_reading: float
+    #: S137: how many of these children the per-child rule (S109) says
+    #: reading may be affecting. Counted on the class read only.
+    reading_may_affect_count: int = 0

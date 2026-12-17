@@ -903,3 +903,51 @@ def test_s136_checks_resolved_before_the_release_count_as_seen(me):  # noqa: F81
     old, new, open_check = asyncio.run(run())
     assert old == before
     assert new is None and open_check is None
+
+
+def test_s137_the_class_read_counts_children_reading_may_affect(me):  # noqa: F811
+    from nevo.api.mastery import ConceptMasteryAggregateResponse
+    from nevo.db.models.account import StudentClassEnrollment, User
+    from nevo.db.models.frontend_support import Concept
+    from nevo.db.models.mastery import StudentConceptMastery
+    from nevo.mastery.repositories import SqlAlchemyMasteryRepository
+
+    _, _, sessions = me
+    tag = uuid.uuid4().hex[:6]
+    _, _, first, klass = _school_with_flagged_child(sessions, tag)
+
+    async def seed():
+        async with sessions.begin() as session:
+            school_id = (await session.get(User, first)).school_id
+            others = [
+                User(school_id=school_id, role="student", status="active", auth_method="pin")
+                for _ in range(2)
+            ]
+            session.add_all(others)
+            await session.flush()
+            concept = Concept(name="Fractions", school_id=school_id)
+            session.add(concept)
+            await session.flush()
+            # Flagged; a small gap; a big gap on too few practices.
+            for child, understanding, reading, practice in (
+                (first, 0.8, 0.5, 3),
+                (others[0].id, 0.6, 0.55, 5),
+                (others[1].id, 0.9, 0.4, 2),
+            ):
+                if child != first:
+                    session.add(StudentClassEnrollment(student_id=child, class_id=klass))
+                session.add(
+                    StudentConceptMastery(
+                        student_id=child,
+                        concept_id=concept.id,
+                        mastery_probability_concept=understanding,
+                        mastery_probability_reading=reading,
+                        practice_count=practice,
+                    )
+                )
+
+    asyncio.run(seed())
+    (row,) = asyncio.run(SqlAlchemyMasteryRepository(sessions).class_mastery(klass))
+    assert (row.student_count, row.reading_may_affect_count) == (3, 1)
+    body = ConceptMasteryAggregateResponse.from_aggregate(row).model_dump(by_alias=True)
+    assert body["readingMayAffectCount"] == 1 and body["readingMayAffect"] is True

@@ -15,6 +15,7 @@ from nevo.domain.mastery.entities import (
     ConceptMasteryAggregate,
     MasteryState,
 )
+from nevo.domain.mastery.thresholds import READING_GAP, READING_GAP_MIN_PRACTICE
 from nevo.mastery.engine import concept_seed_from_theta, reading_seed_from_wpm
 
 
@@ -157,6 +158,13 @@ class SqlAlchemyMasteryRepository:
                         func.count(StudentConceptMastery.student_id),
                         func.avg(StudentConceptMastery.mastery_probability_concept),
                         func.avg(StudentConceptMastery.mastery_probability_reading),
+                        # S137: the children S109's rule flags, counted in SQL.
+                        func.count(StudentConceptMastery.student_id).filter(
+                            StudentConceptMastery.practice_count >= READING_GAP_MIN_PRACTICE,
+                            StudentConceptMastery.mastery_probability_concept
+                            - StudentConceptMastery.mastery_probability_reading
+                            >= READING_GAP,
+                        ),
                     )
                     .outerjoin(Concept, Concept.id == StudentConceptMastery.concept_id)
                     .join(
@@ -270,15 +278,18 @@ def _state_from_record(
 
 
 def _aggregate_from_row(
-    row: tuple[UUID, str | None, int, float, float],
+    row: tuple[UUID, str | None, int, float, float]
+    | tuple[UUID, str | None, int, float, float, int],
 ) -> ConceptMasteryAggregate:
-    concept_id, concept_name, student_count, concept_avg, reading_avg = row
+    concept_id, concept_name, student_count, concept_avg, reading_avg = row[:5]
+    flagged = int(row[5]) if len(row) > 5 else 0
     return ConceptMasteryAggregate(
         concept_id=concept_id,
         concept_name=readable_concept_name(concept_name) or _fallback_concept_name(concept_id),
         student_count=student_count,
         mastery_probability_concept=round(float(concept_avg or 0), 6),
         mastery_probability_reading=round(float(reading_avg or 0), 6),
+        reading_may_affect_count=flagged,
     )
 
 

@@ -174,6 +174,13 @@ class ConceptMasteryAggregateResponse(BaseModel):
     student_count: int = Field(alias="studentCount")
     mastery_probability_concept: float = Field(alias="masteryProbabilityConcept")
     mastery_probability_reading: float = Field(alias="masteryProbabilityReading")
+    #: S137: children in this class whose results in the concept reading may
+    #: be affecting, by the same rule as each child's readingMayAffect (S109).
+    #: Counted on the class read; 0 on the school read.
+    reading_may_affect_count: int = Field(default=0, alias="readingMayAffectCount")
+    #: True when the count is at least one: the class card names the concept
+    #: whenever any child in it is flagged.
+    reading_may_affect: bool = Field(default=False, alias="readingMayAffect")
 
     @classmethod
     def from_aggregate(
@@ -186,6 +193,8 @@ class ConceptMasteryAggregateResponse(BaseModel):
             student_count=aggregate.student_count,
             mastery_probability_concept=aggregate.mastery_probability_concept,
             mastery_probability_reading=aggregate.mastery_probability_reading,
+            readingMayAffectCount=aggregate.reading_may_affect_count,
+            readingMayAffect=aggregate.reading_may_affect_count > 0,
         )
 
 

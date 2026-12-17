@@ -16,21 +16,14 @@ def test_the_me_line_has_no_teacher_in_it():
     assert "teacher" not in me_copy.ME_TRUSTED_ADULT_LINE
 
 
-def test_off_a_me_learner_gets_the_school_line(monkeypatch):
-    monkeypatch.setattr(me_copy, "ME_TRUSTED_ADULT_ON", False)
-    assert _message(individual=True)["message"] == LEARNER_LINES["trusted_adult"]
-
-
-def test_on_a_me_learner_gets_the_me_line_and_a_school_child_does_not(monkeypatch):
-    monkeypatch.setattr(me_copy, "ME_TRUSTED_ADULT_ON", True)
+def test_a_me_learner_gets_the_me_line_and_a_school_child_does_not():
     me = _message(individual=True)
     assert me["message"] == me_copy.ME_TRUSTED_ADULT_LINE
     assert me["reason"] == "trusted_adult"
     assert _message(individual=False)["message"] == LEARNER_LINES["trusted_adult"]
 
 
-def test_the_names_line_is_the_same_on_me(monkeypatch):
-    monkeypatch.setattr(me_copy, "ME_TRUSTED_ADULT_ON", True)
+def test_the_names_line_is_the_same_on_me():
     named = _message(individual=True, categories=("privacy_abuse",))
     assert named["reason"] == "names_person"
     assert named["message"] == LEARNER_LINES["names_person"]

@@ -195,8 +195,7 @@ def public_ai_error(
             # A /me learner has no teacher (nevo.notifications.me_copy).
             from nevo.notifications import me_copy
 
-            if me_copy.ME_TRUSTED_ADULT_ON:
-                detail["message"] = me_copy.ME_TRUSTED_ADULT_LINE
+            detail["message"] = me_copy.ME_TRUSTED_ADULT_LINE
     if isinstance(error, SafetyBlocked) and audience == "teacher":
         # Which of Lydia's two lines applies. She has one for a block that
         # names someone and one for everything else, and the 403 carried no

@@ -1487,16 +1487,23 @@ async def _record_extras(
             ConsentRecord.status == ConsentStatus.CONFIRMED,
         )
     )
+    from nevo.consent.repositories import parent_can_sign_in
+
     adder = aliased(User)
+    parent_user = aliased(User)
     guardians: dict[UUID, dict[str, object]] = {}
     if link_ids:
-        for link, added_by in await session.execute(
-            select(ParentLink, adder)
+        for link, added_by, parent in await session.execute(
+            select(ParentLink, adder, parent_user)
             .outerjoin(adder, adder.id == ParentLink.added_by_user_id)
+            .outerjoin(parent_user, parent_user.id == ParentLink.parent_id)
             .where(ParentLink.id.in_(link_ids))
         ):
             guardians[link.id] = {
                 "consented": consenting is not None and consenting == link.parent_id,
+                # S155: an account that sign-in would let in today. A guardian
+                # with an invited stub has accountCreated but not this.
+                "accountActive": parent_can_sign_in(parent),
                 "addedByUserId": link.added_by_user_id,
                 "addedByName": (
                     " ".join(p for p in (added_by.first_name, added_by.last_name) if p) or None

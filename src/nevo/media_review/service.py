@@ -19,7 +19,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import func, or_, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.ai_gateway.safety import POLICY_VERSION
@@ -33,10 +33,27 @@ WITHDRAWAL_UNDO_WINDOW = timedelta(hours=24)
 REVIEW_EXCLUDED_FAILURES = frozenset({"content_safety_blocked", "answer_revealing_content"})
 
 
-def reviewable_media():
+def reviewable_media() -> ColumnElement[bool]:
     return or_(
         DeferredLessonMedia.failure_code.is_(None),
         DeferredLessonMedia.failure_code.notin_(REVIEW_EXCLUDED_FAILURES),
+    )
+
+
+def listed_media() -> ColumnElement[bool]:
+    """S151: the review lists also show a picture safety refused, with its note.
+
+    It comes back as failed with no asset; the summary counts and the retry
+    and approve routes keep using reviewable_media(), so it is never counted,
+    retried or approved.
+    """
+
+    return or_(
+        reviewable_media(),
+        and_(
+            DeferredLessonMedia.kind == "image",
+            DeferredLessonMedia.failure_code == "content_safety_blocked",
+        ),
     )
 
 

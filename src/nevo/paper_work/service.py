@@ -11,6 +11,7 @@ kept in mind: nothing here should ever grow a path that persists an upload.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any, cast
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -66,7 +67,7 @@ async def _record_check_pass(
 
     The same record an online answer makes, marked here, so the comprehension
     gate, the help ladder and mastery treat it as they treat a correct
-    answer. The typed answers themselves are not kept: the attempt's answer
+    answer. The attempt does not repeat the typed answers: the attempt's answer
     names the paper-work evidence it rests on instead.
     """
 
@@ -171,8 +172,18 @@ async def submit_typed_paper_work(
     submitted_ids = [step_id for step_id, _ in steps]
     if submitted_ids != expected_ids:
         raise StepsOutOfOrder()
+    # S138: the teacher's read draws each step as the child wrote it, beside
+    # the expected line, so the mark keeps both. Typed text only, like an
+    # online answer; a photo is still never stored (ADR 0009).
+    expected_steps = cast(list[dict[str, Any]], expected)
     marks = [
-        {"stepId": step_id, "matched": answer_matches(answer, expected[index]) is True}
+        {
+            "stepId": step_id,
+            "matched": answer_matches(answer, expected_steps[index]) is True,
+            "written": str(answer),
+            "prompt": expected_steps[index].get("prompt"),
+            "expected": str(expected_steps[index].get("answerKey")),
+        }
         for index, (step_id, answer) in enumerate(steps)
     ]
     row = PaperWorkEvidence(

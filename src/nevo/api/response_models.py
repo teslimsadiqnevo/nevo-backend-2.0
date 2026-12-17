@@ -448,6 +448,9 @@ class StudentGuardianResponse(CamelResponse):
     consented: bool = False
     added_by_user_id: UUID | None = None
     added_by_name: str | None = None
+    #: S155: whether this guardian can sign in today (an active account, not
+    #: an invited stub). Say "account active" only when this is true.
+    account_active: bool = False
 
 
 class StudentClassPlacementResponse(CamelResponse):

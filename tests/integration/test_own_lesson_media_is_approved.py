@@ -156,3 +156,65 @@ def test_a_held_section_is_placed_after_the_section_it_followed(me):
     first, with_message, mismatched = asyncio.run(run())
     assert with_message == [{"afterSegmentId": str(first), "message": "Lydia's line."}]
     assert mismatched == [{"afterSegmentId": str(first)}]
+
+
+def test_a_picture_safety_refused_is_listed_with_its_note_but_never_counted(me):
+    """S151: the review's media lists show the refused picture, failed, with its note."""
+
+    from nevo.media_review.service import _view, listed_media, media_summary
+
+    _, _, sessions = me
+
+    async def run():
+        from nevo.api.product_auth import credential_hasher
+
+        seeded = await seed(
+            sessions,
+            SCENARIOS["team-1"].state,
+            hash_password=credential_hasher().hash_password,
+            now=datetime.now(UTC),
+            password="seeded-Password-1",
+        )
+        lesson_id = seeded.lessons["interest"]
+        async with sessions.begin() as session:
+            segments = list(
+                await session.scalars(
+                    select(LessonSegment)
+                    .where(LessonSegment.lesson_id == lesson_id)
+                    .order_by(LessonSegment.sequence_order)
+                    .limit(2)
+                )
+            )
+            for segment, code in zip(
+                segments, ("content_safety_blocked", "answer_revealing_content"), strict=True
+            ):
+                session.add(
+                    DeferredLessonMedia(
+                        lesson_id=lesson_id,
+                        segment_id=segment.id,
+                        requested_by=seeded.user_id,
+                        kind="image",
+                        status="failed",
+                        source_hash=source_hash(segment),
+                        payload={},
+                        failure_code=code,
+                    )
+                )
+        async with sessions() as session:
+            rows = list(
+                await session.execute(
+                    select(DeferredLessonMedia, LessonSegment)
+                    .join(LessonSegment, LessonSegment.id == DeferredLessonMedia.segment_id)
+                    .where(DeferredLessonMedia.lesson_id == lesson_id, listed_media())
+                )
+            )
+            summary = await media_summary(session, lesson_id)
+            return [_view(job, seg) for job, seg in rows], summary
+
+    items, summary = asyncio.run(run())
+    refused = [item for item in items if item.failure_code == "content_safety_blocked"]
+    assert len(refused) == 1
+    assert refused[0].status == "failed" and refused[0].asset is None
+    assert refused[0].review_notes[0]["code"] == "visual_blocked_by_safety"
+    assert not [item for item in items if item.failure_code == "answer_revealing_content"]
+    assert summary.images.failed == 0

@@ -1573,7 +1573,7 @@ async def review_complete_map(session: AsyncSession, lesson_ids: Collection[UUID
 
 async def _review_result(session: AsyncSession, lesson):
     from nevo.media_review.service import _view as media_view
-    from nevo.media_review.service import media_summary, reviewable_media
+    from nevo.media_review.service import listed_media, media_summary
 
     rows, segments, points, rewrites = await _review_material(session, lesson)
     guided_material, guided_views, pending_guided_count = _guided_steps_material(segments)
@@ -1593,13 +1593,13 @@ async def _review_result(session: AsyncSession, lesson):
     }
     approvals = {}
     # Left as a direct query (not a repositories.* call): it is a join against
-    # DeferredLessonMedia filtered by reviewable_media(), both owned by
+    # DeferredLessonMedia filtered by listed_media(), both owned by
     # nevo.api.deferred_media, so extracting it would mean reaching into that
     # module's own persistence rather than this one's.
     media_rows = await session.execute(
         select(DeferredLessonMedia, LessonSegment)
         .join(LessonSegment, LessonSegment.id == DeferredLessonMedia.segment_id)
-        .where(DeferredLessonMedia.lesson_id == lesson.id, reviewable_media())
+        .where(DeferredLessonMedia.lesson_id == lesson.id, listed_media())
         .order_by(LessonSegment.sequence_order, DeferredLessonMedia.kind)
     )
     result.media = LessonMediaResponse(

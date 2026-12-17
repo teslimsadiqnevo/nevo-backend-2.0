@@ -45,6 +45,11 @@ class TypedPaperWorkWrite(BaseModel):
 class PaperStepMark(CamelResponse):
     step_id: str
     matched: bool
+    #: S138: the step as the child typed it, the step's prompt, and the
+    #: expected answer. Null on work returned before 17 Dec.
+    written: str | None = None
+    prompt: str | None = None
+    expected: str | None = None
 
 
 class TypedPaperWorkResponse(CamelResponse):
@@ -166,8 +171,8 @@ async def teacher_returned_paper_work(
 ) -> list[TypedPaperWorkResponse]:
     """S113: a child's returned paper work on one lesson, for their teacher.
 
-    The marks per step, not the typed answers - those are never kept, and a
-    photo is never stored at all (ADR 0009).
+    The marks per step, each with what the child typed and the expected line
+    (S138). A photo is never stored at all (ADR 0009).
     """
 
     from nevo.api.product_common import require_teaching_access

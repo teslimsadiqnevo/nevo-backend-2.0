@@ -1537,3 +1537,22 @@ def test_s84_a_touch_screen_with_no_motor_timing_gets_the_motor_warm_up(runtime,
             return student.baseline_profile["motor_baselines"]
 
     assert "tablet_touch" in run(held())
+
+
+def test_a_session_that_opened_accepts_its_own_answers(runtime):
+    """S128: earlier ideas are checked at the open, never partway through."""
+
+    sitting = start(runtime)
+
+    async def change():
+        async with runtime.sessions.begin() as session:
+            prerequisite = Concept(
+                school_id=runtime.ids["school"], name="Equal groups", subject="Maths"
+            )
+            session.add(prerequisite)
+            await session.flush()
+            target = await session.get(Concept, runtime.ids["concept"])
+            target.prerequisite_ids = [str(prerequisite.id)]
+
+    run(change())
+    assert answer(runtime, sitting, 4).status_code == 201

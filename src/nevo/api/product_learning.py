@@ -2361,8 +2361,9 @@ async def save_lesson_question_attempt(
     current_key_version = marking_key_version(question)
     if payload.offline_marked and payload.marking_key_version != current_key_version:
         raise HTTPException(409, detail={"code": "offline_marking_key_changed"})
-    if question.get("conceptId"):
-        await ensure_prerequisites(session, actor.id, lesson.id, UUID(str(question["conceptId"])))
+    # S128: earlier ideas are checked once, when the session opens. A session
+    # that opened accepts its own answers and moves, so a child is never
+    # refused partway through a lesson they were let into.
     attempt_number = int(
         await session.scalar(
             select(func.coalesce(func.max(LessonQuestionAttempt.attempt_number), 0) + 1).where(
@@ -2921,15 +2922,7 @@ async def save_lesson_progress(
             _end_of_day() if payload.check_position is not None else None
         )
     progress.status = payload.status
-    if payload.status is LessonCompletionStatus.IN_PROGRESS:
-        target = await session.scalar(
-            select(LessonSegment).where(
-                LessonSegment.lesson_id == lesson_id,
-                LessonSegment.sequence_order == progress.segment_position + 1,
-            )
-        )
-        if target is not None and target.concept_id is not None:
-            await ensure_prerequisites(session, actor.id, lesson_id, target.concept_id)
+    # S128: no earlier-ideas check here; the session's open was the check.
     progress.started_at = progress.started_at or lesson_session.started_at
     lesson_session.exit_position = str(progress.segment_position)
     derived_result = await _derive_result_state(session, lesson_session.id)

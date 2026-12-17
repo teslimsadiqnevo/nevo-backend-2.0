@@ -149,6 +149,9 @@ def test_the_student_record_carries_enrolment_removal_and_guardians(me):
     assert second["relationship"] is None
     assert second["primaryContact"] is False
     assert second["lastActiveAt"] is None
+    # S155: only a guardian sign-in would let in today reads as active.
+    assert first["accountActive"] is True
+    assert second["accountActive"] is False
     # S102: deactivatedAt is its own field; a removed child has no "if removed
     # today" date; the school's period is sent for every child.
     assert body["deactivatedAt"].startswith("2026-11-29T12:00")
@@ -181,3 +184,87 @@ def test_the_student_record_carries_enrolment_removal_and_guardians(me):
 
     asyncio.run(reopen())
     assert asyncio.run(read()).json()["lessonsOpen"] is True
+
+
+def test_a_parent_reads_the_final_reports_shared_with_them(me):
+    """S155: finalised and shared only; a draft or a revoked share never shows."""
+
+    _, _, sessions = me
+    from datetime import date
+
+    from nevo.api.parents import parent_iep_reports
+    from nevo.db.models.account import School, User
+    from nevo.db.models.export import IepExport, IepExportShare
+
+    async def run():
+        async with sessions.begin() as session:
+            school = School(
+                name="S155",
+                school_code=uuid.uuid4().hex[:10].upper(),
+                school_url_slug=f"s155-{uuid.uuid4().hex[:8]}",
+            )
+            session.add(school)
+            await session.flush()
+
+            def person(role, first, **extra):
+                return User(
+                    school_id=school.id,
+                    role=role,
+                    status="active",
+                    auth_method="email_password",
+                    first_name=first,
+                    email=f"{first.lower()}-{uuid.uuid4().hex[:6]}@nevolearning-tests.com",
+                    **extra,
+                )
+
+            senco = person("senco_admin", "Ada", last_name="Obi")
+            parent = person("parent_guardian", "Ngozi")
+            child = User(
+                school_id=school.id,
+                role="student",
+                status="active",
+                auth_method="pin",
+                first_name="Kid",
+                login_identifier=f"NV-{uuid.uuid4().hex[:6]}",
+            )
+            session.add_all([senco, parent, child])
+            await session.flush()
+            exports = []
+            for state, share in (("final", "shared"), ("draft", "shared"), ("final", "revoked")):
+                export = IepExport(
+                    student_id=child.id,
+                    requested_by_user_id=senco.id,
+                    period_start=date(2026, 9, 1),
+                    period_end=date(2026, 12, 1),
+                    status=state,
+                    export_content=f"{state}-{share}",
+                    source_summary={},
+                    annotations=[],
+                    reviewed_by_user_id=senco.id if state == "final" else None,
+                    reviewed_at=datetime.now(UTC) if state == "final" else None,
+                )
+                session.add(export)
+                await session.flush()
+                session.add(
+                    IepExportShare(
+                        export_id=export.id,
+                        student_id=child.id,
+                        parent_id=parent.id,
+                        shared_by_user_id=senco.id,
+                        status=share,
+                    )
+                )
+                exports.append(export.id)
+            parent_id, child_id = parent.id, child.id
+
+        class Linked:
+            async def require_linked_child(self, **_):
+                return None
+
+        async with sessions() as session:
+            return exports, await parent_iep_reports(child_id, parent_id, session, Linked())
+
+    exports, reports = asyncio.run(run())
+    assert [item.export_id for item in reports] == [exports[0]]
+    assert reports[0].export_content == "final-shared"
+    assert reports[0].reviewed_by_name == "Ada Obi"

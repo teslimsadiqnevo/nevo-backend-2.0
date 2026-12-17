@@ -106,3 +106,20 @@ def test_a_typed_submission_that_needs_work_is_not_a_pass(runtime):
     assert response.json()["status"] == "needs_work"
     assert response.json()["countsAsCheckPass"] is False
     assert _attempts(runtime) == []
+
+
+def test_each_mark_keeps_the_childs_line_and_the_expected_one(runtime):
+    """S138: the teacher's read draws the step as written beside what was expected."""
+
+    sitting = start(runtime)
+
+    response = _typed(runtime, sitting, 4)
+
+    (mark,) = response.json()["marks"]
+    assert mark == {
+        "stepId": "s1",
+        "matched": False,
+        "written": "4",
+        "prompt": "Count the parts",
+        "expected": "5",
+    }

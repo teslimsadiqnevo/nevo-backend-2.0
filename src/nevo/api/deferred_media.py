@@ -29,8 +29,8 @@ from nevo.media_review.service import (
     _restore_unavailable_reason,
     _view,
     _withdraw,
+    listed_media,
     media_summary,
-    reviewable_media,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["learning product"])
@@ -374,7 +374,7 @@ async def lesson_media(lesson_id: UUID, principal: PrincipalDependency, session:
             LessonSegment,
             LessonSegment.id == DeferredLessonMedia.segment_id,
         )
-        .where(DeferredLessonMedia.lesson_id == lesson_id, reviewable_media())
+        .where(DeferredLessonMedia.lesson_id == lesson_id, listed_media())
         .order_by(
             LessonSegment.sequence_order,
             DeferredLessonMedia.kind,

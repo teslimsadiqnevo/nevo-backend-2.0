@@ -386,3 +386,70 @@ async def child_subject_progress(
             for row in progress.subjects
         ],
     )
+
+
+class ParentIepReport(CamelResponse):
+    """S155: one finalised IEP report a school shared with this parent."""
+
+    export_id: UUID
+    student_id: UUID
+    period_start: date
+    period_end: date
+    shared_at: datetime
+    reviewed_at: datetime | None = None
+    #: S93: who signed it off, by name; null if that account is gone.
+    reviewed_by_name: str | None = None
+    export_content: str
+
+
+@router.get("/parents/me/children/{student_id}/iep-reports", response_model=list[ParentIepReport])
+async def parent_iep_reports(
+    student_id: UUID,
+    parent_id: ParentDependency,
+    session: DatabaseSession,
+    service: ParentInsightDependency,
+) -> list[ParentIepReport]:
+    """S155: the finalised reports shared with this parent about this child.
+
+    Newest share first. A revoked share and a report that is not final are
+    never returned. The same document GET /exports/iep/{id} gives this parent.
+    """
+
+    from sqlalchemy import select
+    from sqlalchemy.orm import aliased
+
+    from nevo.db.models.account import User
+    from nevo.db.models.export import IepExport, IepExportShare
+    from nevo.domain.exports.vocabulary import IepExportShareStatus, IepExportStatus
+
+    await service.require_linked_child(parent_id=parent_id, student_id=student_id)
+    reviewer = aliased(User)
+    rows = await session.execute(
+        select(IepExport, IepExportShare.shared_at, reviewer)
+        .join(IepExportShare, IepExportShare.export_id == IepExport.id)
+        .outerjoin(reviewer, reviewer.id == IepExport.reviewed_by_user_id)
+        .where(
+            IepExportShare.parent_id == parent_id,
+            IepExportShare.student_id == student_id,
+            IepExportShare.status == IepExportShareStatus.SHARED,
+            IepExport.status == IepExportStatus.FINAL,
+        )
+        .order_by(IepExportShare.shared_at.desc())
+    )
+    return [
+        ParentIepReport(
+            export_id=export.id,
+            student_id=export.student_id,
+            period_start=export.period_start,
+            period_end=export.period_end,
+            shared_at=shared_at,
+            reviewed_at=export.reviewed_at,
+            reviewed_by_name=(
+                " ".join(p for p in (signer.first_name, signer.last_name) if p) or None
+                if signer is not None
+                else None
+            ),
+            export_content=export.export_content,
+        )
+        for export, shared_at, signer in rows
+    ]

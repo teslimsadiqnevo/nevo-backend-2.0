@@ -305,3 +305,15 @@ def hard_refusal_message(*, category: str | None, page: int | None) -> str | Non
         "themselves and keep it from an adult, and that isn't something Nevo will teach."
     )
     return f"{message} {HARD_REFUSAL_CONTACT}" if CONTACT_CLAUSE_ON else message
+
+
+#: The safety check held a /me learner's question (content_safety_blocked,
+#: reason trusted_adult). The school line sends a child to "your teacher or
+#: someone at home"; a /me learner has no teacher on Nevo, and may be an adult.
+#: DRAFT, 17 Dec, for Lydia. Off until she approves it: while off, /me gets
+#: the school line unchanged.
+ME_TRUSTED_ADULT_ON = False
+ME_TRUSTED_ADULT_LINE = (
+    "I can't help with this one. If something is worrying you, please talk to "
+    "someone you trust, like a family member or a close friend."
+)

@@ -246,7 +246,9 @@ async def ask(
     except AskNevoDailyLimitError as limit:
         raise _limit_reached(plan) from limit
     except AiGatewayError as error:
-        raise public_ai_error(error, audience="learner", about="question") from error
+        raise public_ai_error(
+            error, audience="learner", about="question", individual=True
+        ) from error
     structured = structure_answer(result.answer)
     after = await ask_plan(session, user)
     return MeAskResponse(

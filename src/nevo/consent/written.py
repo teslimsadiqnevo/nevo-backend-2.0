@@ -120,20 +120,12 @@ async def student_for_consent(session: AsyncSession, actor: User, student_id: UU
     return student
 
 
-def _storage() -> SupabaseStorage:
-    from nevo.audio.config import AudioSettings
+def _storage() -> SupabaseStorage | None:
+    # Never the public media bucket: this is a photograph of a signed form
+    # carrying a parent's name and signature.
+    from nevo.storage.wiring import build_consent_storage
 
-    settings = AudioSettings()
-    key = settings.supabase_service_role_key
-    return SupabaseStorage(
-        base_url=str(settings.supabase_url) if settings.supabase_url else None,
-        service_role_key=key.get_secret_value() if key else None,
-        bucket=settings.supabase_storage_bucket,
-        # Never public: this is a photograph of a signed form carrying a
-        # parent's name and signature.
-        public=False,
-        signed_url_ttl_seconds=settings.supabase_signed_url_ttl_seconds,
-    )
+    return build_consent_storage()
 
 
 async def store_evidence(
@@ -146,7 +138,7 @@ async def store_evidence(
     if len(raw) > MAX_EVIDENCE_BYTES:
         raise EvidenceTooLarge()
     storage = _storage()
-    if not storage.configured:
+    if storage is None or not storage.configured:
         # The record is worth keeping even where the photograph cannot be:
         # refusing would lose the consent as well as the evidence.
         return None

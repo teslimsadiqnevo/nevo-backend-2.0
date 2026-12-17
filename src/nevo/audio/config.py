@@ -53,6 +53,12 @@ class AudioSettings(BaseSettings):
         default=True,
         validation_alias="SUPABASE_STORAGE_PUBLIC",
     )
+    #: Photographs of signed consent forms go here, never with lesson media.
+    #: The bucket must be private in Supabase; see build_consent_storage.
+    consent_storage_bucket: str | None = Field(
+        default=None,
+        validation_alias="CONSENT_STORAGE_BUCKET",
+    )
     supabase_signed_url_ttl_seconds: int = Field(
         default=604_800,
         validation_alias="SUPABASE_SIGNED_URL_TTL_SECONDS",

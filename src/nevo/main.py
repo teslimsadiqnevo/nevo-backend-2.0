@@ -333,11 +333,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         sessions,
         delivery=app.state.email_delivery,
     )
-    from nevo.storage.wiring import build_supabase_storage
+    from nevo.storage.wiring import build_consent_storage, build_supabase_storage
 
     app.state.retention_service = RetentionService(
         sessions,
         storage=build_supabase_storage(),
+        consent_storage=build_consent_storage(),
         receipt_key=auth_settings.auth_session_pepper.get_secret_value(),
     )
     app.state.scheduled_job_runner = ScheduledJobRunner(

@@ -74,7 +74,9 @@ class SqlAlchemyRetentionRepository:
                 session.add(job)
         return True
 
-    async def finalize_purge(self, student_id: UUID, now: datetime, storage) -> bool:
+    async def finalize_purge(
+        self, student_id: UUID, now: datetime, storage, *, consent_storage=None
+    ) -> bool:
         async with self._sessions.begin() as session:
             student = await session.get(User, student_id, with_for_update=True)
             if student.retention_purged_at or student.retention_due_at > now:
@@ -86,7 +88,11 @@ class SqlAlchemyRetentionRepository:
             )
             paths = set(job.object_paths or [])
             paths.update(await storage.list_paths(f"images/profiles/{student_id}"))
-            paths.update(await storage.list_paths(f"consent/written/{student_id}"))
+            # Consent forms live in their own private bucket. Any written before
+            # it existed sat with the media, so both are cleared.
+            consent_stores = [storage] + ([consent_storage] if consent_storage else [])
+            for store in consent_stores:
+                paths.update(await store.list_paths(f"consent/written/{student_id}"))
             image_path = (student.preferences or {}).get("profileImagePath")
             if isinstance(image_path, str) and image_path.startswith(
                 f"images/profiles/{student_id}/"
@@ -110,7 +116,11 @@ class SqlAlchemyRetentionRepository:
                     )
                 ):
                     raise RuntimeError("Retention object ownership could not be established")
-                await storage.delete(path)
+                if path.startswith(f"consent/written/{student_id}/"):
+                    for store in consent_stores:
+                        await store.delete(path)
+                else:
+                    await storage.delete(path)
             counts = await delete_learner_records(session, student)
             clear_identity(student, now)
             job.status, job.error_code, job.completed_at = "completed", None, now

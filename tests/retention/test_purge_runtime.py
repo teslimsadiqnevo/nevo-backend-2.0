@@ -143,7 +143,13 @@ def test_real_purge_is_isolated_retryable_and_cannot_be_recreated(fail_first):
                         LearnerProfileHistory.learner_id == child_id
                     )
                 )
-        service = RetentionService(sessions, storage=storage, receipt_key="test-audit-key")
+        consent_storage = Storage()
+        service = RetentionService(
+            sessions,
+            storage=storage,
+            receipt_key="test-audit-key",
+            consent_storage=consent_storage,
+        )
         if fail_first:
             result = await service.sweep(now=now)
             assert result.failed >= 1
@@ -211,6 +217,12 @@ def test_real_purge_is_isolated_retryable_and_cannot_be_recreated(fail_first):
                 == 1
             )
         assert len(storage.deleted) >= 2
+        # A consent form is cleared from its private bucket, and from the
+        # media bucket where any written before that bucket existed sat.
+        form = f"consent/written/{child_id}/proof.pdf"
+        assert form in consent_storage.deleted
+        assert form in storage.deleted
+        assert not any(path.startswith("images/") for path in consent_storage.deleted)
         with pytest.raises(IntegrityError, match="learner_retention_purged"):
             async with sessions.begin() as session:
                 session.add(

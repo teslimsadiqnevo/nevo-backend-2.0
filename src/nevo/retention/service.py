@@ -32,10 +32,17 @@ class RetentionService:
     """
 
     def __init__(
-        self, sessions: async_sessionmaker[AsyncSession], *, storage=None, receipt_key=None
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        *,
+        storage=None,
+        receipt_key=None,
+        consent_storage=None,
     ) -> None:
         self._sessions = sessions
         self._storage = storage
+        #: The private bucket consent-form photographs are kept in.
+        self._consent_storage = consent_storage
         self._receipt_key = receipt_key
         self._repository = SqlAlchemyRetentionRepository(sessions)
 
@@ -75,7 +82,9 @@ class RetentionService:
             return False
         if self._storage is None or not self._storage.configured:
             raise RuntimeError("Retention storage is unavailable")
-        return await self._repository.finalize_purge(student_id, now, self._storage)
+        return await self._repository.finalize_purge(
+            student_id, now, self._storage, consent_storage=self._consent_storage
+        )
 
     async def _sweep_chats(self, now: datetime) -> int:
         removed = 0

@@ -257,36 +257,33 @@ def lapsed_paragraphs(*, first_name: str | None) -> list[str]:
 
 # -- Lessons -----------------------------------------------------------------
 
-#: ME-K28, Lydia's M31: the "send it to us" clauses stay only while
-#: support@nevolearning.com is read. Off until it is; turning this on puts
-#: both sentences back exactly as she wrote them.
-CONTACT_CLAUSE_ON = False
+#: ME-K28 / ME-K39: the "send it to us" clauses. Lydia confirmed on 16 Dec
+#: that support@nevolearning.com is read from the day /me opens, so both
+#: sentences are as she wrote them, always.
 
 #: A /me learner's own upload that could not be prepared. Replaces the
 #: teacher-facing failure text, which assumes a teacher and a review.
-COULD_NOT_PREPARE_WITH_CONTACT = (
+COULD_NOT_PREPARE = (
     "Nevo could not prepare this one. Try uploading it again, and if it still does "
     "not work, send it to us and we will look at it."
 )
-COULD_NOT_PREPARE_WITHOUT_CONTACT = "Nevo could not prepare this one. Try uploading it again."
-COULD_NOT_PREPARE = (
-    COULD_NOT_PREPARE_WITH_CONTACT if CONTACT_CLAUSE_ON else COULD_NOT_PREPARE_WITHOUT_CONTACT
-)
 
-#: The last sentence of the hard-tier refusal, kept apart so it can go.
+#: The last sentence of the hard-tier refusal.
 HARD_REFUSAL_CONTACT = "If you think that's wrong, send it to us and we'll look at it."
+_HARD_REFUSAL_END = "that isn't something Nevo will teach."
 
 
-def without_contact_clause(message: str | None) -> str | None:
-    """ME-K28: a stored refusal, as it reads with the switch as it is now.
+def with_contact_clause(message: str | None) -> str | None:
+    """A stored refusal, with its contact sentence.
 
-    Refusals are stored when the lesson is prepared, so one stored while the
-    clause was on still carries it; this takes it off at the time it is sent.
+    Refusals are stored when the lesson is prepared; ones stored between
+    13 and 17 Dec, while the clause was held back, were stored without it.
+    This puts it back on the one refusal that carries it, when it is sent.
     """
 
-    if message is None or CONTACT_CLAUSE_ON:
+    if message is None or not message.endswith(_HARD_REFUSAL_END):
         return message
-    return message.removesuffix(" " + HARD_REFUSAL_CONTACT).removesuffix(HARD_REFUSAL_CONTACT)
+    return f"{message} {HARD_REFUSAL_CONTACT}"
 
 
 def hard_refusal_message(*, category: str | None, page: int | None) -> str | None:
@@ -304,7 +301,7 @@ def hard_refusal_message(*, category: str | None, page: int | None) -> str | Non
         f"Nevo can't teach this one. The passage on page {page} tells a reader to harm "
         "themselves and keep it from an adult, and that isn't something Nevo will teach."
     )
-    return f"{message} {HARD_REFUSAL_CONTACT}" if CONTACT_CLAUSE_ON else message
+    return f"{message} {HARD_REFUSAL_CONTACT}"
 
 
 #: The safety check held a /me learner's question (content_safety_blocked,

@@ -46,6 +46,7 @@ def test_with_no_history_it_says_three_minutes_and_counts_down(monkeypatch):
     _with_history(monkeypatch, [])
     fresh = _estimate(_job())
     assert (fresh.total_seconds, fresh.seconds_remaining, fresh.based_on) == (180, 180, 0)
+    assert fresh.same_kind is False and fresh.as_response()["sameKind"] is False
     later = _estimate(_job(ago=60))
     assert later.seconds_remaining == 120 and not later.running_long
 
@@ -56,12 +57,15 @@ def test_it_learns_the_kind_at_the_75th_percentile(monkeypatch):
     estimate = _estimate(_job())
     assert estimate.total_seconds == 200  # 75% of past PDFs finished inside this
     assert estimate.based_on == 6
+    assert estimate.same_kind is True
 
 
 def test_a_kind_with_too_few_uploads_learns_from_every_kind(monkeypatch):
     _with_history(monkeypatch, [_Past("docx", 900, {}), *[_Past("pdf", 100, {}) for _ in range(5)]])
     estimate = _estimate(_job(filename="essay.docx"))
     assert estimate.based_on == 6 and estimate.total_seconds == 100
+    # Pooled from every kind: not a figure for this kind (ME-K40).
+    assert estimate.same_kind is False
 
 
 def test_past_the_estimate_it_runs_long_at_zero_never_below(monkeypatch):

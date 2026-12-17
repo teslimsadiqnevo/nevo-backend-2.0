@@ -215,7 +215,9 @@ def public_ai_error(
         if error.event_id is not None:
             detail["safetyEventId"] = str(error.event_id)
             detail["reasonCategory"] = error.categories[0] if error.categories else "unspecified"
-            if error.disposition == "hold":
+            # S133: the held wording is about lesson sections; a held
+            # report draft or question keeps its own line.
+            if error.disposition == "hold" and about == "lesson":
                 detail["message"] = (
                     "This lesson content is held for safety review. "
                     "Other sections have not been changed."

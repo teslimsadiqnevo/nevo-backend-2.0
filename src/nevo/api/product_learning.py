@@ -99,6 +99,7 @@ from nevo.content_parsing.concept_names import readable_concept_name
 from nevo.content_parsing.failures import (
     UploadReasonCode,
     failure_code,
+    for_reply,
 )
 from nevo.content_parsing.modules import delivery_modules, no_modules_reason
 from nevo.content_parsing.upload_reuse import (
@@ -169,7 +170,7 @@ from nevo.intelligence.session_delivery import delivery_snapshot
 from nevo.learner_profiles.post_lesson_worker import enqueue_post_lesson
 from nevo.learning_support.grants import holds_learning_support
 from nevo.me.usage import UploadRefused, require_upload_allowed
-from nevo.notifications.me_copy import COULD_NOT_PREPARE, without_contact_clause
+from nevo.notifications.me_copy import COULD_NOT_PREPARE, with_contact_clause
 from nevo.sso.service import SsoService
 
 logger = logging.getLogger(__name__)
@@ -597,7 +598,7 @@ def _lesson_summary(
         "createdById": str(lesson.created_by_user_id) if lesson.created_by_user_id else None,
         "createdByName": (author_names or {}).get(lesson.created_by_user_id),
         "unapprovedSegmentCount": unapproved_segment_count,
-        "failureReason": lesson.failure_reason,
+        "failureReason": for_reply(lesson.failure_reason, lesson.incident_id),
         "incidentId": lesson.incident_id,
         "createdAt": lesson.created_at,
     }
@@ -1468,7 +1469,7 @@ async def _with_safety_passages(
                     "pages": pages,
                     "category": note.get("reasonCategory"),
                     **(
-                        {"message": without_contact_clause(str(note["message"]))}
+                        {"message": with_contact_clause(str(note["message"]))}
                         if note.get("message")
                         else {}
                     ),
@@ -1526,7 +1527,7 @@ async def _held_sections(
     ]
     messages = (
         [
-            without_contact_clause(note.get("message"))
+            with_contact_clause(note.get("message"))
             if note.get("code") == "lesson_text_refused_hard"
             else None
             for note in holds
@@ -3173,13 +3174,36 @@ async def student_dashboard(
 
     ready = set(ONBOARDING_MODULES).issubset(onboarding_modules(actor.baseline_profile or {}))
     work = await next_work(session, actor) if ready else None
+    # S147: a lesson part-way (any lesson, a library one included) is work
+    # left, as "Pick up where you left off" shows it; and on /me, so is one
+    # of the learner's own lessons not opened yet, which next_work reaches
+    # only through its concepts.
+    unfinished = any(item.status == "in_progress" for item in progress)
+    if individual and not unfinished:
+        from nevo.intelligence.learner_scope import available_lesson_ids
+
+        unfinished = (
+            await session.scalar(
+                available_lesson_ids(actor, datetime.now(UTC))
+                .where(
+                    ~select(LessonProgress.id)
+                    .where(
+                        LessonProgress.student_id == actor.id,
+                        LessonProgress.lesson_id == Lesson.id,
+                    )
+                    .exists()
+                )
+                .limit(1)
+            )
+            is not None
+        )
     body = {
         "onboardingComplete": ready,
         "nextWork": work,
         # S85 (SCRUM-146, Lydia 21 Oct): the server says when there is
         # nothing to do. Onboarding done, nothing assigned left, and nothing
         # Nevo would choose next, review included.
-        "caughtUp": ready and not due and work is None,
+        "caughtUp": ready and not due and work is None and not unfinished,
         "student": {
             "id": str(actor.id),
             "firstName": actor.first_name,
@@ -3729,7 +3753,7 @@ def _failure_for(actor: User, job: UploadJob) -> str | None:
 
     if job.failure_reason and is_individual(actor):
         return COULD_NOT_PREPARE
-    return job.failure_reason
+    return for_reply(job.failure_reason, job.incident_id)
 
 
 def _owns_upload(actor: User, job: UploadJob | None) -> bool:

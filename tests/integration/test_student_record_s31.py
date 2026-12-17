@@ -155,3 +155,29 @@ def test_the_student_record_carries_enrolment_removal_and_guardians(me):
     assert body["deletionDueIfRemovedToday"] is None
     assert body["retentionDays"] == 180
     assert body["classes"] == []
+    # S154: a removed child's lessons are not open.
+    assert body["lessonsOpen"] is False
+
+    async def reopen():
+        from sqlalchemy import update
+
+        from nevo.db.models.account import ConsentRecord, User
+
+        async with sessions.begin() as session:
+            child = await session.get(User, child_id)
+            child.status = "active"
+            child.deactivated_at = child.purpose_ended_at = None
+            await session.execute(
+                update(ConsentRecord)
+                .where(ConsentRecord.subject_user_id == child_id)
+                .values(
+                    status="confirmed",
+                    confirmation_source="school",
+                    confirmed_by_admin_id=admin_id,
+                    confirmed_via="verbal",
+                    confirmed_at=seen,
+                )
+            )
+
+    asyncio.run(reopen())
+    assert asyncio.run(read()).json()["lessonsOpen"] is True

@@ -197,6 +197,27 @@ def failure_reason(error: BaseException | str) -> str:
     return GENERIC_FAILURE
 
 
+_QUOTE_REFERENCE = (" and quote the reference below", "and quote the reference below")
+
+
+def for_reply(reason: str | None, incident_id: str | None) -> str | None:
+    """S134: the failure sentence as sent beside its reference, or without one.
+
+    The screen draws "Reference {code}" only when the reply carries an
+    incident id, so a sentence asking for "the reference below" with none
+    there promises something the teacher cannot find. Every failure written
+    today has one; this covers any that does not.
+    """
+
+    if reason is None or incident_id:
+        return reason
+    for phrase in _QUOTE_REFERENCE:
+        reason = reason.replace(phrase, "")
+    return reason.replace(
+        " - we have been told, and the reference below finds it.", " - we have been told."
+    )
+
+
 def new_incident() -> str:
     """The reference a failure is quoted by.
 

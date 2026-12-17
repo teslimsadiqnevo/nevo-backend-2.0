@@ -75,6 +75,10 @@ class TimeEstimate:
     running_long: bool
     #: How many past uploads the figure comes from; 0 means the default.
     based_on: int
+    #: ME-K40, Lydia's L189: True only when the figure comes from uploads of
+    #: this same kind. A pooled or default figure is False; screens show the
+    #: time only when it is True.
+    same_kind: bool = False
 
     def as_response(self) -> dict[str, Any]:
         return {
@@ -82,6 +86,7 @@ class TimeEstimate:
             "secondsRemaining": self.seconds_remaining,
             "runningLong": self.running_long,
             "basedOn": self.based_on,
+            "sameKind": self.same_kind,
         }
 
 
@@ -159,6 +164,7 @@ async def estimate(
         seconds_remaining=left,
         running_long=left == 0,
         based_on=based_on,
+        same_kind=pool is same and based_on > 0,
     )
 
 

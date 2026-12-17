@@ -348,6 +348,11 @@ class StudentEnroll(BaseModel):
     #: on should not be stored. That was wrong: consent gates activation, so
     #: the address has a purpose the moment it is entered.
     parent_email: EmailStr | None = Field(default=None, alias="parentEmail")
+    #: S156 (AO-038): optional, as D24b asks for them. Kept on the parent
+    #: link the way the roster import keeps them; the parent can still
+    #: correct them on the consent screen (Lydia's L115).
+    parent_first_name: str | None = Field(default=None, max_length=100, alias="parentFirstName")
+    parent_last_name: str | None = Field(default=None, max_length=100, alias="parentLastName")
 
     @field_validator("date_of_birth")
     @classmethod
@@ -1266,6 +1271,11 @@ async def enroll_student(
         actor=actor,
         student_id=result.student_id,
         parent_email=request_entity.parent_email,
+        parent_name=" ".join(
+            part.strip()
+            for part in (payload.parent_first_name, payload.parent_last_name)
+            if part and part.strip()
+        ),
     )
     return {
         "id": str(result.student_id),
@@ -1280,6 +1290,7 @@ async def _ask_this_parent_now(
     actor: User,
     student_id: UUID,
     parent_email: str | None,
+    parent_name: str = "",
 ) -> bool:
     """Send the parent's consent request as part of adding the child.
 
@@ -1313,11 +1324,10 @@ async def _ask_this_parent_now(
         await service.request_parent_consent(
             ConsentActor(user_id=actor.id, school_id=actor.school_id),
             student_id=student_id,
-            # The parent supplies their own name when they answer. Theirs is
-            # the version the consent record should hold, and asking a
-            # proprietor to find it first is what kept the field off the
-            # screen.
-            parent_name="",
+            # Optional (S156): the parent supplies their own name when they
+            # answer, and theirs is what the consent record holds. A name the
+            # school gave is kept on the link, as the import does, until then.
+            parent_name=parent_name,
             parent_contact=parent_email,
             contact_method=ParentContactMethod.EMAIL,
             consent_types=DEFAULT_REQUESTED_CONSENT,
@@ -1423,7 +1433,31 @@ async def student_detail(
         "classIds": [str(item) for item in student.class_ids],
         "firstUse": student.first_use,
         "consent": consent.get(student.id, empty_consent_summary()),
+        # S154: the parent read's rule (S12, S80), so both say the same.
+        "lessonsOpen": await _lessons_open(session, record),
     }
+
+
+async def _lessons_open(session: AsyncSession, record: User | None) -> bool:
+    """Whether this child's lessons open: an active account with learning
+    consent confirmed, as the parent read and the lesson gate have it."""
+
+    from nevo.db.models.account import ConsentRecord
+    from nevo.domain.accounts.vocabulary import ConsentStatus
+    from nevo.domain.consent.vocabulary import REQUIRED_LEARNING_CONSENT
+
+    if record is None or record.status is not UserStatus.ACTIVE:
+        return False
+    confirmed = await session.scalar(
+        select(ConsentRecord.id)
+        .where(
+            ConsentRecord.subject_user_id == record.id,
+            ConsentRecord.consent_type == REQUIRED_LEARNING_CONSENT,
+            ConsentRecord.status == ConsentStatus.CONFIRMED,
+        )
+        .limit(1)
+    )
+    return confirmed is not None
 
 
 async def _record_extras(

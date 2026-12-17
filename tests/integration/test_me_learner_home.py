@@ -212,3 +212,50 @@ def test_me_k34_a_lesson_under_way_says_how_far_through_it_is(me):
     listed = {item["id"]: item for item in client.get("/api/v1/lessons", headers=auth).json()}
     assert listed[str(lessons["mine"])]["progress"]["segmentPosition"] == 2
     assert listed[str(lessons["draft"])]["progress"]["segmentPosition"] is None
+
+
+def test_s147_not_caught_up_while_a_lesson_is_unopened_or_part_way(me, monkeypatch):
+    from uuid import uuid4
+
+    from nevo.db.models.product import LessonProgress
+    from nevo.intelligence import learning_runtime, progression
+
+    client, mailer, sessions = me
+    email, auth = _signed_in(client, mailer)
+    owner_id, lessons, _ = _seed_lessons(sessions, email)
+    # Isolate the rule: onboarding done and nothing Nevo would choose next.
+    monkeypatch.setattr(
+        learning_runtime, "onboarding_modules", lambda _: set(learning_runtime.ONBOARDING_MODULES)
+    )
+
+    async def nothing_next(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(progression, "next_work", nothing_next)
+
+    def caught_up():
+        return client.get("/api/v1/students/me/dashboard", headers=auth).json()["caughtUp"]
+
+    # Their own lesson, never opened.
+    assert caught_up() is False
+
+    async def progress(status):
+        async with sessions.begin() as session:
+            session.add(
+                LessonProgress(
+                    id=uuid4(), student_id=owner_id, lesson_id=lessons["mine"], status=status
+                )
+            )
+
+    asyncio.run(progress("in_progress"))
+    assert caught_up() is False
+
+    async def finish():
+        async with sessions.begin() as session:
+            row = await session.scalar(
+                select(LessonProgress).where(LessonProgress.student_id == owner_id)
+            )
+            row.status = "completed"
+
+    asyncio.run(finish())
+    assert caught_up() is True

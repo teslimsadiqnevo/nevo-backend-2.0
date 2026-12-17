@@ -656,7 +656,7 @@ def test_s108_s112_s113_s123_teacher_reads(me):  # noqa: F811
     recommendations = _call(teacher, "GET", f"/api/v1/classes/{klass}/recommendations")
     assert recommendations.status_code == 200, recommendations.text
     row = recommendations.json()[0]
-    assert row["studentFirstName"] == "Tunde"
+    assert row["studentFirstName"] == "Tunde" and row["studentLastName"] == "Ade"
     assert row["action"] == {
         "kind": "open_profile",
         "label": "Open Tunde's profile",
@@ -667,8 +667,76 @@ def test_s108_s112_s113_s123_teacher_reads(me):  # noqa: F811
     attention = _call(teacher, "GET", f"/api/v1/classes/{klass}/attention")
     assert attention.status_code == 200, attention.text
     assert attention.json() == [
-        {"studentId": str(child), "firstName": "Tunde", "lastName": "Ade", "attention": None}
+        {
+            "studentId": str(child),
+            "firstName": "Tunde",
+            "lastName": "Ade",
+            "attention": None,
+            "lessonId": None,
+            "lessonTitle": None,
+            "segmentTitle": None,
+        }
     ]
+
+    # S139: away in a lesson, the row says which lesson and which part.
+    async def away_in_a_lesson():
+        from datetime import timedelta
+
+        from nevo.db.models.content import ContentParseRun, Lesson, LessonSegment
+        from nevo.db.models.signal_event import LessonSession
+        from nevo.domain.intelligence.vocabulary import ContentModality, LessonContentType
+
+        async with sessions.begin() as session:
+            school_id = (await session.get(User, holder)).school_id
+            lesson = Lesson(
+                school_id=school_id,
+                created_by_user_id=plain,
+                title="Fractions",
+                source_type="pdf",
+                status="completed",
+            )
+            session.add(lesson)
+            await session.flush()
+            run = ContentParseRun(
+                lesson_id=lesson.id, requested_by_user_id=plain, source_type="pdf"
+            )
+            session.add(run)
+            await session.flush()
+            part = LessonSegment(
+                lesson_id=lesson.id,
+                parse_run_id=run.id,
+                segment_key="halves",
+                sequence_order=1,
+                content_type=LessonContentType.EXPLANATORY_TEXT,
+                title="Halves and quarters",
+                body="A half is two quarters.",
+                available_modalities=[ContentModality.TEXT],
+            )
+            session.add(part)
+            await session.flush()
+            now = datetime.now(UTC)
+            session.add(
+                LessonSession(
+                    id=uuid.uuid4(),
+                    student_id=child,
+                    lesson_id=lesson.id,
+                    session_type="lesson",
+                    started_at=now - timedelta(minutes=10),
+                    delivery_state={
+                        "attention": {
+                            "open": {"segmentId": str(part.id), "awayAt": now.isoformat()}
+                        }
+                    },
+                )
+            )
+            return lesson.id
+
+    lesson_id = asyncio.run(away_in_a_lesson())
+    row = _call(teacher, "GET", f"/api/v1/classes/{klass}/attention").json()[0]
+    assert row["attention"]["state"] == "away"
+    assert row["lessonId"] == str(lesson_id)
+    assert row["lessonTitle"] == "Fractions"
+    assert row["segmentTitle"] == "Halves and quarters"
 
     # S113: the teacher read of returned work, and the note write.
     lesson = uuid.uuid4()
@@ -766,3 +834,72 @@ def test_s99_notifications_filter_by_category_and_settings_show_each_roles_switc
     ]
     assert all(row["inApp"] and row["email"] for row in mine.json())
     assert _call(settings, "GET", "/api/v1/notification-preferences?scope=all").json() == []
+
+
+def test_s136_checks_resolved_before_the_release_count_as_seen(me):  # noqa: F811
+    import importlib.util
+    from datetime import UTC, datetime
+    from pathlib import Path
+
+    from nevo.db.models.account import School, User
+    from nevo.db.models.consent_assurance import AgeCheck
+    from nevo.domain.consent.vocabulary import AgeCheckState
+
+    path = Path("alembic/versions/20261217_0189_age_checks_seen_before_release.py")
+    spec = importlib.util.spec_from_file_location("migration_0189", path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    _, _, sessions = me
+    tag = uuid.uuid4().hex[:6]
+    before = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
+    after = datetime(2026, 12, 14, 10, 0, tzinfo=UTC)
+
+    async def run():
+        async with sessions.begin() as session:
+            school = School(
+                name="S136",
+                school_code=uuid.uuid4().hex[:10].upper(),
+                school_url_slug=f"s136-{tag}",
+            )
+            session.add(school)
+            await session.flush()
+            admin = User(
+                school_id=school.id,
+                role="senco_admin",
+                status="active",
+                auth_method="email_password",
+                email=f"a136-{tag}@nevolearning-tests.com",
+            )
+            children = [
+                User(school_id=school.id, role="student", status="active", auth_method="pin")
+                for _ in range(3)
+            ]
+            session.add_all([admin, *children])
+            await session.flush()
+            checks = [
+                AgeCheck(
+                    school_id=school.id,
+                    student_id=children[0].id,
+                    state=AgeCheckState.RESOLVED,
+                    resolved_at=before,
+                    resolved_by_user_id=admin.id,
+                ),
+                AgeCheck(
+                    school_id=school.id,
+                    student_id=children[1].id,
+                    state=AgeCheckState.RESOLVED,
+                    resolved_at=after,
+                    resolved_by_user_id=admin.id,
+                ),
+                AgeCheck(school_id=school.id, student_id=children[2].id),
+            ]
+            session.add_all(checks)
+            await session.flush()
+            await session.execute(migration.BACKFILL)
+            ids = [check.id for check in checks]
+        async with sessions() as session:
+            return [(await session.get(AgeCheck, item)).seen_at for item in ids]
+
+    old, new, open_check = asyncio.run(run())
+    assert old == before
+    assert new is None and open_check is None

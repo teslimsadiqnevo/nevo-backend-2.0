@@ -3518,10 +3518,19 @@ async def recommendations_alias(
     await require_teaching_access(session, principal, student_id)
     rows = await attention_flags.recent_recommendations(student_id=student_id, limit=20)
     learner = await session.get(User, student_id)
-    return [_recommendation(item, learner.first_name if learner else None) for item in rows]
+    return [
+        _recommendation(
+            item,
+            learner.first_name if learner else None,
+            learner.last_name if learner else None,
+        )
+        for item in rows
+    ]
 
 
-def _recommendation(item: Any, first_name: str | None) -> dict[str, object]:
+def _recommendation(
+    item: Any, first_name: str | None, last_name: str | None = None
+) -> dict[str, object]:
     """One recommendation, with the action it leads to (S108)."""
 
     action = (
@@ -3541,6 +3550,8 @@ def _recommendation(item: Any, first_name: str | None) -> dict[str, object]:
         "id": str(item.id),
         "studentId": str(item.student_id),
         "studentFirstName": first_name,
+        # S150: two children in a class can share a first name.
+        "studentLastName": last_name,
         "lessonId": str(item.lesson_id) if item.lesson_id else None,
         "recommendationText": item.recommendation_text,
         "generatedAt": item.generated_at.isoformat(),
@@ -3573,7 +3584,7 @@ async def class_recommendations(
     rows: list[dict[str, object]] = []
     for child in children:
         for item in await attention_flags.recent_recommendations(student_id=child.id, limit=5):
-            rows.append(_recommendation(item, child.first_name))
+            rows.append(_recommendation(item, child.first_name, child.last_name))
     rows.sort(key=lambda row: str(row["generatedAt"]), reverse=True)
     return rows
 

@@ -301,6 +301,15 @@ class InvoiceResponse(BaseModel):
         ),
         examples=[Decimal("7.50")],
     )
+    school_name_at_issue: str | None = Field(
+        default=None,
+        alias="schoolNameAtIssue",
+        description=(
+            "S143: the school's name as this invoice was issued, as its PDF "
+            "shows it. Null on invoices issued before it was recorded, whose "
+            "PDF names the school as it is now."
+        ),
+    )
     days_overdue: int = Field(default=0, alias="daysOverdue")
     outstanding_count: int = Field(default=0, alias="outstandingCount")
     outstanding_total: Decimal = Field(default=Decimal("0"), alias="outstandingTotal")
@@ -333,6 +342,7 @@ class InvoiceResponse(BaseModel):
             total_before_vat=record.total_before_vat,
             vat_amount=record.vat_amount,
             vat_rate=record.vat_rate,
+            schoolNameAtIssue=record.school_name_at_issue,
             days_overdue=(
                 max(0, (today - record.due_at).days) if record.status != InvoiceStatus.PAID else 0
             ),

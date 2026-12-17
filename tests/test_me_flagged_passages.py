@@ -100,24 +100,25 @@ async def test_a_self_harm_refusal_carries_lydias_words_with_the_page() -> None:
 
     assert _note(parsed, "lesson_text_refused_hard")["message"] == (
         "Nevo can't teach this one. The passage on page 1 tells a reader to harm "
-        "themselves and keep it from an adult, and that isn't something Nevo will teach."
+        "themselves and keep it from an adult, and that isn't something Nevo will teach. "
+        "If you think that's wrong, send it to us and we'll look at it."
     )
 
 
-def test_me_k28_the_contact_clause_comes_back_whole_when_switched_on(monkeypatch) -> None:
+def test_me_k39_the_contact_clause_is_always_there() -> None:
     from nevo.notifications import me_copy
 
-    stored = (
+    held_back = (
         "Nevo can't teach this one. The passage on page 2 tells a reader to harm themselves "
-        "and keep it from an adult, and that isn't something Nevo will teach. "
-        + me_copy.HARD_REFUSAL_CONTACT
+        "and keep it from an adult, and that isn't something Nevo will teach."
     )
-    # One stored while the clause was on is sent without it while it is off.
-    assert me_copy.without_contact_clause(stored).endswith("Nevo will teach.")
-    monkeypatch.setattr(me_copy, "CONTACT_CLAUSE_ON", True)
-    assert me_copy.hard_refusal_message(category="self_harm", page=2) == stored
-    assert me_copy.without_contact_clause(stored) == stored
-    assert me_copy.COULD_NOT_PREPARE_WITH_CONTACT.endswith("send it to us and we will look at it.")
+    whole = f"{held_back} {me_copy.HARD_REFUSAL_CONTACT}"
+    assert me_copy.hard_refusal_message(category="self_harm", page=2) == whole
+    # One stored while the clause was held back gets it when sent, once.
+    assert me_copy.with_contact_clause(held_back) == whole
+    assert me_copy.with_contact_clause(whole) == whole
+    assert me_copy.with_contact_clause("Some other note.") == "Some other note."
+    assert me_copy.COULD_NOT_PREPARE.endswith("send it to us and we will look at it.")
 
 
 @pytest.mark.asyncio

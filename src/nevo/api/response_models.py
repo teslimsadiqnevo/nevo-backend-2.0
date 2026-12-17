@@ -492,6 +492,9 @@ class StudentDetailResponse(CamelResponse):
     #: S102 (AO-072): when the account was deactivated; removedAt is when
     #: the school ended its purpose, which is not the same thing.
     deactivated_at: datetime | None = None
+    #: S154: whether the child's lessons open (active, learning consent
+    #: confirmed), the same as the parent read's lessonsOpen.
+    lessons_open: bool = False
     #: S102 (AO-073): for a child on the roster, the date their data would be
     #: deleted if removed today, so it can be shown before confirming.
     deletion_due_if_removed_today: datetime | None = None
@@ -1625,6 +1628,13 @@ class UploadTimeEstimate(CamelResponse):
         description="Past the estimate: show that it is nearly there, not a countdown."
     )
     based_on: int = Field(description="Past uploads behind the figure; 0 is the default.")
+    same_kind: bool = Field(
+        default=False,
+        description=(
+            "True only when the figure comes from past uploads of this same kind "
+            "(PDF, Word, text). False for a pooled or default figure (Lydia's L189)."
+        ),
+    )
 
 
 class UploadStatusResponse(CamelResponse):
@@ -1793,6 +1803,8 @@ class InterventionResponse(CamelResponse):
     student_id: UUID
     #: For the class read (S108), so a row can name the child.
     student_first_name: str | None = None
+    #: S150: with the first name, so two children called Amara differ.
+    student_last_name: str | None = None
     lesson_id: UUID | None = None
     recommendation_text: str
     generated_at: datetime

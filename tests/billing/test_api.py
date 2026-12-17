@@ -70,6 +70,7 @@ class FakeBillingService(BillingService):
                 due_at=date(2026, 1, 31),
                 paid_at=datetime(2026, 1, 15, tzinfo=UTC),
                 pdf_url="https://cdn.nevo.app/invoices/NEVO-2026-001.pdf",
+                school_name_at_issue="Greenfield Academy (old name)",
             ),
         )
 
@@ -245,6 +246,7 @@ def test_invoice_history_endpoint_filters_by_status() -> None:
     assert response.status_code == 200
     assert response.json()[0]["invoiceNumber"] == "NEVO-2026-001"
     assert response.json()[0]["pdfUrl"].endswith(".pdf")
+    assert response.json()[0]["schoolNameAtIssue"] == "Greenfield Academy (old name)"
     filtered, unfiltered = service.invoice_calls
     assert filtered == {
         "date_from": date(2026, 1, 1),

@@ -606,6 +606,7 @@ def _invoice_record(record: Invoice) -> InvoiceRecord:
         total_before_vat=record.total_before_vat,
         vat_amount=record.vat_amount,
         vat_rate=record.vat_rate,
+        school_name_at_issue=record.school_name_at_issue,
     )
 
 

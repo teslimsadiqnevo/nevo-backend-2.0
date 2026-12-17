@@ -14,6 +14,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select, update
 
+from nevo.notifications.me_copy import COULD_NOT_PREPARE
 from tests.integration.test_me_identity import URL, _address, _register
 
 pytestmark = [
@@ -242,7 +243,7 @@ def test_a_failed_preparation_reads_as_lydia_wrote_it(me):
     status = client.get(f"/api/v1/uploads/{upload_id}", headers=auth).json()
 
     # ME-K28: the "send it to us" clause stays out until support@ is read.
-    assert status["failureReason"] == "Nevo could not prepare this one. Try uploading it again."
+    assert status["failureReason"] == COULD_NOT_PREPARE
 
 
 def test_me_k32_a_scan_whose_only_text_is_the_scanners_name_is_refused_and_not_counted(me):

@@ -94,3 +94,16 @@ def test_a_lesson_block_keeps_its_own_wording_and_still_says_why() -> None:
     detail = _detail(("privacy_abuse",), about="lesson")
     assert "lesson content" in detail["message"]
     assert detail["reason"] == "names_person"
+
+
+@pytest.mark.parametrize("about", ["report", "question"])
+def test_s133_a_held_report_or_question_keeps_its_own_line(about) -> None:
+    from uuid import uuid4
+
+    error = SafetyBlocked(
+        categories=("privacy_abuse",), phase="input:x", event_id=uuid4(), disposition="hold"
+    )
+    message = public_ai_error(error, audience="teacher", about=about).detail["message"]
+    assert "lesson content is held" not in message
+    held_lesson = public_ai_error(error, audience="teacher", about="lesson").detail["message"]
+    assert held_lesson.startswith("This lesson content is held")

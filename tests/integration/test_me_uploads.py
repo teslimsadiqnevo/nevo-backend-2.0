@@ -194,6 +194,7 @@ def test_an_upload_says_how_long_it_will_take_while_it_is_prepared(me):
     estimate = made["timeEstimate"]
     assert estimate["secondsRemaining"] == estimate["totalSeconds"] > 0
     assert estimate["runningLong"] is False
+    assert isinstance(estimate["sameKind"], bool)
     polled = client.get(f"/api/v1/uploads/{upload}", headers=auth).json()["timeEstimate"]
     assert 0 < polled["secondsRemaining"] <= estimate["secondsRemaining"]
     [listed] = client.get("/api/v1/uploads", headers=auth).json()

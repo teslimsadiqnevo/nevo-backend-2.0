@@ -6,6 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.consent import StudentLearningConsent
@@ -14,6 +15,7 @@ from nevo.api.product_common import actor_user
 from nevo.api.response_models import CamelResponse
 from nevo.application_attention import service
 from nevo.application_attention.errors import ActiveSessionNotFound, LessonSectionNotFound
+from nevo.db.models.content import LessonSegment
 from nevo.db.models.signal_event import LessonSession
 
 router = APIRouter(prefix="/api/v1", tags=["learning product"])
@@ -132,6 +134,11 @@ class ClassAttentionRow(CamelResponse):
     last_name: str | None = None
     #: Null when the child is not in a lesson now.
     attention: AttentionState | None = None
+    #: S139: which lesson, and which part of it, for C22's "Lesson paused at
+    #: {the part}". Null with no sitting, or where it is not recorded.
+    lesson_id: UUID | None = None
+    lesson_title: str | None = None
+    segment_title: str | None = None
 
 
 @router.get("/classes/{class_id}/attention", response_model=list[ClassAttentionRow])
@@ -150,6 +157,7 @@ async def class_attention(
     from sqlalchemy import select
 
     from nevo.db.models.account import StudentClassEnrollment, User
+    from nevo.db.models.content import Lesson
     from nevo.db.models.teacher_assignment import TeacherClassAssignment
 
     if principal.role != "teacher":
@@ -172,12 +180,33 @@ async def class_attention(
     rows = []
     for child in children:
         sitting = await service.teacher_view_sitting(session, child.id)
+        view = _view(sitting) if sitting is not None else None
+        lesson = (
+            await session.get(Lesson, sitting.lesson_id)
+            if sitting is not None and sitting.lesson_id
+            else None
+        )
+        segment = await _segment(session, view.segment_id if view else None)
         rows.append(
             ClassAttentionRow(
                 student_id=child.id,
                 first_name=child.first_name,
                 last_name=child.last_name,
-                attention=_view(sitting) if sitting is not None else None,
+                attention=view,
+                lesson_id=lesson.id if lesson else None,
+                lesson_title=lesson.title if lesson else None,
+                segment_title=segment.title
+                if segment is not None and lesson is not None and segment.lesson_id == lesson.id
+                else None,
             )
         )
     return rows
+
+
+async def _segment(session: AsyncSession, segment_id: UUID | str | None) -> LessonSegment | None:
+    """The part a child stepped away from; its id is stored as text."""
+
+    try:
+        return await session.get(LessonSegment, UUID(str(segment_id))) if segment_id else None
+    except ValueError:
+        return None

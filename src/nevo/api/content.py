@@ -9,7 +9,7 @@ from nevo.api.auth import PrincipalDependency
 from nevo.api.consent import require_learning_consent_if_student
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.product_common import require_school_actor
-from nevo.content_parsing.failures import failure_code
+from nevo.content_parsing.failures import failure_code, for_reply
 from nevo.content_parsing.media_access import media_access_permitted
 from nevo.content_parsing.regeneration import source_for_regeneration
 from nevo.content_parsing.service import ContentParsingService
@@ -183,7 +183,7 @@ class ParseRunResponse(BaseModel):
             },
             startedAt=state.started_at,
             completedAt=state.completed_at,
-            failureReason=state.failure_reason,
+            failureReason=for_reply(state.failure_reason, state.incident_id),
             error=state.error,
             incidentId=state.incident_id,
             reasonCode=(

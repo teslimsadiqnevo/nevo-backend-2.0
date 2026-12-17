@@ -47,12 +47,23 @@ def test_what_a_row_must_still_carry() -> None:
     assert "guardian_email" in REQUIRED_STUDENT_COLUMNS
 
 
-def test_the_single_enrol_takes_an_email_and_not_a_name() -> None:
-    fields = app.openapi()["components"]["schemas"]["StudentEnroll"]["properties"]
+def test_the_single_enrol_takes_an_email_and_optional_names() -> None:
+    # S156 (AO-038): D24b asks for the parent's first and last name too.
+    # Optional, so adding a child mid-term still needs only the email.
+    schema = app.openapi()["components"]["schemas"]["StudentEnroll"]
+    fields = schema["properties"]
 
     assert "parentEmail" in fields
+    assert {"parentFirstName", "parentLastName"} <= set(fields)
     assert "parentName" not in fields
-    assert "parentFirstName" not in fields
+    assert not {"parentFirstName", "parentLastName"} & set(schema.get("required", []))
+
+
+def test_the_names_given_go_to_the_consent_request() -> None:
+    from nevo.api.product_admin import enroll_student
+
+    source = inspect.getsource(enroll_student)
+    assert "payload.parent_first_name" in source and "payload.parent_last_name" in source
 
 
 def test_the_email_is_recorded_so_consent_has_somewhere_to_go() -> None:

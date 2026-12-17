@@ -105,6 +105,8 @@ class InvoiceRecord:
     vat_amount: Decimal | None = None
     #: The percentage charged, not a fraction: 7.5% is 7.50.
     vat_rate: Decimal | None = None
+    #: S143: the school's name as the invoice was issued under.
+    school_name_at_issue: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -616,6 +616,16 @@ class BaselineTrial(BaseModel):
     recalled_sequence: list[str] | None = Field(
         default=None, alias="recalledSequence", max_length=30
     )
+    #: S140: which way the recall runs. A backward task (Grid Span, the
+    #: warm-up's tiles) is marked against the presented sequence reversed.
+    recall_direction: Literal["forward", "backward"] = Field(
+        default="forward", alias="recallDirection"
+    )
+    #: S141: the right response for a keyed task that carries no target,
+    #: counts, sequence or bank item (pattern same/different, sentence
+    #: true/false, the passage choice, the dual-task check, the warm-up's
+    #: keyed tasks). Compared on the server as target is; case ignored.
+    expected_response: str | None = Field(default=None, alias="expectedResponse", max_length=200)
     #: One tile-memory trial is one completed recall, not one tap. ``skipped``
     #: means the activity could not be presented or a motor target was left
     #: untapped. Choosing "not sure" is a response, not a skip.
@@ -648,6 +658,8 @@ def _trial_correct(trial: BaselineTrial) -> bool | None:
         right_count=trial.right_count,
         presented_sequence=trial.presented_sequence,
         recalled_sequence=trial.recalled_sequence,
+        recall_direction=trial.recall_direction,
+        expected_response=trial.expected_response,
     )
     return mark if mark is not None else trial.correct
 
@@ -2627,6 +2639,8 @@ async def submit_baseline_trials(
             right_count=trial.right_count,
             presented_sequence=trial.presented_sequence,
             recalled_sequence=trial.recalled_sequence,
+            recall_direction=trial.recall_direction,
+            expected_response=trial.expected_response,
         )
         correct = server_mark if server_mark is not None else trial.correct
         if (

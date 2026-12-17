@@ -263,3 +263,56 @@ def test_s82_a_probe_passage_is_the_sections_opening_and_never_gives_the_answer(
     assert gives_it is None
     safe = asyncio.run(probe.probe_context(Session("Plants grow in many places."), item))
     assert safe == "Plants grow in many places."
+
+
+def test_s140_a_backward_recall_is_marked_against_the_reverse():
+    from nevo.intelligence.baseline import mark_from_stimulus
+
+    shown, back = ["A", "B", "C"], ["c", "b", "a"]
+    assert (
+        mark_from_stimulus(response=None, presented_sequence=shown, recalled_sequence=back) is False
+    )
+    assert (
+        mark_from_stimulus(
+            response=None,
+            presented_sequence=shown,
+            recalled_sequence=back,
+            recall_direction="backward",
+        )
+        is True
+    )
+    assert (
+        mark_from_stimulus(
+            response=None,
+            presented_sequence=shown,
+            recalled_sequence=shown,
+            recall_direction="backward",
+        )
+        is False
+    )
+
+
+def test_s141_an_expected_response_is_marked_on_the_server():
+    from nevo.intelligence.baseline import mark_from_stimulus
+
+    assert mark_from_stimulus(response="Same ", expected_response="same") is True
+    assert mark_from_stimulus(response="different", expected_response="same") is False
+    # No response: nothing to mark, left to the caller.
+    assert mark_from_stimulus(response=None, expected_response="true") is None
+
+
+def test_s140_s141_the_trial_takes_both_fields():
+    from nevo.api.frontend_unblockers import BaselineTrial, _trial_correct
+
+    fields = BaselineTrial.model_fields
+    assert fields["recall_direction"].alias == "recallDirection"
+    assert fields["expected_response"].alias == "expectedResponse"
+    trial = BaselineTrial.model_validate(
+        {
+            "dimension": "reading",
+            "response": "TRUE",
+            "expectedResponse": "true",
+            "correct": False,
+        }
+    )
+    assert _trial_correct(trial) is True

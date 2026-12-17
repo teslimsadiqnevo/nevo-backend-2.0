@@ -85,6 +85,10 @@ def test_the_engine_delivers_a_harder_item_and_marks_it(runtime, monkeypatch):
     assert missed.status_code == 201, missed.text
     assert missed.json()["correct"] is False
 
+    # S129: one step-up per section; asking again after the miss gets none.
+    again = _step_up(runtime, sitting)
+    assert again.status_code == 200 and again.json()["available"] is False
+
 
 def test_with_nothing_harder_it_says_so(runtime):
     sitting = start(runtime)

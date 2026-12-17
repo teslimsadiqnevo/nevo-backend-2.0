@@ -270,6 +270,8 @@ def mark_from_stimulus(
     right_count: int | None = None,
     presented_sequence: list[str] | None = None,
     recalled_sequence: list[str] | None = None,
+    recall_direction: str = "forward",
+    expected_response: str | None = None,
 ) -> bool | None:
     """Mark a trial from what was shown and what the child did (S83).
 
@@ -281,13 +283,20 @@ def mark_from_stimulus(
     - Two dot counts: right when the response names the larger side; a tie
       has no right answer and is not marked.
     - A presented sequence and a recalled one: right when they match in
-      order.
+      order, or in reverse order for a backward recall (S140: Grid Span and
+      the warm-up's tile task ask for the tiles back in reverse).
+    - An expected response (S141: the keyed tasks with no target, counts or
+      sequence): right when the response is that one, case ignored.
     """
 
     if presented_sequence is not None and recalled_sequence is not None:
-        return [str(item).casefold() for item in presented_sequence] == [
-            str(item).casefold() for item in recalled_sequence
-        ]
+        shown = [str(item).casefold() for item in presented_sequence]
+        if recall_direction == "backward":
+            shown.reverse()
+        return shown == [str(item).casefold() for item in recalled_sequence]
+    if expected_response is not None:
+        given = (response or "").strip()
+        return given.casefold() == expected_response.strip().casefold() if given else None
     answer = (response or "").strip().upper()
     if left_count is not None and right_count is not None:
         if left_count == right_count or not answer:

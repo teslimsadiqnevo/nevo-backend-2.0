@@ -2645,6 +2645,12 @@ async def step_up(
     segment = await session.get(LessonSegment, payload.segment_id)
     if segment is None or segment.lesson_id != lesson_id:
         raise HTTPException(404, detail="Lesson segment not found")
+    # S129: one step-up per section. A second ask after a miss would return
+    # the same item while delivery_state keeps one stepUp.
+    state = cast(dict[str, object], sitting.delivery_state or {})
+    previous = cast(dict[str, object], state.get(DELIVERY_KEY) or {})
+    if str(previous.get("askedIn") or previous.get("segmentId")) == str(segment.id):
+        return StepUpResponse(session_id=sitting.id, available=False)
     item = await harder_item(session, sitting, segment)
     if item is None:
         return StepUpResponse(session_id=sitting.id, available=False)
@@ -2674,6 +2680,7 @@ async def step_up(
     sitting.delivery_state = {
         **(sitting.delivery_state or {}),
         DELIVERY_KEY: {
+            "askedIn": str(segment.id),
             "segmentId": str(item.segment.id),
             "questionId": str(item.question.get("id")),
             "level": item.level,

@@ -3,19 +3,22 @@
 import secrets
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
-from html import escape
-from typing import Annotated, Literal
+from pathlib import Path
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from nevo.api.dependencies import DatabaseSession
 from nevo.db.models.media_usage import media_usage_events as events
+from nevo.ops import dashboard
 from nevo.ops.config import OpsSettings
+from nevo.ops.dashboard import pages
+from nevo.ops.dashboard.shell import CONTENT_SECURITY_POLICY, Period
 from nevo.ops.media_usage import report
 
 router = APIRouter(prefix="/api/ops/media-usage", tags=["intelligence"])
@@ -85,6 +88,28 @@ class UsageGroup(BaseModel):
     usageTotals: dict[str, int]
     uniqueAcceptedCharacters: int
     estimatedCost: dict[str, Decimal]
+    #: Why records failed: "http_402" and the like for a provider's refusal,
+    #: the error's class name otherwise.
+    failureReasons: dict[str, int] = Field(default_factory=dict)
+    #: Accepted calls recorded without a price.
+    unpricedAccepted: int = 0
+    #: Those calls priced at today's rates. Kept apart from estimatedCost,
+    #: which is only what was priced when the call was made.
+    costAtCurrentRates: dict[str, Decimal] = Field(default_factory=dict)
+
+
+class DailyUsage(BaseModel):
+    date: date
+    medium: str
+    provider: str | None
+    runs: int
+    cacheHits: int
+    assetWrites: int
+    calls: int
+    failed: int
+    characters: int
+    estimatedCost: dict[str, Decimal]
+    costAtCurrentRates: dict[str, Decimal] = Field(default_factory=dict)
 
 
 class AssetCount(BaseModel):
@@ -97,6 +122,8 @@ class UsageReport(BaseModel):
     since: datetime = Field(alias="from")
     until: datetime
     groups: list[UsageGroup]
+    #: Per UTC day, medium and provider (None for generation runs).
+    daily: list[DailyUsage] = Field(default_factory=list)
     trackingStartedAt: datetime | None
     distinctAssetsWrittenInWindow: dict[str, int]
     currentAssetInventory: dict[str, AssetCount]
@@ -140,110 +167,95 @@ async def media_usage(
     return UsageReport.model_validate(await report(engine_for(session), start, end))
 
 
-def report_html(data: UsageReport) -> str:
-    rows = []
-    for group in data.groups:
-        costs = ", ".join(
-            f"{currency} {value:f}" for currency, value in group.estimatedCost.items()
+HTML_HEADERS = {
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+    "Referrer-Policy": "no-referrer",
+    "Vary": "Authorization, X-Nevo-Ops-Key",
+}
+FONT_PATH = Path(dashboard.__file__).parent / "assets" / "inter-latin.woff2"
+
+
+def html(body: str) -> HTMLResponse:
+    return HTMLResponse(body, headers=HTML_HEADERS)
+
+
+def as_date(value: date | datetime | None) -> date | None:
+    if isinstance(value, datetime):
+        return value.astimezone(UTC).date() if value.tzinfo else value.date()
+    return value
+
+
+def view_period(
+    since: Annotated[date | datetime | None, Query(alias="from")] = None,
+    until: date | datetime | None = None,
+) -> Period:
+    """Whole UTC days for the dashboard: the last 30 unless the page says."""
+    last = as_date(until) or datetime.now(UTC).date()
+    first = as_date(since) or (last - timedelta(days=29))
+    if last == date.max or first > last or (last - first).days > 365:
+        raise HTTPException(
+            422,
+            detail={
+                "code": "invalid_reporting_range",
+                "message": "Pick a start on or before the end, at most 366 days apart.",
+            },
         )
-        cells = [
-            group.medium,
-            group.provider or "Generation runs",
-            group.model or "-",
-            group.operation or "Asset outcome",
-            group.runs,
-            group.cacheHits,
-            group.assetWrites,
-            group.calls,
-            group.retries,
-            group.failed,
-            group.unfinished,
-            group.uniqueAcceptedCharacters,
-            costs or "-",
-            group.unknownCostCalls,
-        ]
-        rows.append("<tr>" + "".join(f"<td>{escape(str(cell))}</td>" for cell in cells) + "</tr>")
-    head = [
-        "Media",
-        "Provider",
-        "Model",
-        "Operation",
-        "Runs",
-        "Cache hits",
-        "Writes",
-        "Calls",
-        "Retries",
-        "Failures",
-        "Unfinished",
-        "Unique accepted characters",
-        "Estimated cost",
-        "Unpriced calls",
-    ]
-    inventory = "".join(
-        f"<tr><td>{escape(medium)}</td><td>{item.references}</td>"
-        f"<td>{item.distinctReferencedAssets}</td>"
-        f"<td>{data.distinctAssetsWrittenInWindow.get(medium, 0)}</td></tr>"
-        for medium, item in data.currentAssetInventory.items()
-    )
-    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nevo media usage</title><style>
-body{{margin:0;padding:28px;background:#f7f1e6;color:#2b2b2f;font:14px system-ui,sans-serif}}
-h1{{font-size:24px;margin:0 0 20px}}h2{{font-size:18px;margin-top:28px}}
-form{{display:flex;flex-wrap:wrap;gap:16px;align-items:end;margin-bottom:24px}}
-label{{display:grid;gap:6px}}input,button{{font:inherit;padding:9px;border:1px solid #3b3f6e;
-border-radius:4px;background:#ede8dc;color:#2b2b2f}}button{{cursor:pointer}}
-.scroll{{overflow:auto}}table{{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}}
-th,td{{text-align:left;padding:10px;border-bottom:1px solid #9a9ccb;white-space:nowrap}}
-th{{background:#3b3f6e;color:#f7f1e6}}tbody tr:nth-child(even){{background:#ede8dc}}
-p{{max-width:1000px;line-height:1.5}}@media print{{form{{display:none}}body{{padding:0}}}}
-</style></head><body><h1>Nevo media usage</h1>
-<form method="get"><label>From (UTC)<input type="date" name="from"
-value="{data.since.date().isoformat()}" required></label>
-<label>Through (UTC)<input type="date" name="until"
-value="{(data.until - timedelta(microseconds=1)).date().isoformat()}" required></label>
-<button type="submit">Refresh report</button></form>
-<p>Recorded since: {escape(str(data.trackingStartedAt or "No usage recorded yet"))}.
-Costs are estimates, not invoices. Unpriced calls are not treated as free.
-Currencies are kept separate. Calls before tracking began are not reconstructed.</p>
-<h2>Generation and provider calls</h2><div class="scroll"><table><thead><tr>
-{"".join(f'<th scope="col">{escape(label)}</th>' for label in head)}</tr></thead><tbody>
-{"".join(rows) or '<tr><td colspan="14">No usage recorded in this period.</td></tr>'}
-</tbody></table></div><h2>Referenced assets</h2><div class="scroll"><table>
-<thead><tr><th>Media</th><th>References now</th><th>Distinct assets now</th>
-<th>Distinct assets written in period</th></tr></thead><tbody>{inventory}</tbody></table></div>
-<p>{escape(data.inventoryBasis)}. This is not a complete bucket inventory.</p>
-</body></html>"""
+    return Period(first, last)
+
+
+ViewPeriod = Annotated[Period, Depends(view_period)]
+
+
+async def period_report(session: AsyncSession, period: Period) -> dict[str, Any]:
+    start = datetime.combine(period.first, time.min, tzinfo=UTC)
+    end = datetime.combine(period.last + timedelta(days=1), time.min, tzinfo=UTC)
+    data = await media_usage(session, start, end)
+    return data.model_dump(by_alias=False)
 
 
 @router.get("/view", response_class=HTMLResponse, dependencies=[Depends(ops_access)])
 async def media_usage_view(
     session: DatabaseSession,
-    since: Annotated[date | datetime | None, Query(alias="from")] = None,
-    until: date | datetime | None = None,
+    period: ViewPeriod,
+    sort: Annotated[str, Query(max_length=20)] = "calls",
+    direction: Annotated[Literal["asc", "desc"], Query(alias="dir")] = "desc",
 ) -> HTMLResponse:
-    if isinstance(since, datetime):
-        since = since.astimezone(UTC).date() if since.tzinfo else since.date()
-    if isinstance(until, datetime):
-        until = until.astimezone(UTC).date() if until.tzinfo else until.date()
-    end_date = until or datetime.now(UTC).date()
-    start_date = since or (end_date - timedelta(days=29))
-    if end_date == date.max:
-        raise HTTPException(422, detail={"code": "invalid_reporting_range"})
-    start = datetime.combine(start_date, time.min, tzinfo=UTC)
-    end = datetime.combine(end_date + timedelta(days=1), time.min, tzinfo=UTC)
-    data = await media_usage(session, start, end)
-    return HTMLResponse(
-        report_html(data),
-        headers={
-            "Cache-Control": "no-store",
-            "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": (
-                "default-src 'none'; style-src 'unsafe-inline'; "
-                "form-action 'self'; frame-ancestors 'none'"
-            ),
-            "Vary": "Authorization, X-Nevo-Ops-Key",
-        },
+    return html(pages.overview(await period_report(session, period), period, sort, direction))
+
+
+@router.get("/view/images", response_class=HTMLResponse, dependencies=[Depends(ops_access)])
+async def media_images_view(session: DatabaseSession, period: ViewPeriod) -> HTMLResponse:
+    return html(pages.images(await period_report(session, period), period))
+
+
+@router.get("/view/audio", response_class=HTMLResponse, dependencies=[Depends(ops_access)])
+async def media_audio_view(session: DatabaseSession, period: ViewPeriod) -> HTMLResponse:
+    return html(pages.audio(await period_report(session, period), period))
+
+
+@router.get("/view/assets", response_class=HTMLResponse, dependencies=[Depends(ops_access)])
+async def media_assets_view(session: DatabaseSession, period: ViewPeriod) -> HTMLResponse:
+    return html(pages.assets(await period_report(session, period), period))
+
+
+@router.get("/view/health", response_class=HTMLResponse, dependencies=[Depends(ops_access)])
+async def media_health_view(request: Request, period: ViewPeriod) -> HTMLResponse:
+    # Imported here: nevo.main imports this module to mount its router.
+    from nevo.main import _health_detail
+
+    return html(pages.health(await _health_detail(request), period))
+
+
+@router.get("/view/assets/inter-latin.woff2", include_in_schema=False)
+async def dashboard_font() -> FileResponse:
+    # Inter (SIL Open Font License), the frontend's UI font. Public, like the
+    # logo at /email-assets: it carries nothing about Nevo's data.
+    return FileResponse(
+        FONT_PATH,
+        media_type="font/woff2",
+        headers={"Cache-Control": "public, max-age=604800, immutable"},
     )
 
 
@@ -272,6 +284,10 @@ class EffectiveRate(BaseModel):
 
 @router.post("/effective-rate", response_model=EffectiveRate, dependencies=[Depends(ops_access)])
 async def effective_narration_rate(payload: RateCycle, session: DatabaseSession) -> EffectiveRate:
+    return await effective_rate(payload, session)
+
+
+async def effective_rate(payload: RateCycle, session: AsyncSession) -> EffectiveRate:
     start, end = window(payload.since, payload.until)
     if end > datetime.now(UTC) or payload.refunds >= payload.paidAmount:
         raise HTTPException(422, detail={"code": "invalid_closed_cycle"})
@@ -306,3 +322,63 @@ async def effective_narration_rate(payload: RateCycle, session: DatabaseSession)
         effectivePer1000Characters=net * 1000 / characters,
         basis="effective_cost_per_observed_accepted_character",
     )
+
+
+RATE_ERRORS = {
+    "invalid_closed_cycle": (
+        "The cycle must have ended already, and refunds must be less than what was paid."
+    ),
+    "usage_cycle_requires_reconciliation": (
+        "Some YarnGPT calls in this cycle have an uncertain outcome, so the rate would be wrong. "
+        "Reconcile them with YarnGPT's usage first."
+    ),
+    "no_observed_characters": "Nevo recorded no accepted characters in this cycle.",
+    "invalid_reporting_range": "Use a cycle of at most 366 days, with the start before the end.",
+}
+RATE_FIELDS = (
+    "cycleFrom",
+    "cycleUntil",
+    "paidAmount",
+    "refunds",
+    "currency",
+    "fullyConsumed",
+    "zeroOpeningBalance",
+    "exclusiveNarrationUse",
+    "trackingCoveredWholeCycle",
+)
+
+
+@router.get("/view/narration-rate", response_class=HTMLResponse, dependencies=[Depends(ops_access)])
+async def narration_rate_view(
+    request: Request, session: DatabaseSession, period: ViewPeriod
+) -> HTMLResponse:
+    form = {
+        name: request.query_params[name][:40]
+        for name in RATE_FIELDS
+        if name in request.query_params
+    }
+    if "currency" not in form:
+        form["currency"] = "NGN"
+    result: dict[str, Any] | None = None
+    error: str | None = None
+    if request.query_params.get("run"):
+        try:
+            first = date.fromisoformat(form.get("cycleFrom", ""))
+            last = date.fromisoformat(form.get("cycleUntil", ""))
+            cycle = RateCycle.model_validate(
+                {
+                    "from": datetime.combine(first, time.min, tzinfo=UTC),
+                    "until": datetime.combine(last + timedelta(days=1), time.min, tzinfo=UTC),
+                    "paidAmount": form.get("paidAmount", ""),
+                    "refunds": form.get("refunds") or "0",
+                    "currency": form.get("currency", "").upper(),
+                    **{name: form.get(name) == "true" for name in RATE_FIELDS[5:]},
+                }
+            )
+            result = (await effective_rate(cycle, session)).model_dump()
+        except (ValueError, ValidationError):
+            error = "Check the dates and amounts, and confirm all four statements about the cycle."
+        except HTTPException as refused:
+            detail: dict[str, Any] = refused.detail if isinstance(refused.detail, dict) else {}
+            error = RATE_ERRORS.get(str(detail.get("code")), "Nevo could not work out a rate.")
+    return html(pages.narration_rate(period, form, result, error))

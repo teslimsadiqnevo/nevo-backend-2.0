@@ -98,7 +98,7 @@ def test_browser_view_escapes_data_and_never_embeds_key(client):
     assert response.status_code == 200, response.text
     assert "text/html" in response.headers["content-type"]
     assert "&lt;script&gt;" in response.text and "<script>" not in response.text
-    assert "Unpriced calls" in response.text and "Referenced assets" in response.text
+    assert "Unpriced calls" in response.text and "Failures by step" in response.text
     assert KEY not in response.text
     assert response.headers["cache-control"] == "no-store"
     assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
@@ -179,3 +179,127 @@ def test_invalid_report_window_is_refused(client):
         "/api/ops/media-usage?from=2026-10-20T00:00:00", headers={"X-Nevo-Ops-Key": KEY}
     )
     assert response.status_code == 422
+
+
+VIEWS = ("", "/images", "/audio", "/assets", "/narration-rate", "/health")
+
+
+@pytest.mark.parametrize("path", VIEWS)
+def test_every_dashboard_page_needs_the_ops_key(client, path):
+    response = client.http.get(f"/api/ops/media-usage/view{path}")
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == 'Basic realm="Nevo Ops"'
+    response = client.http.get(f"/api/ops/media-usage/view{path}", auth=("ops", "wrong"))
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize("path", VIEWS)
+def test_every_dashboard_page_is_branded_strict_and_links_the_rest(client, path):
+    response = client.http.get(
+        f"/api/ops/media-usage/view{path}",
+        params={"from": "2026-12-01", "until": "2026-12-07"},
+        auth=("ops", KEY),
+    )
+    assert response.status_code == 200, response.text
+    page = response.text
+    assert '<img src="/email-assets/nevo-logo.png" alt="Nevo"' in page
+    assert "<script" not in page and KEY not in page
+    for other in VIEWS:
+        # The sidebar keeps the chosen period on every link.
+        assert (
+            f'href="/api/ops/media-usage/view{other}?from=2026-12-01&amp;until=2026-12-07"' in page
+        )
+    assert page.count('aria-current="page"') == 1
+    policy = response.headers["content-security-policy"]
+    assert "default-src 'none'" in policy and "script-src" not in policy
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_overview_shows_spend_failures_and_unpriced_calls(client):
+    group = client.data["groups"][0]
+    group["failed"] = 1
+    group["failureReasons"] = {"http_402": 1}
+    group["unpricedAccepted"] = 2
+    group["costAtCurrentRates"] = {"NGN": "500"}
+    client.data["daily"] = [
+        {
+            "date": datetime.now(UTC).date().isoformat(),
+            "medium": "audio",
+            "provider": "yarngpt",
+            "runs": 0,
+            "cacheHits": 0,
+            "assetWrites": 0,
+            "calls": 3,
+            "failed": 1,
+            "characters": 2000,
+            "estimatedCost": {},
+            "costAtCurrentRates": {"NGN": "500"},
+        }
+    ]
+    response = client.http.get("/api/ops/media-usage/view", auth=("ops", KEY))
+    assert response.status_code == 200, response.text
+    assert "₦500" in response.text
+    assert "Out of credit (402)" in response.text
+    assert "priced at today's rate" in response.text
+    assert '<svg class="chart"' in response.text
+
+
+def test_dashboard_sorts_the_record_table(client):
+    client.data["groups"].append({**client.data["groups"][0], "operation": "job_read", "calls": 9})
+    response = client.http.get(
+        "/api/ops/media-usage/view", params={"sort": "calls", "dir": "asc"}, auth=("ops", KEY)
+    )
+    table = response.text.split("Every record")[1]
+    assert table.index("Voice synthesis") < table.index("Job status checks")
+    response = client.http.get("/api/ops/media-usage/view", auth=("ops", KEY))
+    table = response.text.split("Every record")[1]
+    assert table.index("Job status checks") < table.index("Voice synthesis")
+
+
+def test_dashboard_refuses_a_backwards_period(client):
+    response = client.http.get(
+        "/api/ops/media-usage/view/audio",
+        params={"from": "2026-12-07", "until": "2026-12-01"},
+        auth=("ops", KEY),
+    )
+    assert response.status_code == 422
+
+
+def test_narration_rate_page_works_out_the_rate(client):
+    now = datetime.now(UTC).date()
+    form = {
+        "run": "1",
+        "cycleFrom": (now - timedelta(days=5)).isoformat(),
+        "cycleUntil": (now - timedelta(days=2)).isoformat(),
+        "paidAmount": "500",
+        "refunds": "100",
+        "currency": "NGN",
+        "fullyConsumed": "true",
+        "zeroOpeningBalance": "true",
+        "exclusiveNarrationUse": "true",
+        "trackingCoveredWholeCycle": "true",
+    }
+    response = client.http.get(
+        "/api/ops/media-usage/view/narration-rate", params=form, auth=("ops", KEY)
+    )
+    assert response.status_code == 200, response.text
+    assert "₦200" in response.text and "2,000 characters recorded" in response.text
+    form["zeroOpeningBalance"] = "false"
+    response = client.http.get(
+        "/api/ops/media-usage/view/narration-rate", params=form, auth=("ops", KEY)
+    )
+    assert "confirm all four statements" in response.text
+    form["zeroOpeningBalance"] = "true"
+    client.session.scalar.return_value = 1
+    response = client.http.get(
+        "/api/ops/media-usage/view/narration-rate", params=form, auth=("ops", KEY)
+    )
+    assert "uncertain outcome" in response.text
+
+
+def test_dashboard_font_is_public_and_cached(client):
+    response = client.http.get("/api/ops/media-usage/view/assets/inter-latin.woff2")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "font/woff2"
+    assert response.content[:4] == b"wOF2"
+    assert "immutable" in response.headers["cache-control"]

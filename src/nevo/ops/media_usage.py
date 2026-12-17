@@ -47,6 +47,13 @@ DEFAULT_PRICES: dict[str, dict[str, Any]] = {
         "cache_read_per_million": ".1",
         "cache_write_per_million": "1.25",
     },
+    # YarnGPT charges one credit per character: measured on 17 Dec 2026, an
+    # 88-character synthesis took exactly 88 credits off the balance, and the
+    # job reported {"reserved": 88, "charged": 88}. Priced at the Yarn Growth
+    # plan, N15,000 for 60,000 credits, so N250 per 1,000 characters. The
+    # other plans and top-up packs run from N200 to N500 per 1,000.
+    # https://yarngpt.ai/pricing
+    "yarngpt:tts": {"currency": "NGN", "per_1000_characters": "250"},
 }
 
 
@@ -365,7 +372,28 @@ async def provider_request(
     return response
 
 
-async def report(engine: AsyncEngine, since: datetime, until: datetime) -> dict[str, Any]:
+def failure_reason(row: Any) -> str | None:
+    """A short, stable label for why a record failed, or None if it did not."""
+    if row["status"] == "http_error":
+        return f"http_{row['http_status']}"
+    if row["status"] in {"failed", "transport_error", "cancelled"}:
+        return str(row["error_type"] or row["status"])
+    return None
+
+
+async def report(
+    engine: AsyncEngine,
+    since: datetime,
+    until: datetime,
+    prices: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Usage in [since, until).
+
+    ``prices`` are today's rates, used only to put a separate figure on
+    accepted calls recorded without a price (YarnGPT before 17 Dec). The
+    price recorded with each call is never rewritten.
+    """
+    current = MediaUsageSettings().effective_prices() if prices is None else prices
     async with engine.connect() as connection:
         rows = (
             (
@@ -422,6 +450,7 @@ async def report(engine: AsyncEngine, since: datetime, until: datetime) -> dict[
         for variant in asset:
             collect(variant)
     groups: dict[tuple[Any, ...], dict[str, Any]] = {}
+    daily: dict[tuple[Any, ...], dict[str, Any]] = {}
     written: dict[str, set[str]] = {"audio": set(), "image": set()}
     for row in rows:
         key = (row["medium"], row["provider"], row["model"], row["operation"])
@@ -443,16 +472,46 @@ async def report(engine: AsyncEngine, since: datetime, until: datetime) -> dict[
                 "usageTotals": {},
                 "uniqueAcceptedCharacters": 0,
                 "estimatedCost": {},
+                "failureReasons": {},
+                "unpricedAccepted": 0,
+                "costAtCurrentRates": {},
             },
         )
+        day = row["occurred_at"].astimezone(UTC).date().isoformat()
+        daily_key = (day, row["medium"], row["provider"])
+        today = daily.setdefault(
+            daily_key,
+            {
+                "date": day,
+                "medium": row["medium"],
+                "provider": row["provider"],
+                "runs": 0,
+                "cacheHits": 0,
+                "assetWrites": 0,
+                "calls": 0,
+                "failed": 0,
+                "characters": 0,
+                "estimatedCost": {},
+                "costAtCurrentRates": {},
+            },
+        )
+        reason = failure_reason(row)
+        if reason:
+            reasons = group["failureReasons"]
+            reasons[reason] = reasons.get(reason, 0) + 1
+            today["failed"] += 1
         if row["kind"] == "generation":
             group["runs"] += 1
+            today["runs"] += 1
             group["cacheHits"] += row["status"] == "cache_hit"
+            today["cacheHits"] += row["status"] == "cache_hit"
             if row["status"] == "succeeded" and row["asset_path"]:
                 group["assetWrites"] += 1
+                today["assetWrites"] += 1
                 written[row["medium"]].add(row["asset_path"])
         else:
             group["calls"] += 1
+            today["calls"] += 1
             group["retries"] += row["attempt"] > 1
             group["unknownCostCalls"] += row["estimated_cost"] is None
             for unit, quantity in row["usage"].items():
@@ -460,16 +519,27 @@ async def report(engine: AsyncEngine, since: datetime, until: datetime) -> dict[
             first_charge = row["charge_key"] is None or row["id"] in first_charge_ids
             if first_charge and row["status"] == "succeeded":
                 group["uniqueAcceptedCharacters"] += row["usage"].get("characters", 0)
+                today["characters"] += row["usage"].get("characters", 0)
             if row["estimated_cost"] is not None and first_charge:
                 if currency := row["currency"]:
-                    costs = group["estimatedCost"]
-                    costs[currency] = costs.get(currency, Decimal(0)) + row["estimated_cost"]
+                    for costs in (group["estimatedCost"], today["estimatedCost"]):
+                        costs[currency] = costs.get(currency, Decimal(0)) + row["estimated_cost"]
+            elif row["estimated_cost"] is None and first_charge and row["status"] == "succeeded":
+                group["unpricedAccepted"] += 1
+                rates = current.get(f"{row['provider']}:{row['model']}", {})
+                repriced = estimate(row["usage"], rates, row["operation"] or "")
+                if repriced is not None and (currency := rates.get("currency")):
+                    for later in (group["costAtCurrentRates"], today["costAtCurrentRates"]):
+                        later[currency] = later.get(currency, Decimal(0)) + repriced
         group["failed"] += row["status"] in {"failed", "transport_error", "http_error", "cancelled"}
         group["unfinished"] += row["status"] == "started"
     return {
         "from": since.isoformat(),
         "until": until.isoformat(),
         "groups": list(groups.values()),
+        "daily": sorted(
+            daily.values(), key=lambda d: (d["date"], d["medium"], d["provider"] or "")
+        ),
         "trackingStartedAt": started.isoformat() if started else None,
         "distinctAssetsWrittenInWindow": {medium: len(items) for medium, items in written.items()},
         "currentAssetInventory": {

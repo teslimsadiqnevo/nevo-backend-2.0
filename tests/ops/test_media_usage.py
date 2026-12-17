@@ -58,7 +58,8 @@ def test_costs_use_decimal_and_never_invent_missing_prices():
 def test_verified_defaults_and_account_rate_overrides():
     prices = MediaUsageSettings().effective_prices()
     assert prices["openai:gpt-image-2"]["output_per_million"] == "30"
-    assert "yarngpt:tts" not in prices
+    # Measured 17 Dec 2026: one credit per character; Growth plan rate.
+    assert prices["yarngpt:tts"] == {"currency": "NGN", "per_1000_characters": "250"}
     rates = {"currency": "NGN", "per_1000_characters": "3"}
     assert (
         MediaUsageSettings(media_pricing_json={"yarngpt:tts": rates}).effective_prices()[
@@ -297,7 +298,8 @@ async def test_audio_adapter_persists_calls_and_cache_hits_on_postgres(monkeypat
         runs = next(g for g in result["groups"] if g["operation"] is None)
         synthesis = next(g for g in result["groups"] if g["operation"] == "synthesis")
         assert runs["runs"] == 2 and runs["cacheHits"] == 1 and runs["assetWrites"] == 1
-        assert synthesis["calls"] == 1 and synthesis["unknownCostCalls"] == 1
+        assert synthesis["calls"] == 1 and synthesis["unknownCostCalls"] == 0
+        assert synthesis["estimatedCost"] == {"NGN": Decimal(len("Source narration")) / 4}
         assert synthesis["usageTotals"]["characters"] == len("Source narration")
         assert result["distinctAssetsWrittenInWindow"]["audio"] == 1
     finally:
@@ -355,6 +357,66 @@ async def test_postgres_persistence_reporting_and_job_deduplication():
             next(g for g in later["groups"] if g["operation"] == "synthesis")["estimatedCost"] == {}
         )
         await MediaLedger(engine).finish(pending, status="succeeded")
+    finally:
+        async with engine.begin() as connection:
+            await connection.execute(events.delete().where(events.c.occurred_at >= start))
+        await engine.dispose()
+
+
+@pytest.mark.integration
+async def test_report_gives_daily_totals_failure_reasons_and_prices_unpriced_calls():
+    url = os.environ.get("NEVO_RUNTIME_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("Requires explicit disposable PostgreSQL URL")
+    _require_disposable(url)
+    from nevo.db.session import create_engine
+
+    engine = create_engine(url)
+    ledger = MediaLedger(engine)
+    start = datetime.now(UTC)
+    try:
+        async with engine.begin() as connection:
+            await connection.run_sync(events.create, checkfirst=True)
+        run_id = uuid4()
+        call = {
+            "run_id": run_id,
+            "kind": "provider_call",
+            "medium": "audio",
+            "provider": "yarngpt",
+            "model": "tts",
+            "operation": "synthesis",
+            "attempt": 1,
+        }
+        # Accepted before YarnGPT had a price: recorded with none.
+        unpriced = await ledger.start(call)
+        await ledger.finish(
+            unpriced,
+            status="succeeded",
+            http_status=202,
+            charge_key=f"yarngpt:{uuid4()}",
+            usage={"characters": 1000},
+        )
+        refused = await ledger.start(call)
+        await ledger.finish(refused, status="http_error", http_status=402, usage={})
+        run = await ledger.start({"run_id": run_id, "kind": "generation", "medium": "audio"})
+        await ledger.finish(run, status="failed", error_type="AudioGenerationError")
+        prices = {"yarngpt:tts": {"currency": "NGN", "per_1000_characters": "250"}}
+        result = await report(engine, start, datetime.now(UTC) + timedelta(seconds=1), prices)
+        synthesis = next(g for g in result["groups"] if g["operation"] == "synthesis")
+        assert synthesis["failureReasons"] == {"http_402": 1}
+        assert synthesis["unpricedAccepted"] == 1
+        # Priced at today's rate, but kept apart from what was recorded.
+        assert synthesis["estimatedCost"] == {}
+        assert synthesis["costAtCurrentRates"] == {"NGN": Decimal(250)}
+        runs = next(g for g in result["groups"] if g["operation"] is None)
+        assert runs["failureReasons"] == {"AudioGenerationError": 1}
+        today = start.date().isoformat()
+        days = {(d["date"], d["provider"]): d for d in result["daily"]}
+        assert days[(today, "yarngpt")]["calls"] == 2
+        assert days[(today, "yarngpt")]["failed"] == 1
+        assert days[(today, "yarngpt")]["characters"] == 1000
+        assert days[(today, "yarngpt")]["costAtCurrentRates"] == {"NGN": Decimal(250)}
+        assert days[(today, None)]["runs"] == 1 and days[(today, None)]["failed"] == 1
     finally:
         async with engine.begin() as connection:
             await connection.execute(events.delete().where(events.c.occurred_at >= start))

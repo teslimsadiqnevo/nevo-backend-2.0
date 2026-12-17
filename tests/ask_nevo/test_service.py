@@ -221,3 +221,41 @@ async def test_a_question_off_a_lesson_names_none() -> None:
     )
 
     assert gateway.requests[0].lesson_safety_context is None
+
+
+class FollowUpRepository(FakeRepository):
+    """A chat that already has one exchange in it."""
+
+    async def recent_turns(self, *, thread_id, actor_user_id, limit=8):
+        return [("asker", "What is this lesson about?"), ("nevo", "It is about osmosis.")]
+
+    async def append_exchange(self, **kwargs):
+        return None
+
+
+def _follow_up(*, individual: bool) -> AskNevoRequest:
+    return AskNevoRequest(
+        role=AskNevoRole.STUDENT,
+        current_page="home",
+        context_ids=AskNevoContextIds(thread_id=CALL_ID),
+        question="Explain that more simply.",
+        individual=individual,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_me_follow_up_is_told_it_is_about_the_last_answer() -> None:
+    from nevo.ask_nevo.service import FOLLOW_UP_NOTE
+
+    for individual in (True, False):
+        gateway = FakeGateway("Water moves to where there is less water.")
+        service = AskNevoService(
+            repository=FollowUpRepository(),
+            gateway=gateway,  # type: ignore[arg-type]
+            compliance=ZeroTagCompliancePolicy(),
+        )
+        await service.ask(actor_user_id=ACTOR_ID, request=_follow_up(individual=individual))
+        sent = gateway.requests[0].variables["question"]
+        # /me only: a school's chat is unchanged.
+        assert sent.endswith(FOLLOW_UP_NOTE) is individual
+        assert sent.startswith("Explain that more simply.")

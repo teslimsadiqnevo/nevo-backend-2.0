@@ -49,6 +49,13 @@ INDIVIDUAL_INSTRUCTION = (
     "them to ask a teacher; help them yourself or say plainly what you cannot do."
 )
 
+#: Beside a /me learner's follow-up when the chat already has an answer.
+FOLLOW_UP_NOTE = (
+    "\n\n(If this message does not name a part, it is about your previous "
+    'answer, the last "you" turn in conversation_so_far: do it to that '
+    "answer now, without asking which part.)"
+)
+
 _STAFF_AS_LEARNER = re.compile(
     r"\b(?:you're|you are) (?:a |an )?(?:student|learner|pupil|child)\b"
     r"|\b(?:ask|talk to|reach out to|contact) your teacher\b"
@@ -226,11 +233,19 @@ class AskNevoService:
             role=request.role,
             directory=directory,
         )
+        question = request.question
         if history:
             context = replace(
                 context,
                 payload={**context.payload, "conversation_so_far": history},
             )
+            if request.individual:
+                # Live, 17 Dec: "Explain that more simply" after a summary got
+                # "which part do you mean?" twice, with the earlier turn in the
+                # context and a rule in the prompt saying not to. Said beside
+                # the question, where the model reads it last, it holds. A
+                # question back costs a /me learner one of their plan's.
+                question = f"{question}{FOLLOW_UP_NOTE}"
         result = await self._gateway.generate(
             AiGenerationRequest(
                 requester_user_id=actor_user_id,
@@ -240,7 +255,7 @@ class AskNevoService:
                 prompt_name=_prompt_for(request.role, individual=request.individual),
                 system_instruction_suffix=_instruction_for(request),
                 variables={
-                    "question": request.question,
+                    "question": question,
                     "context": json.dumps(context.payload, sort_keys=True, default=str),
                 },
                 max_output_tokens=900,

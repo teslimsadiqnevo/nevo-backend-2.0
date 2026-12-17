@@ -44,6 +44,13 @@ class AiGenerationRequest:
     #: because only the caller knows who is asking and what they may see.
     tool_executor: Any = None
     lesson_safety_context: LessonSafetyContext | None = None
+    #: For a person waiting on the answer (Ask Nevo). The input screen runs
+    #: beside the model instead of before it, and a round's output screen is
+    #: skipped when the final screen will read the same text. Nothing
+    #: reaches anyone unscreened: a blocked input discards the answer, and
+    #: the final screen still reads every word delivered. Measured 17 Dec:
+    #: three screens of 1.3-1.9s each in a row made a two-line answer 7-8s.
+    low_latency_safety: bool = False
 
 
 @dataclass(frozen=True, slots=True)

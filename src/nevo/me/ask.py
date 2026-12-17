@@ -14,8 +14,8 @@ they uploaded themselves, and pays for a plan, so:
 Spending is recorded in the same daily ledger as everyone's
 (AskNevoDailyUsage), so the period's total is the sum of its days.
 
-COPY IS DRAFT. Every sentence a learner reads here is new and waits on Lydia
-(ME_ASK_NEVO_ENABLED is off until she approves it).
+The words a learner reads here were approved by Lydia on 17 Dec. Changing
+them needs her approval again.
 """
 
 from __future__ import annotations
@@ -84,7 +84,7 @@ class AskPlan:
         return "upgrade" if self.upgrade_to is not None else "contact"
 
     def message(self) -> str:
-        """DRAFT, for Lydia. What a learner reads when asking has run out."""
+        """What a learner reads when asking has run out (Lydia, approved 17 Dec)."""
 
         if not self.exhausted:
             return ""

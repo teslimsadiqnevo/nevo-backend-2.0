@@ -140,10 +140,6 @@ class Settings(BaseSettings):
     #: Unset on purpose (Lydia's to set). Never shown to a learner and named
     #: by no copy: when set it only lowers the allowance the upload gate uses.
     me_fair_use_ceiling: int | None = Field(default=None, validation_alias="ME_FAIR_USE_CEILING")
-    #: /me Ask Nevo (/api/v1/me/ask-nevo), with its allowance from the plan
-    #: (nevo.me.ask). Off until Lydia approves the words a learner reads when
-    #: asking runs out, which are drafts in nevo.me.ask. Off answers 404.
-    me_ask_nevo_enabled: bool = Field(default=False, validation_alias="ME_ASK_NEVO_ENABLED")
 
     @property
     def collect_level_mastery(self) -> bool:

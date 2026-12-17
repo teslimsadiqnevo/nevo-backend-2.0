@@ -227,6 +227,7 @@ class AiGatewayService:
                     request.prompt_name,
                     self._privacy,
                     request.lesson_safety_context,
+                    low_latency=request.low_latency_safety,
                 )
                 if provider_request.tools and request.tool_executor is not None:
                     outcome = await run_tool_loop(
@@ -412,7 +413,17 @@ def public_ai_error(error: Exception) -> AiGatewayError:
 
 
 class _SafetyReviewedProvider:
-    def __init__(self, provider, safety, context, prompt_name, privacy, lesson_safety_context=None):
+    def __init__(
+        self,
+        provider,
+        safety,
+        context,
+        prompt_name,
+        privacy,
+        lesson_safety_context=None,
+        *,
+        low_latency: bool = False,
+    ):
         self.provider, self.safety, self.context, self.prompt_name, self.privacy = (
             provider,
             safety,
@@ -421,8 +432,12 @@ class _SafetyReviewedProvider:
             privacy,
         )
         self.lesson_safety_context = lesson_safety_context
+        #: AiGenerationRequest.low_latency_safety: screen the input beside the
+        #: model, and leave a plain answer's screen to the final one.
+        self.low_latency = low_latency
 
     async def generate(self, request):
+        import asyncio
         import json
 
         material = request.user_content + "\n" + json.dumps(request.history, default=str)
@@ -433,13 +448,33 @@ class _SafetyReviewedProvider:
             ),
             sensitive_terms=self.context.sensitive_terms,
         )
-        await self.safety.check(
+        screen = self.safety.check(
             material,
             phase="input:" + self.prompt_name,
             context=self.context,
             lesson_context=self.lesson_safety_context,
         )
-        response = await self.provider.generate(request)
+        if self.low_latency:
+            # The model starts while the input is screened; its answer is only
+            # used once the screen has passed. A blocked input cancels it.
+            writing = asyncio.ensure_future(self.provider.generate(request))
+            try:
+                await screen
+            except BaseException:
+                writing.cancel()
+                if writing.done() and not writing.cancelled():
+                    writing.exception()  # read, so it is not reported as lost
+                raise
+            response = await writing
+            if not response.tool_calls:
+                # A plain answer: the gateway's final screen reads exactly this
+                # text before anyone sees it, so screening it here too is the
+                # same check twice. A tool call is still screened here, since
+                # its arguments run before any final screen.
+                return response
+        else:
+            await screen
+            response = await self.provider.generate(request)
         output = (
             response.text
             + "\n"

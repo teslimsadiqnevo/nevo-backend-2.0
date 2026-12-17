@@ -4,13 +4,20 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from time import perf_counter
+from typing import Annotated
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Header, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.docs import (
+    get_redoc_html,
+    get_swagger_ui_html,
+    get_swagger_ui_oauth2_redirect_html,
+)
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.security import HTTPBasicCredentials
 
 from nevo.ai_gateway.config import AiGatewaySettings
 from nevo.ai_gateway.wiring import build_ai_gateway
@@ -54,7 +61,7 @@ from nevo.api.me_billing import router as me_billing_router
 from nevo.api.me_calibration import router as me_calibration_router
 from nevo.api.me_mastery import router as me_mastery_router
 from nevo.api.me_usage import router as me_usage_router
-from nevo.api.media_ops import ops_access
+from nevo.api.media_ops import basic_auth, ops_access
 from nevo.api.media_ops import router as media_ops_router
 from nevo.api.onboarding import router as onboarding_router
 from nevo.api.out_of_school import router as out_of_school_router
@@ -372,9 +379,11 @@ app = FastAPI(
     description=API_DESCRIPTION,
     version="2.0.0",
     lifespan=lifespan,
-    docs_url="/docs",
-    redoc_url="/redoc",
-    openapi_url="/openapi.json",
+    # Served by the routes under "The API's own docs" below, so production
+    # can ask for the ops key first.
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
     openapi_tags=OPENAPI_TAGS,
     swagger_ui_parameters=SWAGGER_UI_PARAMETERS,
     generate_unique_id_function=stable_operation_id,
@@ -569,6 +578,66 @@ async def health(request: Request, response: Response) -> dict[str, str]:
     if holds_ops_key(request):
         return full
     return {key: full[key] for key in PUBLIC_HEALTH}
+
+
+# The API's own docs. Anyone could read the full map of every endpoint at
+# /docs and /openapi.json until 17 December 2026. In production they now ask
+# for the ops key, the same way /health/details does: a browser gets a Basic
+# challenge (username "ops", password the ops key) and sends it on for the
+# rest of the session, which covers the /openapi.json the docs page fetches.
+# X-Nevo-Ops-Key works too. Off production they stay open, as before.
+DOCS_URL = "/docs"
+REDOC_URL = "/redoc"
+OPENAPI_URL = "/openapi.json"
+OAUTH2_REDIRECT_URL = "/docs/oauth2-redirect"
+
+
+def docs_need_ops_key() -> bool:
+    return get_settings().is_production_runtime
+
+
+def docs_access(
+    response: Response,
+    key: Annotated[str | None, Header(alias="X-Nevo-Ops-Key")] = None,
+    basic: Annotated[HTTPBasicCredentials | None, Depends(basic_auth)] = None,
+) -> None:
+    if docs_need_ops_key():
+        ops_access(response, key, basic)
+
+
+def _unshared[R: Response](response: R) -> R:
+    # These routes build their own response, so the headers ops_access puts on
+    # the injected one never reach the browser. No cache keeps the docs.
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Vary"] = "Authorization, X-Nevo-Ops-Key"
+    return response
+
+
+@app.get(OPENAPI_URL, include_in_schema=False, dependencies=[Depends(docs_access)])
+async def openapi_schema() -> JSONResponse:
+    return _unshared(JSONResponse(app.openapi()))
+
+
+@app.get(DOCS_URL, include_in_schema=False, dependencies=[Depends(docs_access)])
+async def swagger_ui() -> HTMLResponse:
+    return _unshared(
+        get_swagger_ui_html(
+            openapi_url=OPENAPI_URL,
+            title=f"{app.title} - Swagger UI",
+            oauth2_redirect_url=OAUTH2_REDIRECT_URL,
+            swagger_ui_parameters=SWAGGER_UI_PARAMETERS,
+        )
+    )
+
+
+@app.get(OAUTH2_REDIRECT_URL, include_in_schema=False, dependencies=[Depends(docs_access)])
+async def swagger_ui_redirect() -> HTMLResponse:
+    return _unshared(get_swagger_ui_oauth2_redirect_html())
+
+
+@app.get(REDOC_URL, include_in_schema=False, dependencies=[Depends(docs_access)])
+async def redoc() -> HTMLResponse:
+    return _unshared(get_redoc_html(openapi_url=OPENAPI_URL, title=f"{app.title} - ReDoc"))
 
 
 @app.get("/health/details", tags=["system"], dependencies=[Depends(ops_access)])

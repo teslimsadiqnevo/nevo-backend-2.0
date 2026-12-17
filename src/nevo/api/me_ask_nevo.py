@@ -14,7 +14,7 @@ asker's alone - with three things a /me learner needs instead:
 - Nevo reads the learner's own uploads, and the lesson they are asking about
   is read in up front.
 
-Behind ME_ASK_NEVO_ENABLED (off: 404) until Lydia approves its words.
+Always on: Lydia approved its words on 17 Dec (nevo.me.ask).
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, HTTPException, status
 from pydantic import Field
 
 from nevo.ai_gateway.errors import AiGatewayError
@@ -42,7 +42,6 @@ from nevo.api.response_models import CamelResponse
 from nevo.ask_nevo.errors import AskNevoDailyLimitError
 from nevo.ask_nevo.formatting import AnswerFormat, render_answer, structure_answer
 from nevo.consent.guardian import consent_view
-from nevo.core.config import get_settings
 from nevo.db.models.account import User
 from nevo.domain.accounts.vocabulary import UserRole
 from nevo.domain.ask_nevo.entities import AskNevoContextIds, AskNevoRequest
@@ -51,15 +50,7 @@ from nevo.intelligence.learner_scope import is_individual
 from nevo.me.ask import AskPlan, ask_plan
 from nevo.me.learners import load_learner, own_lesson
 
-
-def _switched_on() -> None:
-    if not get_settings().me_ask_nevo_enabled:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Not Found")
-
-
-#: The switch is checked before anything else the route depends on, so an off
-#: route is a plain 404 rather than whatever its first dependency says.
-router = APIRouter(prefix="/api/v1/me/ask-nevo", tags=["me"], dependencies=[Depends(_switched_on)])
+router = APIRouter(prefix="/api/v1/me/ask-nevo", tags=["me"])
 
 #: Pages where help comes from the lesson's own guided questions, as on the
 #: school route: Ask Nevo answering mid-lesson would do the learner's
@@ -103,7 +94,7 @@ class MeAskAllowance(CamelResponse):
     resets_at: datetime
     #: When the plan period, and with it the period's questions, renews.
     period_resets_at: datetime | None = None
-    #: Ready to render when exhausted. DRAFT copy, for Lydia.
+    #: Ready to render when exhausted (Lydia's approved words).
     message: str = ""
     #: When exhausted: "upgrade" (upgradeTo names the plan) or "contact" on
     #: the top plan. Null while there is some left.

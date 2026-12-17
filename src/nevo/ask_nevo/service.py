@@ -259,6 +259,7 @@ class AskNevoService:
                     "context": json.dumps(context.payload, sort_keys=True, default=str),
                 },
                 max_output_tokens=900,
+                low_latency_safety=True,
                 tools=tools,
                 tool_executor=executor,
             )
@@ -286,6 +287,7 @@ class AskNevoService:
                         "context": json.dumps(context.payload, sort_keys=True, default=str),
                     },
                     max_output_tokens=900,
+                    low_latency_safety=True,
                     tools=tools,
                     tool_executor=executor,
                 )
@@ -326,6 +328,7 @@ class AskNevoService:
                         ),
                     },
                     max_output_tokens=900,
+                    low_latency_safety=True,
                 )
             )
             answer = retry.text
@@ -517,7 +520,7 @@ def interpret_help_state(
         return True, None, answer
     visible = stripped.removeprefix(CANNOT_HELP_MARKER).lstrip(" :\n")
     if not visible and individual:
-        # DRAFT, for Lydia (nevo.me.ask): a /me learner has no teacher.
+        # Lydia approved, 17 Dec (nevo.me.ask): a /me learner has no teacher.
         visible = (
             "I can't help with that one. I can help with your lessons and "
             "anything you're studying - try asking about those."

@@ -136,6 +136,8 @@ class SqlAlchemyAskNevoRepository:
                     "teacher_ids": [str(item.teacher_id) for item in assignments],
                 }
             lesson = None
+            if actor is not None and is_individual(actor):
+                payload.update(await _own_learning_payload(session, actor))
             if (
                 request.context_ids.lesson_id is not None
                 and actor is not None
@@ -506,7 +508,19 @@ class SqlAlchemyAskNevoRepository:
                     arguments,
                 )
 
-        return schemas_for(role, individual=is_individual(actor)), execute, directory
+        if is_individual(actor):
+            # A /me learner's context is read in up front (_own_learning_payload),
+            # so an answer is one model call. Each tool round adds a model call
+            # and two safety screens, about three seconds, which an answer
+            # meant to arrive in under 4.5 cannot carry.
+            return (), None, directory
+        return schemas_for(role), execute, directory
+
+
+def _approved_simpler(segment: LessonSegment) -> str | None:
+    from nevo.ask_nevo.tools import _approved_simpler as approved
+
+    return approved(segment)
 
 
 async def _own_lesson_payload(
@@ -530,6 +544,18 @@ async def _own_lesson_payload(
         if "safety_hold" not in (item.review_reasons or ())
     ]
     current = next((item for item in segments if item.segment_key == segment_key), None)
+    opening: list[dict[str, object]] = []
+    if current is None:
+        # Asked from the lesson as a whole: its opening parts, so "what is
+        # this about" and "explain the start" need nothing looked up.
+        room = 3_000
+        for item in segments:
+            if room <= 0:
+                break
+            opening.append(
+                {"segment_id": item.segment_key, "title": item.title, "body": item.body[:room]}
+            )
+            room -= len(item.body)
     return {
         "id": str(lesson.id),
         "title": lesson.title,
@@ -541,11 +567,47 @@ async def _own_lesson_payload(
                     "segment_id": current.segment_key,
                     "title": current.title,
                     "body": current.body[:2500],
+                    # The simpler version the player already shows them, for
+                    # "explain it more simply". Approved ones only.
+                    **(
+                        {"simpler_version": simpler[:1000]}
+                        if (simpler := _approved_simpler(current))
+                        else {}
+                    ),
                 }
             }
             if current is not None
-            else {}
+            else {"opening_parts": opening}
         ),
+    }
+
+
+async def _own_learning_payload(session: AsyncSession, actor: User) -> dict[str, object]:
+    """What a /me learner's tools would have looked up, read in at once.
+
+    Their lessons with progress, how they are getting on, and what is due to
+    revise: the same reads the tools make (nevo.ask_nevo.tools), so the
+    answer says the same things, without a model round to ask for them.
+    """
+    from nevo.ask_nevo.tools import (
+        _get_my_progress,
+        _get_my_revision,
+        _list_my_own_lessons,
+    )
+
+    ctx = ToolContext(
+        session=session,
+        actor=actor,
+        directory=PseudonymDirectory(()),
+        role=AskNevoRole.STUDENT,
+    )
+    lessons = await _list_my_own_lessons(ctx, {})
+    progress = await _get_my_progress(ctx, {})
+    revision = await _get_my_revision(ctx, {})
+    return {
+        "my_lessons": lessons["lessons"],
+        "my_progress": progress,
+        "to_revise": revision["to_revise"][:8],
     }
 
 

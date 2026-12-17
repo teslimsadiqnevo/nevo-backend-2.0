@@ -8,6 +8,7 @@ guardian, and another learner's lesson is never read.
 """
 
 import asyncio
+import json
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from uuid import UUID
@@ -34,7 +35,7 @@ class _Result:
 
 
 class FakeGateway:
-    """Answers like the model would, and uses the tools it was offered."""
+    """Answers like the model would, and uses any tools it is offered."""
 
     def __init__(self) -> None:
         self.requests = []
@@ -64,10 +65,7 @@ def asking(me, monkeypatch):
     from nevo.api.me_ask_nevo import router
     from nevo.ask_nevo.repositories import SqlAlchemyAskNevoRepository
     from nevo.ask_nevo.service import AskNevoService
-    from nevo.core.config import get_settings
 
-    monkeypatch.setenv("ME_ASK_NEVO_ENABLED", "true")
-    get_settings.cache_clear()
     client.app.include_router(router)
     gateway = FakeGateway()
     client.app.state.ask_nevo_service = AskNevoService(
@@ -154,16 +152,6 @@ def _spend(sessions, learner_id, units, *, day=None):
     asyncio.run(run())
 
 
-def test_switched_off_it_is_not_there(me):
-    client, mailer, _ = me
-    from nevo.api.me_ask_nevo import router
-
-    client.app.include_router(router)
-    _, auth = _signed_in(client, mailer)
-    assert client.post(ASK, headers=auth, json={"question": "What is osmosis?"}).status_code == 404
-    assert client.get(f"{ASK}/allowance", headers=auth).status_code == 404
-
-
 def test_a_learner_asks_about_their_own_lesson_in_the_me_voice(asking):
     client, mailer, sessions, gateway = asking
     email, auth = _signed_in(client, mailer)
@@ -188,17 +176,19 @@ def test_a_learner_asks_about_their_own_lesson_in_the_me_voice(asking):
     request = gateway.requests[0]
     assert request.prompt_name == "ask_nevo.individual"
     assert "never tell them to ask a teacher" in request.system_instruction_suffix
-    offered = {tool["name"] for tool in request.tools}
-    assert "list_my_own_lessons" in offered and "get_my_work" not in offered
+    # One model call: what tools would look up is read in, so no tool round
+    # (each was a model call and two safety screens, about three seconds).
+    assert request.tools == () and request.tool_executor is None
+    assert request.low_latency_safety is True
+    assert len(gateway.requests) == 1
     # The lesson they asked from is read in up front, held parts left out.
-    context = request.variables["context"]
-    assert "Water moves across a membrane." in context
-    assert "A part the safety check held." not in context
-    # The tools read the learner's own uploads, which the school rule refused.
-    assert gateway.tool_results["list_my_own_lessons"]["lessons"][0]["title"] == "Osmosis"
-    segments = gateway.tool_results["get_lesson_content"]["segments"]
-    assert [item["segment_id"] for item in segments] == ["water"]
-    assert gateway.tool_results["get_my_work"]["error"] == "not_permitted"
+    context = json.loads(request.variables["context"])
+    assert context["lesson"]["current_part"]["body"] == "Water moves across a membrane."
+    assert "A part the safety check held." not in request.variables["context"]
+    # Their own lessons and progress, which the school rule refused.
+    assert [item["title"] for item in context["my_lessons"]] == ["Osmosis"]
+    assert context["my_lessons"][0]["progress"] == "not started"
+    assert "my_progress" in context and "to_revise" in context
     # The answer says what is left, and it is less than before.
     assert body["allowance"]["tier"] == "free"
     assert body["allowance"]["questionsLeftThisPeriod"] < before["questionsLeftThisPeriod"]

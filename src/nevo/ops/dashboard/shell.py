@@ -80,6 +80,8 @@ PAGES: tuple[tuple[str, str, str], ...] = (
         '<path d="m12 3 8.5 4.5L12 12 3.5 7.5z"/><path d="m3.5 12 8.5 4.5 8.5-4.5"/>'
         '<path d="m3.5 16.5 8.5 4.5 8.5-4.5"/>',
     ),
+    ("Lesson costs", "/lessons", '<path d="M4 3h16v18H4zM8 7h8M8 12h8M8 17h4"/>'),
+    ("Invoice comparison", "/reconcile", '<path d="M5 3h14v18l-3-2-4 2-4-2-3 2zM8 8h8M8 12h8"/>'),
     (
         "Narration rate",
         "/narration-rate",
@@ -197,6 +199,52 @@ form.stack fieldset{{grid-column:1/-1;border:0;padding:0;margin:0;display:grid;g
 form.stack fieldset label{{display:flex;gap:8px;align-items:center;color:{NEAR_BLACK};
 font-weight:450;font-size:13px}}
 .result{{font-size:30px;font-weight:650;color:{NAVY};letter-spacing:-.02em}}
+/* Health tables favour readable evidence over unbroken technical values. */
+.health-view .scroll{{border:1px solid rgba(59,63,110,.1);border-radius:10px}}
+.health-view table{{table-layout:fixed;min-width:660px}}
+.health-view th,.health-view td{{white-space:normal;overflow-wrap:anywhere;padding:13px 14px}}
+.health-view th{{text-transform:none;letter-spacing:0;font-size:12px;background:#f8f7f3}}
+.health-view td{{line-height:1.6}}
+.health-view td:first-child{{font-weight:600}}
+.health-view tbody tr:nth-child(even){{background:rgba(247,241,230,.35)}}
+.health-view #services th:nth-child(1){{width:18%}}
+.health-view #services th:nth-child(2){{width:17%}}
+.health-view #services th:nth-child(3){{width:29%}}
+.health-view #guide th:first-child{{width:20%}}
+.health-view #guide th:last-child{{width:28%}}
+.health-view th.n{{width:9%}}
+@media (min-width:600px) and (max-width:1100px){{
+.health-view .tiles{{grid-template-columns:repeat(2,minmax(0,1fr))}}
+}}
+@media (max-width:599px){{
+.attention-list li{{flex-direction:column;gap:8px}}
+}}
+.health-view .tile .v{{font-size:23px}}
+.cell-note{{display:block;font-size:12px;color:{VIOLET_TEXT};margin-top:4px;font-weight:400}}
+.status{{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:6px;
+font-size:12px;font-weight:600;line-height:1.4;background:#f0f0f4;color:#545466}}
+.status i{{width:6px;height:6px;border-radius:50%;background:currentColor;flex-shrink:0}}
+.status.healthy{{background:#edf5ef;color:#28613c}}
+.status.critical{{background:#fbecea;color:#a0312b}}
+.status.warning{{background:#fff3dc;color:#805311}}
+.status.info{{background:#eeeef7;color:{NAVY}}}
+.snapshot-bar{{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;
+gap:12px;padding:14px 0;margin-bottom:12px;color:{VIOLET_TEXT};font-size:12.5px}}
+.refresh{{border:1px solid rgba(59,63,110,.2);border-radius:8px;padding:7px 12px;
+font-weight:600;text-decoration:none}}
+.section-nav{{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:24px}}
+.section-nav a{{background:{CREAM_ELEVATED};border-radius:7px;padding:6px 10px;
+text-decoration:none;font-size:12px;font-weight:550}}
+.attention-list{{list-style:none;padding:0;margin:0}}
+.attention-list li{{display:flex;align-items:flex-start;gap:14px;padding:14px 0;
+border-bottom:1px solid rgba(59,63,110,.1)}}
+.attention-list li:last-child{{border:0}}
+.attention-list .status{{min-width:112px;justify-content:center}}
+.attention-list p{{margin:4px 0 0;color:{VIOLET_TEXT};font-size:13px}}
+a:focus-visible,button:focus-visible,summary:focus-visible,
+.scroll:focus-visible{{outline:3px solid {NAVY};
+outline-offset:3px}}
+[id]{{scroll-margin-top:20px}}
 @media (max-width:900px){{
 .frame{{flex-direction:column}}
 .rail{{position:static;height:auto;width:auto;padding:14px}}

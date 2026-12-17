@@ -127,7 +127,9 @@ class AudioGenerationService:
                 last = error
                 logger.warning("YarnGPT key %s of %s out of credit", keys.index(key) + 1, len(keys))
         assert last is not None
-        raise AudioGenerationError(
+        # Preserve the typed reason even when all keys were already paused,
+        # so the shared ledger can distinguish an expected limit from an outage.
+        raise _OutOfCredit(
             f"{last} (all {len(keys)} YarnGPT key{'s' if len(keys) > 1 else ''} out of credit)"
         )
 

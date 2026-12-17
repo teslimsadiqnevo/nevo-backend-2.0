@@ -421,3 +421,110 @@ async def test_report_gives_daily_totals_failure_reasons_and_prices_unpriced_cal
         async with engine.begin() as connection:
             await connection.execute(events.delete().where(events.c.occurred_at >= start))
         await engine.dispose()
+
+
+async def test_terminal_yarngpt_credits_are_recorded_without_repricing_or_content(media_ledger):
+    responses = [
+        {"status": "processing", "credits": {"reserved": 88, "charged": 0}},
+        {"status": "completed", "credits": {"charged": 88}, "secret": "not stored"},
+        {"status": "completed", "credits": {"charged": 88}},
+        {"status": "completed", "credits": {"charged": True}},
+        {"status": "completed", "credits": {"charged": -1}},
+    ]
+    token = current_run.set(Run(uuid4(), "audio", media_ledger, {}))
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(
+                lambda request: httpx.Response(200, json=responses.pop(0))
+            )
+        ) as client:
+            for _ in range(5):
+                await provider_request(
+                    client,
+                    "GET",
+                    "https://provider/status/job-1",
+                    provider="yarngpt",
+                    model="tts",
+                    operation="job_read",
+                )
+    finally:
+        current_run.reset(token)
+    rows = list(media_ledger.rows.values())
+    assert [r["usage"].get("charged_credits") for r in rows] == [None, 88, 88, None, None]
+    assert rows[1]["charge_key"] == rows[2]["charge_key"] == "yarngpt:credits:job-1"
+    assert all(r["estimated_cost"] == 0 for r in rows)
+    assert "not stored" not in str(rows)
+
+
+async def test_lesson_aggregation_and_exact_credits_keep_global_charge_deduplication():
+    """Exercise the actual report aggregation without needing a local Postgres."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    first, repeat, other, credit, credit_repeat = [uuid4() for _ in range(5)]
+    lesson = uuid4()
+    now = datetime.now(UTC)
+    base = {
+        "kind": "provider_call",
+        "medium": "audio",
+        "provider": "yarngpt",
+        "model": "tts",
+        "operation": "synthesis",
+        "status": "succeeded",
+        "occurred_at": now,
+        "attempt": 1,
+        "usage": {"characters": 1000},
+        "http_status": 202,
+        "error_type": None,
+        "asset_path": None,
+        "lesson_id": lesson,
+        "currency": "NGN",
+        "estimated_cost": Decimal(250),
+        "charge_key": "yarngpt:job",
+    }
+    rows = [
+        {**base, "id": first},
+        {**base, "id": repeat},
+        {**base, "id": other, "lesson_id": None, "charge_key": None},
+        *[
+            {
+                **base,
+                "id": event_id,
+                "operation": "job_read",
+                "estimated_cost": Decimal(0),
+                "usage": {"charged_credits": 1000},
+                "charge_key": "yarngpt:credits:job",
+            }
+            for event_id in (credit, credit_repeat)
+        ],
+    ]
+    rows.append(
+        {
+            **base,
+            "id": uuid4(),
+            "model": "unpriced-model",
+            "charge_key": None,
+            "estimated_cost": None,
+        }
+    )
+    results = [MagicMock(), MagicMock(), MagicMock()]
+    results[0].mappings.return_value.all.return_value = rows
+    results[1].all.return_value = []
+    results[2].scalars.return_value = [first, credit]
+    connection = AsyncMock()
+    connection.execute.side_effect = results
+    connection.scalar.return_value = now
+    engine = MagicMock()
+    engine.connect.return_value.__aenter__.return_value = connection
+    data = await report(engine, now - timedelta(days=1), now + timedelta(seconds=1))
+    synthesis = next(g for g in data["groups"] if g["operation"] == "synthesis")
+    exact = next(g for g in data["groups"] if g["operation"] == "job_read")
+    assert synthesis["estimatedCost"] == {"NGN": Decimal(500)}
+    assert synthesis["uniqueAcceptedCharacters"] == 2000
+    assert exact["chargedCredits"] == 1000 and exact["jobsWithExactCredits"] == 1
+    attributed = next(g for g in data["lessons"] if g["lessonId"] == str(lesson))
+    unattributed = next(g for g in data["lessons"] if g["lessonId"] is None)
+    assert attributed["estimatedCost"] == unattributed["estimatedCost"] == {"NGN": Decimal(250)}
+    assert attributed["unpricedUnresolved"] == 1
+    from nevo.ops.dashboard.pages import group_costs
+
+    assert "unknown" in group_costs(attributed)

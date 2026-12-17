@@ -181,7 +181,7 @@ def test_invalid_report_window_is_refused(client):
     assert response.status_code == 422
 
 
-VIEWS = ("", "/images", "/audio", "/assets", "/narration-rate", "/health")
+VIEWS = ("", "/images", "/audio", "/assets", "/lessons", "/reconcile", "/narration-rate", "/health")
 
 
 @pytest.mark.parametrize("path", VIEWS)
@@ -303,3 +303,62 @@ def test_dashboard_font_is_public_and_cached(client):
     assert response.headers["content-type"] == "font/woff2"
     assert response.content[:4] == b"wOF2"
     assert "immutable" in response.headers["cache-control"]
+
+
+@pytest.mark.parametrize("dataset", ["records", "daily", "lessons"])
+def test_csv_exports_are_private_and_preserve_empty_headers(client, dataset):
+    path = f"/api/ops/media-usage/view/export/{dataset}"
+    assert client.http.get(path).status_code == 401
+    client.data["groups"][0]["model"] = '=HYPERLINK("https://evil.example")'
+    response = client.http.get(path, auth=("ops", KEY))
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert "attachment" in response.headers["content-disposition"]
+    assert len(response.text.splitlines()[0]) > 10
+    if dataset == "records":
+        import csv
+        import io
+
+        row = next(csv.DictReader(io.StringIO(response.text)))
+        assert row["model"].startswith("'=")
+    assert KEY not in response.text
+
+
+def test_comparison_uses_adjacent_equal_length_periods(client):
+    response = client.http.get(
+        "/api/ops/media-usage/view?from=2026-12-01&until=2026-12-07", auth=("ops", KEY)
+    )
+    assert response.status_code == 200
+    current, previous = client.report.await_args_list
+    assert current.args[1:3] == (
+        datetime(2026, 12, 1, tzinfo=UTC),
+        datetime(2026, 12, 8, tzinfo=UTC),
+    )
+    assert previous.args[1:3] == (
+        datetime(2026, 11, 24, tzinfo=UTC),
+        datetime(2026, 12, 1, tzinfo=UTC),
+    )
+    assert "Compared with the previous period" in response.text
+    assert "missing history is not zero usage" in response.text
+
+
+def test_invoice_comparison_keeps_provider_and_currency_separate(client):
+    client.data["groups"][0]["estimatedCost"] = {"NGN": "500", "USD": "2"}
+    response = client.http.get(
+        "/api/ops/media-usage/view/reconcile?provider=yarngpt&currency=NGN&paid=600",
+        auth=("ops", KEY),
+    )
+    assert response.status_code == 200
+    assert "₦100" in response.text and "Actual minus estimate" in response.text
+    response = client.http.get(
+        "/api/ops/media-usage/view/reconcile?provider=openai&currency=NGN&paid=600",
+        auth=("ops", KEY),
+    )
+    assert "A variance cannot be calculated" in response.text
+    for amount in ("-1", "NaN", "Infinity", "100000000000000000000"):
+        assert (
+            client.http.get(
+                f"/api/ops/media-usage/view/reconcile?paid={amount}", auth=("ops", KEY)
+            ).status_code
+            == 422
+        )

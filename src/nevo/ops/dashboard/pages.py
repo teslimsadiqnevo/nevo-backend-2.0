@@ -1,6 +1,7 @@
 """The dashboard's pages, each built from the media usage report."""
 
 from collections.abc import Callable, Iterable
+from datetime import timedelta
 from decimal import Decimal
 from html import escape
 from typing import Any
@@ -42,6 +43,7 @@ REASONS = {
     "WriteTimeout": "Timed out",
     "ReadTimeout": "Timed out",
     "AudioGenerationError": "Audio not made",
+    "_OutOfCredit": "Expected credit limit",
     "VisualGenerationError": "Image not made",
     "VisualEducationalReviewError": "Failed educational review",
     "ProgrammingError": "Error in our code",
@@ -56,7 +58,7 @@ def money(currency: str, amount: Decimal | float) -> str:
     places = 2 if currency != "NGN" or value < 100 else 0
     symbol = SYMBOLS.get(currency)
     text = f"{value:,.{places}f}"
-    return f"{symbol}{text}" if symbol else f"{currency} {text}"
+    return f"{symbol}{text}" if symbol else f"{escape(currency)} {text}"
 
 
 def reason_label(code: str) -> str:
@@ -119,7 +121,8 @@ def table(head: list[tuple[str, bool]], rows: list[list[str]], empty: str) -> st
             for row in rows
         )
     return (
-        f'<div class="scroll"><table><thead><tr>{cols}</tr></thead>'
+        '<div class="scroll" tabindex="0" role="region" aria-label="Scrollable data table">'
+        f"<table><thead><tr>{cols}</tr></thead>"
         f"<tbody>{rows_html}</tbody></table></div>"
     )
 
@@ -142,6 +145,9 @@ def group_costs(group: Row) -> str:
     later = group.get("costAtCurrentRates") or {}
     parts = [money(c, a) for c, a in recorded.items()]
     parts += [f"{money(c, a)}*" for c, a in later.items()]
+    unresolved = group.get("unpricedUnresolved", 0)
+    if unresolved and parts:
+        parts.append(f'<span class="muted">+ {unresolved:,} unknown</span>')
     if parts:
         return ", ".join(parts)
     if group.get("unpricedAccepted"):
@@ -235,7 +241,16 @@ def spend_note(groups: list[Row]) -> str:
             f"* Includes {amounts} for calls recorded before a price was set, "
             "priced at today's rate."
         )
-    unknown = sum(g.get("unpricedAccepted", 0) for g in groups if not g.get("costAtCurrentRates"))
+    unknown = sum(
+        int(
+            g.get(
+                "unpricedUnresolved",
+                g.get("unpricedAccepted", 0) if not g.get("costAtCurrentRates") else 0,
+            )
+            or 0
+        )
+        for g in groups
+    )
     if unknown:
         notes.append(
             f"{unknown:,} accepted calls have no price, so their cost is unknown, not zero."
@@ -339,6 +354,23 @@ def overview(data: Row, period: Period, sort: str, direction: str) -> str:
     tiles.append(
         tile("Reused from cache", rate(cache, runs), f"{cache:,} of {runs:,} generation runs")
     )
+    previous_groups = (data.get("previous") or {}).get("groups", [])
+    if data.get("previous"):
+        prior_calls = sum(g["calls"] for g in previous_groups)
+        prior_text = (
+            f"{(calls - prior_calls) / prior_calls:+.0%}"
+            if prior_calls
+            else "New activity"
+            if calls
+            else "No change"
+        )
+        tiles.append(
+            tile(
+                "Calls vs previous period",
+                prior_text,
+                f"{prior_calls:,} calls in the previous {period.days} days",
+            )
+        )
     dates = period.dates()
 
     def provider_call(row: Row) -> bool:
@@ -365,6 +397,8 @@ def overview(data: Row, period: Period, sort: str, direction: str) -> str:
     )
     body = (
         f'<div class="tiles">{"".join(tiles)}</div>'
+        + comparison(data, period)
+        + export_links(period)
         + spend_note(groups)
         + charts
         + (f'<div class="grid2">{spend_cards}</div>' if spend_cards else "")
@@ -526,6 +560,14 @@ def audio(data: Row, period: Period) -> str:
         tile("Narration runs", f"{runs:,}", f"{failed_runs:,} failed ({rate(failed_runs, runs)})"),
         tile("Characters voiced", f"{characters:,}", "Accepted by YarnGPT, each counted once"),
         tile("Estimated spend", money("NGN", ngn), "At ₦250 per 1,000 characters (Growth plan)"),
+        tile(
+            "Exact credits charged",
+            f"{sum(g.get('chargedCredits', 0) for g in groups):,}"
+            if any(g.get("jobsWithExactCredits") for g in groups)
+            else DASH,
+            f"{sum(g.get('jobsWithExactCredits', 0) for g in groups):,} terminal jobs observed; "
+            "older jobs may have no credit observation",
+        ),
         tile("Out of credit", f"{out_of_credit:,}", "Calls YarnGPT refused with 402"),
     ]
     body = (
@@ -671,67 +713,175 @@ def narration_rate(
     )
 
 
-HEALTH_SECTIONS = (
-    ("Build", ("status", "commit", "branch", "deployedAt", "processRole", "deferredMediaWorker")),
-    ("Database", ("schema", "schemaExpected", "schemaApplied", "schemaError")),
-    ("Services", ("ai", "payments", "paymentsMode", "bankDetails", "media", "email")),
-    ("Lesson media", ()),
-    ("Database and storage", ()),
-)
-GOOD = {"ok", "configured", "up_to_date", "running", "true", "live"}
-BAD = {"behind", "unreachable", "not_configured", "fallback_only", "failed", "error", "test"}
-
-
 def words(key: str) -> str:
     out = "".join(f" {c.lower()}" if c.isupper() else c for c in key)
     out = out[:1].upper() + out[1:]
     return {"Ai": "AI"}.get(out, out)
 
 
-def health(details: dict[str, str], period: Period) -> str:
-    seen: set[str] = set()
-    sections: list[tuple[str, list[str]]] = []
-    for title, listed in HEALTH_SECTIONS:
-        keys: tuple[str, ...] = listed
-        if title == "Lesson media":
-            keys = tuple(k for k in details if k.startswith(("lessonImages", "lessonAudio")))
-        elif title == "Database and storage":
-            keys = tuple(k for k in details if k.startswith(("storage", "database")))
-        present = [k for k in keys if k in details and k not in seen]
-        seen.update(present)
-        sections.append((title, present))
-    rest = [k for k in details if k not in seen]
-    if rest:
-        sections.append(("Other", rest))
+def health(details: dict[str, str], period: Period, evidence: Row | None = None) -> str:
+    from nevo.ops.dashboard.health import render
 
-    def value(key: str) -> str:
-        raw = details[key]
-        if not raw:
-            return NONE
-        cls = "good" if raw in GOOD else "bad" if raw in BAD else ""
-        if key == "paymentsMode" and raw == "test":
-            return (
-                '<span class="pill bad">test</span> '
-                '<span class="muted">Paystack takes only test cards</span>'
-            )
-        return f'<span class="pill {cls}">{escape(raw)}</span>' if cls else escape(raw)
+    return render(details, period, evidence or {"state": "unknown"})
 
-    cards = "".join(
-        card(
-            title,
-            "",
-            '<dl class="kv">'
-            + "".join(f"<dt>{escape(words(k))}</dt><dd>{value(k)}</dd>" for k in keys)
-            + "</dl>",
+
+def export_links(period: Period) -> str:
+    links = " · ".join(
+        f'<a href="{escape(BASE + "/export/" + name + period.query())}">{label} CSV</a>'
+        for name, label in (
+            ("records", "Records"),
+            ("daily", "Daily totals"),
+            ("lessons", "Lessons"),
         )
-        for title, keys in sections
-        if keys
+    )
+    return f'<p class="note">Export this period: {links}</p>'
+
+
+def comparison(data: Row, period: Period) -> str:
+    previous = data.get("previous")
+    if previous is None:
+        return ""
+    current_groups, prior_groups = data["groups"], previous["groups"]
+    rows = []
+
+    def change(now: Decimal | int, then: Decimal | int) -> str:
+        if not then:
+            return "New activity" if now else "No change"
+        return f"{(now - then) / then:+.0%}"
+
+    for currency in sorted(set(total_costs(current_groups)) | set(total_costs(prior_groups))):
+        now = total_costs(current_groups).get(currency, Decimal(0))
+        then = total_costs(prior_groups).get(currency, Decimal(0))
+        rows.append(
+            [
+                f"Estimated spend ({escape(currency)})",
+                money(currency, now),
+                money(currency, then),
+                change(now, then),
+            ]
+        )
+    for label, field in (
+        ("Provider calls", "calls"),
+        ("Generation runs", "runs"),
+        ("Cache hits", "cacheHits"),
+    ):
+        now = sum(g[field] for g in current_groups)
+        then = sum(g[field] for g in prior_groups)
+        rows.append([label, f"{now:,}", f"{then:,}", change(now, then)])
+    start = period.first - timedelta(days=period.days)
+    end = period.first - timedelta(days=1)
+    tracking = data.get("trackingStartedAt")
+    caveat = ""
+    if tracking and tracking.date() > start:
+        caveat = (
+            " Tracking does not cover the entire comparison; missing history is not zero usage."
+        )
+    return card(
+        "Compared with the previous period",
+        f"Previous {period.days} days: {start:%d %b %Y} to {end:%d %b %Y}." + caveat,
+        table(
+            [("Metric", False), ("This period", True), ("Previous", True), ("Change", True)],
+            rows,
+            "No comparison available.",
+        ),
+    )
+
+
+def lessons(data: Row, period: Period) -> str:
+    rows = [
+        [
+            escape(g["lessonId"] or "Unattributed (older records)"),
+            f"{g['runs']:,}",
+            f"{g['calls']:,}",
+            f"{g['failed']:,}",
+            group_costs(g),
+            f"{g['unpricedAccepted']:,}",
+        ]
+        for g in data.get("lessons", [])
+    ]
+    body = (
+        export_links(period)
+        + card(
+            "Cost per lesson",
+            "Media events only. Deleted lessons retain their spend. "
+            "Unattributed events stay visible; currencies are kept separate.",
+            table(
+                [
+                    ("Lesson ID", False),
+                    ("Runs", True),
+                    ("Calls", True),
+                    ("Failures", True),
+                    ("Estimated cost", False),
+                    ("Unpriced accepted", True),
+                ],
+                rows,
+                "No lesson media recorded in this period.",
+            ),
+        )
+        + spend_note(data["groups"])
     )
     return page(
-        active="System health",
-        title="System health",
-        lede="What this server reports about itself right now.",
-        show_period=False,
-        body=f'<div class="grid2">{cards}</div>',
+        active="Lesson costs",
+        title="Lesson costs",
+        lede="Trace media spend to a lesson.",
+        body=body,
         period=period,
+        tracking_since=since(data),
+    )
+
+
+def reconcile(data: Row, period: Period, currency: str, paid: Decimal | None, provider: str) -> str:
+    groups = [g for g in data["groups"] if g["provider"] == provider]
+    estimate_total = total_costs(groups).get(currency)
+    output = ""
+    if paid is not None:
+        covered = not any(g.get("unpricedUnresolved", 0) for g in groups)
+        if estimate_total is None:
+            output = '<p class="note warn">No estimate in this currency for this provider. '
+            output += "A variance cannot be calculated.</p>"
+        else:
+            output = card(
+                "Invoice comparison",
+                "A manual comparison, not an accounting entry.",
+                '<div class="tiles">'
+                + tile("Actual amount", money(currency, paid))
+                + tile("Estimated amount", money(currency, estimate_total))
+                + tile("Actual minus estimate", money(currency, paid - estimate_total))
+                + '</div><p class="sub">Differences can include tax, unused top-up credit, '
+                "calls outside Nevo, and incomplete tracking. Match provider, currency "
+                "and billing dates before interpreting this difference.</p>",
+            )
+            if not covered:
+                output += '<p class="note warn">Some accepted calls are unpriced. '
+                output += "The estimate is incomplete.</p>"
+    options = "".join(
+        f'<option value="{p}"{" selected" if p == provider else ""}>{label}</option>'
+        for p, label in PROVIDERS.items()
+        if p
+    )
+    form = (
+        f'<form class="stack" method="get" action="{BASE}/reconcile">'
+        f'<label>From (UTC)<input type="date" name="from" value="{period.first}" required></label>'
+        f'<label>Until (UTC)<input type="date" name="until" value="{period.last}" required></label>'
+        f'<label>Provider<select name="provider">{options}</select></label>'
+        f'<label>Currency<input name="currency" value="{escape(currency)}" '
+        'pattern="[A-Z]{3}" maxlength="3" required></label>'
+        f'<label>Invoice / net top-up amount<input type="number" name="paid" min="0" '
+        f'step="0.0001" value="{paid if paid is not None else ""}" required></label>'
+        '<div><button type="submit">Compare amounts</button></div></form>'
+    )
+    return page(
+        active="Invoice comparison",
+        title="Invoice comparison",
+        lede="Compare a provider invoice or top-up with recorded media estimates.",
+        body=output
+        + card(
+            "Match a billing period",
+            "Amounts entered here are not saved. "
+            "For consumed YarnGPT credit, use Narration rate to calculate a unit rate.",
+            form,
+        )
+        + spend_note(groups),
+        period=period,
+        show_period=False,
     )

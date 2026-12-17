@@ -288,3 +288,24 @@ def test_keys_are_read_in_order_once_each_with_the_single_key_last():
     settings = _keyed(" k1 ", "k2", "", "k1", single="k3")
     assert settings.yarngpt_keys() == ["k1", "k2", "k3"]
     assert _keyed(single="only").yarngpt_keys() == ["only"]
+
+
+async def test_paused_keys_keep_the_credit_reason_in_shared_run_records(monkeypatch, media_ledger):
+    from nevo.audio.service import _OutOfCredit
+
+    calls = []
+
+    def handler(request):
+        if request.method == "HEAD":
+            return httpx.Response(404)
+        calls.append(request)
+        return httpx.Response(402, json={"error": {"code": "QUOTA_EXCEEDED"}})
+
+    _install(monkeypatch, handler)
+    service = AudioGenerationService(_keyed("paused-key-a", "paused-key-b"))
+    for _ in range(2):
+        with pytest.raises(_OutOfCredit):
+            await service.generate("A passage with no available credit.")
+    assert len(calls) == 2  # The second run skips both paused accounts.
+    generations = [r for r in media_ledger.rows.values() if r["kind"] == "generation"]
+    assert [r["error_type"] for r in generations] == ["_OutOfCredit", "_OutOfCredit"]

@@ -350,8 +350,19 @@ async def provider_request(
     counts = usage_counts(body)
     if operation == "synthesis":
         counts["characters"] = len((kwargs.get("json") or {}).get("text", ""))
+    # Terminal job polls contain actual billed credits. Intermediate reservations
+    # are not charges. Keep this observation separate from synthesis pricing.
+    if provider == "yarngpt" and operation == "job_read" and isinstance(body, dict):
+        credits = body.get("credits")
+        if body.get("status") in {"completed", "failed"} and isinstance(credits, dict):
+            charged = credits.get("charged")
+            if type(charged) is int and charged >= 0:
+                counts["charged_credits"] = charged
     rates = run.prices.get(f"{provider}:{model}", {})
     charge = body.get("job_id") if isinstance(body, dict) else None
+    if "charged_credits" in counts:
+        # The poll URL identifies the job even when the response omits job_id.
+        charge = f"credits:{charge or httpx.URL(url).path.rsplit('/', 1)[-1]!s}"
     request_id = response.headers.get("x-request-id") or response.headers.get("request-id")
     if charge is None and request_id:
         charge = request_id
@@ -451,6 +462,7 @@ async def report(
             collect(variant)
     groups: dict[tuple[Any, ...], dict[str, Any]] = {}
     daily: dict[tuple[Any, ...], dict[str, Any]] = {}
+    lessons: dict[str | None, dict[str, Any]] = {}
     written: dict[str, set[str]] = {"audio": set(), "image": set()}
     for row in rows:
         key = (row["medium"], row["provider"], row["model"], row["operation"])
@@ -474,9 +486,16 @@ async def report(
                 "estimatedCost": {},
                 "failureReasons": {},
                 "unpricedAccepted": 0,
+                "unpricedUnresolved": 0,
                 "costAtCurrentRates": {},
+                "chargedCredits": 0,
+                "jobsWithExactCredits": 0,
             },
         )
+        first_charge = False
+        unresolved = False
+        before_cost = dict(group["estimatedCost"])
+        before_later = dict(group["costAtCurrentRates"])
         day = row["occurred_at"].astimezone(UTC).date().isoformat()
         daily_key = (day, row["medium"], row["provider"])
         today = daily.setdefault(
@@ -518,6 +537,9 @@ async def report(
                 group["usageTotals"][unit] = group["usageTotals"].get(unit, 0) + quantity
             first_charge = row["charge_key"] is None or row["id"] in first_charge_ids
             if first_charge and row["status"] == "succeeded":
+                if "charged_credits" in row["usage"]:
+                    group["chargedCredits"] += row["usage"]["charged_credits"]
+                    group["jobsWithExactCredits"] += 1
                 group["uniqueAcceptedCharacters"] += row["usage"].get("characters", 0)
                 today["characters"] += row["usage"].get("characters", 0)
             if row["estimated_cost"] is not None and first_charge:
@@ -531,12 +553,47 @@ async def report(
                 if repriced is not None and (currency := rates.get("currency")):
                     for later in (group["costAtCurrentRates"], today["costAtCurrentRates"]):
                         later[currency] = later.get(currency, Decimal(0)) + repriced
+                else:
+                    group["unpricedUnresolved"] += 1
+                    unresolved = True
         group["failed"] += row["status"] in {"failed", "transport_error", "http_error", "cancelled"}
         group["unfinished"] += row["status"] == "started"
+        lesson_id = str(row["lesson_id"]) if row["lesson_id"] else None
+        lesson = lessons.setdefault(
+            lesson_id,
+            {
+                "lessonId": lesson_id,
+                "calls": 0,
+                "runs": 0,
+                "failed": 0,
+                "estimatedCost": {},
+                "costAtCurrentRates": {},
+                "unpricedAccepted": 0,
+                "unpricedUnresolved": 0,
+            },
+        )
+        lesson["unpricedUnresolved"] += unresolved
+        lesson["calls"] += row["kind"] == "provider_call"
+        lesson["runs"] += row["kind"] == "generation"
+        lesson["failed"] += reason is not None
+        for field_name, previous in (
+            ("estimatedCost", before_cost),
+            ("costAtCurrentRates", before_later),
+        ):
+            for currency, amount in group[field_name].items():
+                delta = amount - previous.get(currency, Decimal(0))
+                lesson[field_name][currency] = lesson[field_name].get(currency, Decimal(0)) + delta
+        lesson["unpricedAccepted"] += (
+            row["kind"] == "provider_call"
+            and row["status"] == "succeeded"
+            and row["estimated_cost"] is None
+            and first_charge
+        )
     return {
         "from": since.isoformat(),
         "until": until.isoformat(),
         "groups": list(groups.values()),
+        "lessons": list(lessons.values()),
         "daily": sorted(
             daily.values(), key=lambda d: (d["date"], d["medium"], d["provider"] or "")
         ),

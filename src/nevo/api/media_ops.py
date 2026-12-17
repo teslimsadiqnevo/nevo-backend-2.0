@@ -1,5 +1,8 @@
 """Private platform-wide media accounting, never a school-admin permission."""
 
+import csv
+import io
+import json
 import secrets
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
@@ -93,9 +96,23 @@ class UsageGroup(BaseModel):
     failureReasons: dict[str, int] = Field(default_factory=dict)
     #: Accepted calls recorded without a price.
     unpricedAccepted: int = 0
+    unpricedUnresolved: int = 0
     #: Those calls priced at today's rates. Kept apart from estimatedCost,
     #: which is only what was priced when the call was made.
     costAtCurrentRates: dict[str, Decimal] = Field(default_factory=dict)
+    chargedCredits: int = 0
+    jobsWithExactCredits: int = 0
+
+
+class LessonUsage(BaseModel):
+    lessonId: str | None
+    calls: int
+    runs: int
+    failed: int
+    estimatedCost: dict[str, Decimal]
+    costAtCurrentRates: dict[str, Decimal]
+    unpricedAccepted: int
+    unpricedUnresolved: int = 0
 
 
 class DailyUsage(BaseModel):
@@ -122,6 +139,7 @@ class UsageReport(BaseModel):
     since: datetime = Field(alias="from")
     until: datetime
     groups: list[UsageGroup]
+    lessons: list[LessonUsage] = Field(default_factory=list)
     #: Per UTC day, medium and provider (None for generation runs).
     daily: list[DailyUsage] = Field(default_factory=list)
     trackingStartedAt: datetime | None
@@ -222,7 +240,13 @@ async def media_usage_view(
     sort: Annotated[str, Query(max_length=20)] = "calls",
     direction: Annotated[Literal["asc", "desc"], Query(alias="dir")] = "desc",
 ) -> HTMLResponse:
-    return html(pages.overview(await period_report(session, period), period, sort, direction))
+    data = await period_report(session, period)
+    if period.first.toordinal() > period.days:
+        previous = Period(
+            period.first - timedelta(days=period.days), period.first - timedelta(days=1)
+        )
+        data["previous"] = await period_report(session, previous)
+    return html(pages.overview(data, period, sort, direction))
 
 
 @router.get("/view/images", response_class=HTMLResponse, dependencies=[Depends(ops_access)])
@@ -244,8 +268,10 @@ async def media_assets_view(session: DatabaseSession, period: ViewPeriod) -> HTM
 async def media_health_view(request: Request, period: ViewPeriod) -> HTMLResponse:
     # Imported here: nevo.main imports this module to mount its router.
     from nevo.main import _health_detail
+    from nevo.ops.dashboard.diagnostics import snapshot
 
-    return html(pages.health(await _health_detail(request), period))
+    engine = getattr(request.app.state, "db_engine", None)
+    return html(pages.health(await _health_detail(request), period, await snapshot(engine)))
 
 
 @router.get("/view/assets/inter-latin.woff2", include_in_schema=False)
@@ -382,3 +408,60 @@ async def narration_rate_view(
             detail: dict[str, Any] = refused.detail if isinstance(refused.detail, dict) else {}
             error = RATE_ERRORS.get(str(detail.get("code")), "Nevo could not work out a rate.")
     return html(pages.narration_rate(period, form, result, error))
+
+
+@router.get("/view/export/{dataset}", dependencies=[Depends(ops_access)])
+async def media_export(
+    dataset: Literal["records", "daily", "lessons"], session: DatabaseSession, period: ViewPeriod
+) -> Response:
+    data = await period_report(session, period)
+    rows = data[{"records": "groups", "daily": "daily", "lessons": "lessons"}[dataset]]
+    output = io.StringIO(newline="")
+    export_models: dict[str, type[BaseModel]] = {
+        "records": UsageGroup,
+        "daily": DailyUsage,
+        "lessons": LessonUsage,
+    }
+    columns = list(rows[0]) if rows else list(export_models[dataset].model_fields)
+    writer = csv.writer(output)
+    writer.writerow(columns)
+    for row in rows:
+        values = []
+        for column in columns:
+            value = row[column]
+            cell = (
+                json.dumps(value, default=str, sort_keys=True)
+                if isinstance(value, dict)
+                else str(value if value is not None else "")
+            )
+            # Spreadsheet apps interpret leading operators as formulas, even in quoted CSV.
+            if cell.lstrip().startswith(("=", "+", "-", "@")) or cell.startswith(("\t", "\r")):
+                cell = "'" + cell
+            values.append(cell)
+        writer.writerow(values)
+    return Response(
+        output.getvalue(),
+        media_type="text/csv",
+        headers={
+            **HTML_HEADERS,
+            "Content-Disposition": f'attachment; filename="media-{dataset}-{period.first}.csv"',
+        },
+    )
+
+
+@router.get("/view/lessons", response_class=HTMLResponse, dependencies=[Depends(ops_access)])
+async def media_lessons_view(session: DatabaseSession, period: ViewPeriod) -> HTMLResponse:
+    return html(pages.lessons(await period_report(session, period), period))
+
+
+@router.get("/view/reconcile", response_class=HTMLResponse, dependencies=[Depends(ops_access)])
+async def media_reconcile_view(
+    session: DatabaseSession,
+    period: ViewPeriod,
+    currency: Annotated[str, Query(pattern="^[A-Z]{3}$")] = "USD",
+    paid: Annotated[Decimal | None, Query(ge=0, max_digits=16, decimal_places=4)] = None,
+    provider: Literal["openai", "anthropic", "yarngpt"] = "openai",
+) -> HTMLResponse:
+    return html(
+        pages.reconcile(await period_report(session, period), period, currency, paid, provider)
+    )

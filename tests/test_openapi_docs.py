@@ -1,12 +1,69 @@
+import types
+
 from fastapi.testclient import TestClient
 
 from nevo.main import app
 
+OPS_KEY = "k" * 40
+DOC_PATHS = ("/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect")
+
 
 def test_swagger_and_openapi_endpoints_are_wired() -> None:
-    assert app.docs_url == "/docs"
-    assert app.redoc_url == "/redoc"
-    assert app.openapi_url == "/openapi.json"
+    client = TestClient(app)
+    assert client.get("/openapi.json").json()["info"]["title"] == "Nevo Backend API"
+    swagger = client.get("/docs")
+    assert swagger.status_code == 200 and "/openapi.json" in swagger.text
+    assert client.get("/redoc").status_code == 200
+
+
+def test_off_production_the_docs_stay_open(monkeypatch) -> None:
+    monkeypatch.setenv("OPS_REPORT_KEY", OPS_KEY)
+    monkeypatch.setattr("nevo.main.docs_need_ops_key", lambda: False)
+    client = TestClient(app)
+    for path in DOC_PATHS:
+        assert client.get(path).status_code == 200, path
+
+
+def test_in_production_the_docs_ask_for_the_ops_key(monkeypatch) -> None:
+    monkeypatch.setenv("OPS_REPORT_KEY", OPS_KEY)
+    monkeypatch.setattr("nevo.main.docs_need_ops_key", lambda: True)
+    client = TestClient(app)
+    for path in DOC_PATHS:
+        asked = client.get(path)
+        assert asked.status_code == 401, path
+        assert asked.headers["WWW-Authenticate"].startswith("Basic"), path
+        assert "paths" not in asked.text, path
+        assert client.get(path, auth=("ops", "nope" * 10)).status_code == 401, path
+        assert client.get(path, auth=("someone", OPS_KEY)).status_code == 401, path
+        shown = client.get(path, auth=("ops", OPS_KEY))
+        assert shown.status_code == 200, path
+        assert shown.headers["Cache-Control"] == "no-store", path
+    by_header = client.get("/openapi.json", headers={"X-Nevo-Ops-Key": OPS_KEY})
+    assert by_header.status_code == 200 and "paths" in by_header.json()
+
+
+def test_in_production_with_no_ops_key_set_the_docs_stay_shut(monkeypatch) -> None:
+    # OpsSettings also reads .env, so a key set there would otherwise count.
+    monkeypatch.setattr(
+        "nevo.api.media_ops.OpsSettings", lambda: types.SimpleNamespace(report_key=None)
+    )
+    monkeypatch.setattr("nevo.main.docs_need_ops_key", lambda: True)
+    response = TestClient(app).get("/openapi.json", auth=("ops", ""))
+    assert response.status_code == 503
+    assert "paths" not in response.text
+
+
+def test_production_is_what_turns_the_check_on(monkeypatch) -> None:
+    from nevo.core.config import get_settings
+    from nevo.main import docs_need_ops_key
+
+    for env, expected in (("production", True), ("development", False)):
+        monkeypatch.setenv("APP_ENV", env)
+        get_settings.cache_clear()
+        try:
+            assert docs_need_ops_key() is expected
+        finally:
+            get_settings.cache_clear()
 
 
 def test_local_frontend_origin_can_preflight_api_requests() -> None:

@@ -2,10 +2,18 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.db.models.account import Class, School
+from nevo.db.models.billing import BillingContact
+from nevo.db.models.sso import SchoolSsoConfiguration
 from nevo.domain.schools.entities import SchoolClassSummary, SchoolLookup
 
 
-def _lookup(school: School, classes: list[Class]) -> SchoolLookup:
+def _lookup(
+    school: School,
+    classes: list[Class],
+    *,
+    sso_provider: str | None = None,
+    place: str | None = None,
+) -> SchoolLookup:
     return SchoolLookup(
         school_id=school.id,
         school_name=school.name,
@@ -15,6 +23,8 @@ def _lookup(school: School, classes: list[Class]) -> SchoolLookup:
             SchoolClassSummary(id=item.id, name=item.name, year_group=item.year_group)
             for item in classes
         ],
+        sso_provider=sso_provider,
+        place=place,
     )
 
 
@@ -49,4 +59,23 @@ class SqlAlchemySchoolLookupRepository:
             if school is None:
                 return None
             classes = await self._classes_for(session, school.id)
-            return _lookup(school, classes)
+            provider = await session.scalar(
+                select(SchoolSsoConfiguration.provider).where(
+                    SchoolSsoConfiguration.school_id == school.id,
+                    SchoolSsoConfiguration.enabled.is_(True),
+                )
+            )
+            contact = await session.scalar(
+                select(BillingContact).where(BillingContact.school_id == school.id)
+            )
+            place = (
+                ", ".join(part for part in (contact.city, contact.region) if part)
+                if contact is not None
+                else None
+            )
+            return _lookup(
+                school,
+                classes,
+                sso_provider=getattr(provider, "value", provider),
+                place=place or None,
+            )

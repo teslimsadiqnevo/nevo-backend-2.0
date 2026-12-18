@@ -296,6 +296,13 @@ class SchoolOverviewResponse(CamelResponse):
     counts: SchoolRosterCounts
     period: Literal["current"] = "current"
     class_activity: list["ClassActivityRecency"] = Field(default_factory=list)
+    #: S98 (AO-042): children who opened a lesson since Monday, once each.
+    active_this_week: int = 0
+    #: "Term 2, 2026/2027" from the school's term dates, or null.
+    term_label: str | None = None
+    #: Where the date sits against the school's half-term breaks, or null
+    #: when it set none.
+    half_term: Literal["before_half_term", "half_term_break", "after_half_term"] | None = None
 
 
 class ClassActivityRecency(CamelResponse):
@@ -465,6 +472,16 @@ class StudentClassPlacementResponse(CamelResponse):
     joined_at: datetime | None
 
 
+class ScheduledMoveResponse(CamelResponse):
+    """S135: a class move waiting for its day."""
+
+    id: UUID
+    to_class_id: UUID
+    to_class_name: str
+    effective_on: date
+    scheduled_at: datetime
+
+
 class StudentDetailResponse(CamelResponse):
     id: UUID
     #: When the child's account was made: their enrolment date.
@@ -498,6 +515,8 @@ class StudentDetailResponse(CamelResponse):
     #: S154: whether the child's lessons open (active, learning consent
     #: confirmed), the same as the parent read's lessonsOpen.
     lessons_open: bool = False
+    #: S135: a move into another class on a later day; null if none waits.
+    scheduled_move: ScheduledMoveResponse | None = None
     #: S102 (AO-073): for a child on the roster, the date their data would be
     #: deleted if removed today, so it can be shown before confirming.
     deletion_due_if_removed_today: datetime | None = None
@@ -521,6 +540,9 @@ class StudentEnrollmentResponse(CamelResponse):
 class StudentMoveResponse(CamelResponse):
     student_id: UUID
     class_id: UUID
+    #: S135: the day the move happens when it was dated later; null when
+    #: the child moved now.
+    scheduled_for: date | None = None
 
 
 class PinClearedResponse(CamelResponse):
@@ -589,6 +611,10 @@ class SchoolCodeResponse(CamelResponse):
     slug: str
     auth_method: AuthMethod
     classes: list[ClassOptionResponse]
+    #: S98 (AO-021): google or microsoft when the school signs in that way.
+    sso_provider: str | None = None
+    #: S98: the school's town and state, from its billing address, or null.
+    place: str | None = None
 
 
 class AuthSessionRecordResponse(CamelResponse):
@@ -1586,6 +1612,9 @@ class BatchUploadItemResponse(CamelResponse):
     #: Why this file was not accepted. Populated only when accepted is false.
     error: str | None = None
     reason_code: UploadReasonCode | None = None
+    #: S153: always false here, since nothing is read yet at submit; the
+    #: status read carries needsLook once the file is read.
+    needs_look: bool = False
 
 
 class BatchUploadResponse(CamelResponse):
@@ -1614,6 +1643,14 @@ class UploadSegmentDocument(CamelResponse):
     sequence_order: int
     estimated_minutes: int = 0
     needs_review: bool = False
+    #: S153: worth a glance, with the one reason: section_not_formatted (the
+    #: text came through but kept no structure) or boundary_unclear (where the
+    #: section starts or ends in the source was not clear).
+    uncertain: bool = False
+    uncertain_reason: Literal["section_not_formatted", "boundary_unclear"] | None = None
+
+
+UploadLookReason = Literal["pages_not_read", "section_not_formatted", "boundary_unclear"]
 
 
 class UploadTimeEstimate(CamelResponse):
@@ -1661,6 +1698,15 @@ class UploadStatusResponse(CamelResponse):
         ),
     )
     structure: "UploadStructureDocument"
+    #: S114: the sections and modules found so far, while the rest of the
+    #: upload (pictures, narration, levels) is still being made. Read only:
+    #: the structure can be changed once reviewReady. Null before sections
+    #: are found and once the upload is ready (structure then has it all).
+    structure_so_far: "UploadStructureSoFar | None" = None
+    #: S153: "A quick look needed", and why: pages_not_read (pages that
+    #: didn't come through) and the sections' own reasons.
+    needs_look: bool = False
+    needs_look_reasons: list[UploadLookReason] = Field(default_factory=list)
     #: Raw, for reporting. Whatever the driver or the provider said, which is
     #: not prose and was never meant to be shown to a teacher.
     error: str | None
@@ -1672,6 +1718,13 @@ class UploadStatusResponse(CamelResponse):
     #: The reference a teacher can quote for a failed parse - the same twelve
     #: hex characters an unhandled error carries, and in the log beside it.
     incident_id: str | None = None
+
+
+class UploadStructureSoFar(CamelResponse):
+    """S114: what an upload still being prepared has found so far."""
+
+    segments: list["UploadSegmentDocument"] = Field(default_factory=list)
+    modules: list["UploadModuleDocument"] = Field(default_factory=list)
 
 
 class UploadModuleDocument(CamelResponse):
@@ -1701,6 +1754,9 @@ class UploadLessonDocument(CamelResponse):
     #: S69: "short" (too few sections to split) or "not_proposed"; null
     #: when there are modules.
     no_modules_reason: Literal["short", "not_proposed"] | None = None
+    #: S153: the first uncertain section's reason, for the worth-a-glance dot.
+    uncertain: bool = False
+    uncertain_reason: Literal["section_not_formatted", "boundary_unclear"] | None = None
     segment_ids: list[str] = Field(
         default_factory=list, description="Ordered segment keys for a lesson without modules."
     )

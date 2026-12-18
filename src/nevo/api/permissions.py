@@ -1,6 +1,7 @@
+import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -10,6 +11,7 @@ from nevo.api.auth import PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.product_common import refuse_unconfirmed_write
 from nevo.domain.accounts.vocabulary import UserRole, UserStatus
+from nevo.domain.auth.entities import AuthPrincipal
 from nevo.domain.permissions.entities import (
     AdminTeamMember,
     IssuedInvitation,
@@ -39,6 +41,7 @@ from nevo.permissions.errors import (
 from nevo.permissions.service import PermissionService
 
 router = APIRouter(prefix="/api/v1", tags=["permissions"])
+logger = logging.getLogger(__name__)
 
 
 class PermissionResponse(BaseModel):
@@ -139,6 +142,9 @@ class AdminInvitationResponse(BaseModel):
     scopes: list[PermissionScope] = Field(max_length=50)
     invitation_token: str
     expires_at: datetime
+    #: S98 (AO-160): whether the invitation email went. sent; failed (try
+    #: again, or share the link yourself); email_not_configured.
+    delivery_status: Literal["sent", "failed", "email_not_configured"] = "sent"
 
     @classmethod
     def from_invitation(cls, invitation: IssuedInvitation) -> "AdminInvitationResponse":
@@ -318,6 +324,7 @@ async def invite_admin(
     principal: PrincipalDependency,
     service: PermissionServiceDependency,
     response: Response,
+    request: Request,
 ) -> AdminInvitationResponse:
     try:
         invitation = await service.invite(
@@ -329,7 +336,64 @@ async def invite_admin(
     except PermissionError as error:
         raise public_permission_error(error) from error
     response.headers["Cache-Control"] = "no-store"
-    return AdminInvitationResponse.from_invitation(invitation)
+    delivery = await _send_admin_invitation(request, principal, invitation)
+    return AdminInvitationResponse.from_invitation(invitation).model_copy(
+        update={"delivery_status": delivery}
+    )
+
+
+async def _send_admin_invitation(
+    request: Request,
+    principal: AuthPrincipal,
+    invitation: IssuedInvitation,
+) -> Literal["sent", "failed", "email_not_configured"]:
+    """S98 (AO-160): the invited administrator hears of it by email."""
+
+    from nevo.auth.email_confirmation import school_name_of
+    from nevo.db.models.account import User
+    from nevo.notifications.branding import render_email
+    from nevo.notifications.email import EmailDeliveryUnavailableError, ResendEmailDelivery
+    from nevo.notifications.links import admin_invite_url
+
+    mailer = getattr(request.app.state, "email_delivery", None)
+    if not isinstance(mailer, ResendEmailDelivery) or not mailer.configured:
+        return "email_not_configured"
+    inviter: User | None = None
+    school: str | None = None
+    sessions = getattr(request.app.state, "db_sessions", None)
+    if sessions is not None:
+        async with sessions() as session:
+            inviter = await session.get(User, principal.user_id)
+            school = await school_name_of(session, inviter.school_id if inviter else None)
+    by = (
+        " ".join(part for part in (inviter.first_name, inviter.last_name) if part)
+        if inviter
+        else ""
+    )
+    where = school or "your school"
+    link = admin_invite_url(mailer.frontend_base_url, token=invitation.invitation_token)
+    lines = [
+        f"{by or 'An administrator'} has invited you to help run {where} on Nevo.",
+        "Open the link to choose your password. It works once.",
+    ]
+    try:
+        await mailer.send(
+            to=str(invitation.email),
+            subject=f"You're invited to run {where} on Nevo",
+            text="\n\n".join([*lines, link]),
+            html=render_email(
+                heading="You have been invited to Nevo",
+                preheader=lines[0],
+                paragraphs=lines,
+                cta=("Accept the invitation", link),
+            ),
+        )
+    except EmailDeliveryUnavailableError:
+        return "email_not_configured"
+    except Exception:
+        logger.exception("Admin invitation %s was not sent", invitation.invitation_id)
+        return "failed"
+    return "sent"
 
 
 @router.post(

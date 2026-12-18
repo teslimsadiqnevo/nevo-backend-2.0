@@ -38,6 +38,7 @@ TRIGGERED: dict[NotificationType, str] = {
     NotificationType.SAFEGUARDING_FLAG: (
         "a new block or safeguard entry reaches a school's safeguarding list"
     ),
+    NotificationType.SCHOOL_UPDATE: "a teacher or admin sends parents an update (S101)",
 }
 
 #: The four a child can receive, declared ahead of the code that raises them.

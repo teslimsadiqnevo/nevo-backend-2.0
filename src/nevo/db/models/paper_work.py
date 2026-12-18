@@ -1,4 +1,4 @@
-"""Minimal marked paper-work evidence; raw typed answers are not retained."""
+"""Marked paper-work evidence: each step's mark with the typed line (S138); never a photo."""
 
 import uuid
 from datetime import datetime

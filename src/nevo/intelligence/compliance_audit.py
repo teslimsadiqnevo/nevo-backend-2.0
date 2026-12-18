@@ -196,5 +196,72 @@ def render_simple_pdf(lines: list[str]) -> bytes:
 _simple_pdf = render_simple_pdf
 
 
+def render_text_pdf(title: str, lines: list[str]) -> bytes:
+    """A plain multi-page PDF: a title, then every line wrapped, nothing cut.
+
+    S93's IEP report. Helvetica in Latin-1, so a character outside it prints
+    as "?" rather than breaking the file.
+    """
+
+    import textwrap
+
+    wrapped: list[str] = []
+    for line in lines:
+        wrapped.extend(textwrap.wrap(line, 92) or [""])
+    per_page = 48
+    pages = [wrapped[i : i + per_page] for i in range(0, len(wrapped), per_page)] or [[]]
+    streams = []
+    for number, page in enumerate(pages):
+        body = ["BT", "/F1 15 Tf", f"1 0 0 1 60 750 Tm ({_pdf_escape(title)}) Tj", "/F1 10 Tf"]
+        y = 724
+        for line in page:
+            body.append(f"1 0 0 1 60 {y} Tm ({_pdf_escape(line)}) Tj")
+            y -= 14
+        body.append(f"1 0 0 1 60 40 Tm (Page {number + 1} of {len(pages)}) Tj")
+        body.append("ET")
+        streams.append("\n".join(body).encode("latin-1", "replace"))
+    count = len(pages)
+    kids = " ".join(f"{3 + i * 2} 0 R" for i in range(count))
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        f"<< /Type /Pages /Kids [{kids}] /Count {count} >>".encode("ascii"),
+    ]
+    font_ref = 3 + count * 2
+    for index, stream in enumerate(streams):
+        content_ref = 4 + index * 2
+        objects.append(
+            (
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                f"/Resources << /Font << /F1 {font_ref} 0 R >> >> /Contents {content_ref} 0 R >>"
+            ).encode("ascii")
+        )
+        objects.append(
+            b"<< /Length "
+            + str(len(stream)).encode("ascii")
+            + b" >>\nstream\n"
+            + stream
+            + b"\nendstream"
+        )
+    objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    pdf = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for index, obj in enumerate(objects, start=1):
+        offsets.append(len(pdf))
+        pdf.extend(f"{index} 0 obj\n".encode("ascii"))
+        pdf.extend(obj)
+        pdf.extend(b"\nendobj\n")
+    xref = len(pdf)
+    pdf.extend(f"xref\n0 {len(objects) + 1}\n".encode("ascii"))
+    pdf.extend(b"0000000000 65535 f \n")
+    for offset in offsets:
+        pdf.extend(f"{offset:010d} 00000 n \n".encode("ascii"))
+    pdf.extend(
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode(
+            "ascii"
+        )
+    )
+    return bytes(pdf)
+
+
 def _pdf_escape(value: str) -> str:
     return value.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")

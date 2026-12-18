@@ -100,6 +100,11 @@ def build_scheduled_jobs(
                     )
         return f"queued {queued} invoice reminder emails"
 
+    async def scheduled_class_moves() -> str:
+        from nevo.student_roster.class_moves import apply_due_moves
+
+        return await apply_due_moves(sessions)
+
     async def waitlist_digest() -> str:
         from nevo.me.contact import send_waitlist_digest
 
@@ -218,6 +223,8 @@ def build_scheduled_jobs(
         ),
         # ME-K26: the week's waitlist sign-ups, to support.
         ScheduledJob(name="me.waitlist_digest", interval=WEEKLY, run=waitlist_digest),
+        # S135: a class move dated for a later day happens on its day.
+        ScheduledJob(name="class_moves.scheduled", interval=HOURLY, run=scheduled_class_moves),
     )
 
 

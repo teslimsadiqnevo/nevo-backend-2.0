@@ -65,6 +65,18 @@ def join_url(base_url: str, *, token: str) -> str:
     return _url(base_url, f"{JOIN_PATH}/{quote(token, safe='')}")
 
 
+#: Where an invited administrator accepts (S98, AO-160). It posts the token to
+#: /admin/team/invitations/accept. Unverified against the app: asked of the
+#: frontend with the build that sends it.
+ADMIN_INVITE_PATH = "/admin/join"
+
+
+def admin_invite_url(base_url: str, *, token: str) -> str:
+    """The token goes in the path, the shape every other link here takes."""
+
+    return _url(base_url, f"{ADMIN_INVITE_PATH}/{quote(token, safe='')}")
+
+
 def admin_email_confirmation_url(base_url: str, *, token: str) -> str:
     """The token goes in the path, as the admin confirmation screen reads it."""
 

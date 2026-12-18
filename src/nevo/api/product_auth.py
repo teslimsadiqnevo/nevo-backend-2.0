@@ -492,6 +492,8 @@ async def school_by_sign_in_slug(
             {"id": item.id, "name": item.name, "yearGroup": item.year_group}
             for item in lookup.classes
         ],
+        "ssoProvider": lookup.sso_provider,
+        "place": lookup.place,
     }
 
 
@@ -739,6 +741,7 @@ async def register_school(
             registration.admin_email,
             registration.admin_first_name,
             registration.confirmation_token,
+            school_name=payload.school_name,
         ),
         name=f"confirmation-email-{registration.admin_id}",
     )
@@ -750,7 +753,7 @@ async def register_school(
 
 
 async def _send_email_confirmation(
-    request: Request, to: str, admin_name: str | None, token: str
+    request: Request, to: str, admin_name: str | None, token: str, *, school_name: str | None = None
 ) -> None:
     from nevo.auth.email_confirmation import send_confirmation
 
@@ -763,7 +766,9 @@ async def _send_email_confirmation(
     # Takes the address and the name rather than the User row: this runs after
     # the request's session is closed, and touching the row there would be a
     # lazy load against nothing.
-    await send_confirmation(mailer, to=to, token=token, admin_name=admin_name)
+    await send_confirmation(
+        mailer, to=to, token=token, admin_name=admin_name, school_name=school_name
+    )
 
 
 #: A role that is no longer invitable but may sit on a row created before
@@ -1083,6 +1088,9 @@ async def _create_invitation(
             )
         )
     await session.commit()
+    from nevo.auth.email_confirmation import school_name_of
+
+    school_name = await school_name_of(session, record.school_id)
     delivery_status = "not_requested"
     if record.email and defer_delivery:
         # A bulk import can carry five hundred rows. Sending each email while
@@ -1093,7 +1101,7 @@ async def _create_invitation(
 
         async def deliver() -> None:
             try:
-                await _send_invitation(mailer, record, token)
+                await _send_invitation(mailer, record, token, school_name)
             except EmailDeliveryUnavailableError:
                 logger.warning(
                     "Invitation %s to %s was not sent: email is not configured",
@@ -1105,7 +1113,7 @@ async def _create_invitation(
         delivery_status = "queued"
     elif record.email:
         try:
-            await _send_invitation(mailer, record, token)
+            await _send_invitation(mailer, record, token, school_name)
             delivery_status = "sent"
         except EmailDeliveryUnavailableError:
             delivery_status = "email_not_configured"
@@ -1277,8 +1285,12 @@ async def resend_invite(
     await session.commit()
     delivery_status = "not_requested"
     if record.email:
+        from nevo.auth.email_confirmation import school_name_of
+
         try:
-            await _send_invitation(_mailer(request), record, token)
+            await _send_invitation(
+                _mailer(request), record, token, await school_name_of(session, record.school_id)
+            )
             delivery_status = "sent"
         except EmailDeliveryUnavailableError:
             delivery_status = "email_not_configured"
@@ -1381,8 +1393,12 @@ async def reissue_teacher_invite(
         assignment.removed_at = None
     await session.commit()
     delivery_status = "not_requested"
+    from nevo.auth.email_confirmation import school_name_of
+
     try:
-        await _send_invitation(_mailer(request), record, token)
+        await _send_invitation(
+            _mailer(request), record, token, await school_name_of(session, record.school_id)
+        )
         delivery_status = "sent"
     except EmailDeliveryUnavailableError:
         delivery_status = "email_not_configured"
@@ -1410,22 +1426,31 @@ async def _send_invitation(
     mailer: ResendEmailDelivery,
     record: SchoolInvitation,
     token: str,
+    school_name: str | None = None,
 ) -> None:
     if record.email is None:
         return
     link = join_url(mailer.frontend_base_url, token=token)
+    # S98: the school by name, where the caller knows it.
+    school = school_name or "your school"
     await mailer.send(
         to=record.email,
-        subject="Your Nevo invitation",
+        subject=f"Your invitation to {school_name} on Nevo"
+        if school_name
+        else "Your Nevo invitation",
         text=(
-            "You have been invited to join your school on Nevo.\n\n"
+            f"You have been invited to join {school} on Nevo.\n\n"
             f"Open this secure link to finish setting up your account:\n{link}\n\n"
             "The link expires in 14 days."
         ),
         html=render_email(
             heading="You have been invited to Nevo",
             preheader="Finish setting up your account. The link expires in 14 days.",
-            paragraphs=["Your school has invited you to join them on Nevo."],
+            paragraphs=[
+                f"{school_name} has invited you to join them on Nevo."
+                if school_name
+                else "Your school has invited you to join them on Nevo."
+            ],
             cta=("Set up my account", link),
             footnote="This link expires in 14 days and can only be used once.",
         ),

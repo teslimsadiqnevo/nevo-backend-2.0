@@ -152,6 +152,8 @@ KEPT = (
     "iep_exports",
     "iep_export_shares",
     "export_annotations",
+    # S135: a class move booked for a later date is enrolment, not progress.
+    "scheduled_class_moves",
     # A teacher's accommodation decision is an entitlement, not progress.
     "accommodation_changes",
     # Identity and consent.

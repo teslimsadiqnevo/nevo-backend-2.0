@@ -60,7 +60,19 @@ async def prepare_adaptation(session: AsyncSession, principal, payload, signals)
             ),
         )
     )
-    if lesson is None or lesson.school_id != actor.school_id or assignment is None:
+    from nevo.intelligence.learner_scope import is_individual, owns_lesson
+
+    if is_individual(actor):
+        # ME-K38: a /me learner adapts their own lessons, which nobody assigns.
+        reachable = owns_lesson(actor, lesson)
+    else:
+        reachable = (
+            lesson is not None
+            and actor.school_id is not None
+            and lesson.school_id == actor.school_id
+            and assignment is not None
+        )
+    if lesson is None or not reachable:
         raise HTTPException(404, detail="Lesson not found")
     if lesson.status == "failed":
         raise HTTPException(409, detail={"code": "lesson_content_requires_review"})

@@ -31,6 +31,7 @@ from nevo.db.models.billing import (
     PaymentWebhookEvent,
     StepUpSchedule,
 )
+from nevo.db.models.class_moves import ScheduledClassMove, YearEndRun
 from nevo.db.models.consent import (
     ConsentInvitation,
     ConsentInvitationItem,
@@ -103,6 +104,7 @@ from nevo.db.models.sso import (
     RosterSyncIssue,
     RosterSyncRun,
     SchoolSsoConfiguration,
+    TeacherCloudConnection,
 )
 from nevo.db.models.subject import (
     CanonicalSubject,
@@ -193,6 +195,7 @@ __all__ = [
     "RosterSyncRun",
     "SafetyReviewAccess",
     "ScaffoldProblemLog",
+    "ScheduledClassMove",
     "ScheduledJobRun",
     "School",
     "SchoolInvitation",
@@ -212,10 +215,12 @@ __all__ = [
     "StudentRecordEvent",
     "SystemHeartbeat",
     "TeacherClassAssignment",
+    "TeacherCloudConnection",
     "TeacherSubject",
     "UploadJob",
     "UploadSourceBlob",
     "User",
     "UserConnection",
     "VisualSafetyRestamp",
+    "YearEndRun",
 ]

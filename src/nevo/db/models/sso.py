@@ -250,3 +250,46 @@ class RosterSyncIssue(Base):
         nullable=False,
         server_default=func.now(),
     )
+
+
+class TeacherCloudConnection(Base):
+    """S118: a teacher's own Google Drive or OneDrive, connected by them.
+
+    The refresh token is stored encrypted with the cipher the school's own
+    SSO credential uses. While a connection is being made, state_digest holds
+    the digest of the one-time state sent to the provider and the token is
+    still null; the callback finds the row by that digest, so a callback
+    cannot attach a token to anybody but the teacher who started it.
+    """
+
+    __tablename__ = "teacher_cloud_connections"
+    __table_args__ = (
+        Index(
+            "uq_teacher_cloud_connections_user_provider",
+            "user_id",
+            "provider",
+            unique=True,
+        ),
+        Index("ix_teacher_cloud_connections_state", "state_digest"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    school_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("schools.id", ondelete="CASCADE"), nullable=False
+    )
+    provider: Mapped[SsoProvider] = mapped_column(sso_provider_enum, nullable=False)
+    state_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    state_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    credential_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
+    account_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    connected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

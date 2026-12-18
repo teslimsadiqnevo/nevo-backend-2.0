@@ -323,6 +323,8 @@ async def write_calculation_support(
         mini.model_dump(by_alias=True, exclude_none=True) for mini in payload.mini_steps
     ]
     target["supportReviewStatus"] = "approved"
+    # S117: saving is the review of anything Nevo proposed for this step.
+    target.pop("proposedSupport", None)
     target["supportApprovedBy"] = str(actor.id)
     target["supportApprovedAt"] = now.isoformat()
     segment.calculation_variant = {**variant, "steps": steps}

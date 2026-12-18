@@ -29,6 +29,7 @@ from nevo.api.ask_nevo import router as ask_nevo_router
 from nevo.api.assurance import router as assurance_router
 from nevo.api.auth import router as auth_router
 from nevo.api.billing import router as billing_router
+from nevo.api.calculation_support_review import router as calculation_support_router
 from nevo.api.client_errors import router as client_errors_router
 from nevo.api.consent import router as consent_router
 from nevo.api.content import router as content_router
@@ -41,6 +42,7 @@ from nevo.api.docs import (
 )
 from nevo.api.email_confirmation import router as email_confirmation_router
 from nevo.api.exports import router as exports_router
+from nevo.api.exports import student_router as exports_student_router
 from nevo.api.frontend_unblockers import router as frontend_unblockers_router
 from nevo.api.guardian_consent import router as guardian_consent_router
 from nevo.api.harness_seed import router as harness_seed_router
@@ -68,6 +70,7 @@ from nevo.api.out_of_school import router as out_of_school_router
 from nevo.api.pagination import EXPOSED_HEADERS
 from nevo.api.paper_work import router as paper_work_router
 from nevo.api.parent_rights import router as parent_rights_router
+from nevo.api.parent_updates import router as parent_updates_router
 from nevo.api.parents import router as parent_router
 from nevo.api.partner_inquiries import router as partner_inquiry_router
 from nevo.api.partner_inquiries import tosse_router
@@ -79,6 +82,7 @@ from nevo.api.product_learning import router as product_learning_router
 from nevo.api.request_context import set_request
 from nevo.api.safety_retention import router as safety_retention_router
 from nevo.api.scheduler import router as scheduler_router
+from nevo.api.segment_edits import router as segment_edits_router
 from nevo.api.signals import router as signals_router
 from nevo.api.sso import router as sso_router
 from nevo.api.student_entry import router as student_entry_router
@@ -87,6 +91,7 @@ from nevo.api.support import router as support_router
 from nevo.api.teacher_assignments import router as teacher_assignment_router
 from nevo.api.transformation_metrics import router as transformation_metrics_router
 from nevo.api.written_consent import router as written_consent_router
+from nevo.api.year_end import router as year_end_router
 from nevo.ask_nevo.wiring import build_ask_nevo_service
 from nevo.assignments.wiring import build_assignment_service
 from nevo.attention_flags.wiring import build_attention_flag_detection_service
@@ -507,6 +512,11 @@ app.include_router(billing_router)
 app.include_router(consent_router)
 app.include_router(content_router)
 app.include_router(exports_router)
+app.include_router(exports_student_router)
+app.include_router(year_end_router)
+app.include_router(segment_edits_router)
+app.include_router(calculation_support_router)
+app.include_router(parent_updates_router)
 app.include_router(frontend_unblockers_router)
 app.include_router(intelligence_router)
 app.include_router(insights_router)

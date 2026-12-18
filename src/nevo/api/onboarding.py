@@ -29,7 +29,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, status
@@ -68,7 +68,7 @@ from nevo.onboarding.service import (
     REQUIRED_TEACHER_COLUMNS,  # noqa: F401
     STUDENT_COLUMNS,  # noqa: F401
     TEACHER_COLUMNS,  # noqa: F401
-    _column,  # noqa: F401
+    _column,
     _current_term_label,  # noqa: F401
     _derived_classes,
     _merge_proposals,
@@ -774,7 +774,7 @@ async def activate(
     invitations_sent = 0
     for invitation, token in batch.teacher_invites:
         try:
-            await _send_invitation(mailer, invitation, token)
+            await _send_invitation(mailer, invitation, token, school.name)
             invitations_sent += 1
         except Exception:
             logger.exception("Could not deliver teacher invitation %s", invitation.id)
@@ -813,7 +813,62 @@ async def activate(
         requests_sent=requests_sent,
     )
     await session.commit()
+    await _send_workspace_ready(
+        mailer,
+        to=actor.email,
+        admin_name=actor.first_name,
+        school_name=school.name,
+        invitations_sent=invitations_sent,
+        requests_sent=requests_sent,
+        failed=len(failures),
+    )
     return OnboardingState.from_snapshot(state)
+
+
+async def _send_workspace_ready(
+    mailer: Any,
+    *,
+    to: str | None,
+    admin_name: str | None,
+    school_name: str,
+    invitations_sent: int,
+    requests_sent: int,
+    failed: int,
+) -> None:
+    """S98 (AO-004): "Your workspace is ready", to the admin who activated.
+
+    Never the activation's failure: the accounts exist whatever the email does.
+    """
+
+    from nevo.notifications.branding import render_email
+
+    if not to:
+        return
+    greeting = f"Hello {admin_name}," if admin_name else "Hello,"
+    lines = [
+        f"{school_name}'s Nevo workspace is ready.",
+        f"Invitations sent to teachers: {invitations_sent}.",
+        f"Consent requests sent to parents: {requests_sent}.",
+    ]
+    if failed:
+        lines.append(
+            f"{failed} could not be sent. The console lists them so you can send them again."
+        )
+    link = f"{mailer.frontend_base_url.rstrip('/')}/admin"
+    try:
+        await mailer.send(
+            to=to,
+            subject=f"{school_name}'s Nevo workspace is ready",
+            text="\n\n".join([greeting, *lines, f"Open your console: {link}"]),
+            html=render_email(
+                heading="Your workspace is ready",
+                preheader=lines[0],
+                paragraphs=[greeting, *lines],
+                cta=("Open my console", link),
+            ),
+        )
+    except Exception:
+        logger.exception("Could not send the workspace-ready email for %s", school_name)
 
 
 @router.post("/additions/quote", response_model=AdditionQuote)
@@ -864,3 +919,143 @@ async def quote_addition(
             f"{teacher_note}"
         ),
     )
+
+
+class StagedRowEdit(BaseModel):
+    """S98 (AO-033): the corrected values for one line of the file.
+
+    Only the columns sent change. Keys are the template's columns
+    (first_name, class, admission_number, email, ...).
+    """
+
+    values: dict[str, str] = Field(min_length=1)
+
+
+@router.patch(
+    "/rows/{kind}/{row_number}",
+    response_model=OnboardingState,
+    responses={
+        404: {"description": "row_not_found"},
+        409: {"description": "onboarding_already_confirmed"},
+    },
+)
+async def edit_staged_row(
+    kind: Literal["teacher", "student"],
+    row_number: int,
+    payload: StagedRowEdit,
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+) -> OnboardingState:
+    """Correct one line of an uploaded file in place, before Confirm.
+
+    The row is checked again exactly as an upload checks it, so a fixed row
+    stops being refused and a newly broken one is refused with its reason.
+    After Confirm the people are counted and priced, so a change goes through
+    the admin console instead.
+    """
+
+    from nevo.domain.accounts.classes import normalise_class_name, parse_class_name
+    from nevo.onboarding.service import (
+        _reject_duplicate_admission_numbers,
+        _reject_incomplete,
+        _required,
+    )
+
+    actor = await require_school_actor(session, principal, roles=ADMIN_ROLES)
+    service = build_onboarding_service(session)
+    record = await service.get_or_create_record(actor.school_id)
+    if record.stage is not OnboardingStage.UPLOADING:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "onboarding_already_confirmed",
+                "message": "The roster is confirmed. Change people in the admin console.",
+            },
+        )
+    row_kind = OnboardingRowKind(kind)
+    rows = await service.list_rows(record.id)
+    row = next(
+        (item for item in rows if item.kind is row_kind and item.row_number == row_number), None
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail={"code": "row_not_found"})
+    values = {**(row.values or {})}
+    for key, value in payload.values.items():
+        values[_column(key)] = (value or "").strip()
+    row.values = values
+    class_name = str(values.get("class") or "")
+    row.class_name = parse_class_name(class_name).name if class_name else None
+    row.normalised_class_name = normalise_class_name(class_name) if class_name else None
+    row.class_id = None
+    # Every row of this kind is checked again: fixing one duplicate
+    # admission number can free the row it collided with.
+    same_kind = [item for item in rows if item.kind is row_kind]
+    for item in same_kind:
+        item.rejected = False
+        item.rejection_field = item.rejection_value = item.rejection_reason = None
+        _reject_incomplete(
+            item,
+            {key: str(value) for key, value in (item.values or {}).items()},
+            _required(row_kind),
+        )
+    _reject_duplicate_admission_numbers(same_kind)
+    await session.flush()
+    state = await service.snapshot_for_record(record)
+    await session.commit()
+    return OnboardingState.from_snapshot(state)
+
+
+@router.delete(
+    "/classes/merges/{key}",
+    response_model=OnboardingState,
+    responses={
+        404: {"description": "merge_not_decided"},
+        409: {"description": "onboarding_already_confirmed"},
+    },
+)
+async def reopen_class_merge(
+    key: str,
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+) -> OnboardingState:
+    """S98 (AO-033): take back a merge answer, so Nevo asks again.
+
+    A "separate" answer is forgotten. A "merged" one puts each row's class
+    back as the file spelled it. Before Confirm only: after it the classes
+    exist and are merged in the admin console.
+    """
+
+    from nevo.domain.accounts.classes import (
+        class_merge_key,
+        normalise_class_name,
+        parse_class_name,
+    )
+
+    actor = await require_school_actor(session, principal, roles=ADMIN_ROLES)
+    service = build_onboarding_service(session)
+    record = await service.get_or_create_record(actor.school_id)
+    if record.stage is not OnboardingStage.UPLOADING:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "onboarding_already_confirmed",
+                "message": "The roster is confirmed. Merge classes in the admin console.",
+            },
+        )
+    decided = dict(record.class_merge_decisions or {})
+    answer = decided.pop(key, None)
+    if answer is None:
+        raise HTTPException(status_code=404, detail={"code": "merge_not_decided"})
+    if answer == "merged":
+        for row in await service.list_rows(record.id):
+            original = str((row.values or {}).get("class") or "")
+            if not original or class_merge_key(normalise_class_name(original)) != key:
+                continue
+            row.class_name = parse_class_name(original).name
+            row.normalised_class_name = normalise_class_name(original)
+            row.class_id = None
+    record.class_merge_decisions = decided
+    await session.flush()
+    state = await service.snapshot_for_record(record)
+    await session.commit()
+    return OnboardingState.from_snapshot(state)

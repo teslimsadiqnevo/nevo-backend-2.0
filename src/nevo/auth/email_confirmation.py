@@ -104,17 +104,24 @@ async def send_confirmation(
     to: str,
     token: str,
     admin_name: str | None,
+    school_name: str | None = None,
 ) -> None:
     link = admin_email_confirmation_url(mailer.frontend_base_url, token=token)
     hours = int(CONFIRMATION_LIFETIME.total_seconds() // 3600)
     greeting = f"Hello {admin_name}," if admin_name else "Hello,"
+    # S98 (AO-019): the school's own name, so the email reads as theirs.
+    workspace = f"{school_name}'s Nevo workspace" if school_name else "your school's Nevo workspace"
     try:
         await mailer.send(
             to=to,
-            subject="Confirm your email address for Nevo",
+            subject=(
+                f"Confirm your email address for {school_name} on Nevo"
+                if school_name
+                else "Confirm your email address for Nevo"
+            ),
             text=(
                 f"{greeting}\n\n"
-                "Confirm this address so your school's Nevo workspace is yours "
+                f"Confirm this address so {workspace} is yours "
                 f"to run:\n{link}\n\n"
                 f"The link works for {hours} hours. Until it is confirmed you "
                 "can look around the console, but you cannot add classes, "
@@ -124,7 +131,7 @@ async def send_confirmation(
                 heading="Confirm your email address",
                 paragraphs=[
                     greeting,
-                    "Confirm this address so your school's Nevo workspace is yours to run.",
+                    f"Confirm this address so {workspace} is yours to run.",
                     f"The link works for {hours} hours. Until it is confirmed "
                     "you can look around the console, but you cannot add "
                     "classes, invite teachers or request parental consent.",
@@ -298,5 +305,17 @@ async def change_email(
         to=wanted,
         token=token,
         admin_name=user.first_name,
+        school_name=await school_name_of(session, user.school_id),
     )
     return pending_state(confirmation)
+
+
+async def school_name_of(session: AsyncSession, school_id: object) -> str | None:
+    """The school's name for an email, or None (S98)."""
+
+    from nevo.db.models.account import School
+
+    if school_id is None:
+        return None
+    school = await session.get(School, school_id)
+    return school.name if school is not None else None

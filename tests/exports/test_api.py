@@ -100,6 +100,12 @@ def allow_isolated_export_actor(monkeypatch):
     monkeypatch.setattr("nevo.api.exports._require_export_access", allow)
     monkeypatch.setattr("nevo.api.exports.require_learning_support", allow)
 
+    async def no_names(session, *user_ids):
+        return [None for _ in user_ids]
+
+    # S93's names come from the database, which this isolated client has none of.
+    monkeypatch.setattr("nevo.api.exports._named_users", no_names)
+
 
 def test_create_export_endpoint_returns_draft() -> None:
     client, service = client_for()

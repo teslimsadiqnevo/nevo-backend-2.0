@@ -112,6 +112,38 @@ SHARED_ROUTES: frozenset[tuple[str, str]] = frozenset(
         # and a segment of its lesson; nothing in it matches on a school.
         ("POST", f"{API_PREFIX}/students/me/sessions/{{session_id}}/attention"),
         ("POST", "/api/content/media/url"),
+        # ME-K38 (Lydia's M50, 16 Dec): the engine's six routes, each read
+        # and swept for a learner with no school.
+        # 1. Adjusting a lesson under way; prepare_adaptation takes a /me
+        #    learner's own lesson (owns_lesson) where a school's needs an
+        #    assignment.
+        ("POST", "/api/intelligence/adapt"),
+        # 2. Concepts due for review: the learner's own schedule
+        #    (can_access_student lets an account reach only itself).
+        ("GET", "/api/scheduler/due-reviews/{student_id}"),
+        ("POST", "/api/scheduler/record-review"),
+        # 3. The recalibration prompt. With no school's probe bank it serves
+        #    the device task, which needs none.
+        ("GET", "/api/baseline/recalibrate-prompt/{student_id}"),
+        ("POST", "/api/baseline/recalibrate-prompt/{student_id}/response"),
+        # 4. Guided questions: ME-K24's guided steps, served by adapt and
+        #    answered here against the learner's own sitting.
+        ("POST", "/api/intelligence/guided-questions/answer"),
+        # 5. Answers typed on paper, against the learner's own sitting; a /me
+        #    lesson's checks stand approved by its own learner.
+        ("POST", f"{API_PREFIX}/students/me/lessons/{{lesson_id}}/paper-work/typed"),
+        ("GET", f"{API_PREFIX}/students/me/lessons/{{lesson_id}}/paper-work"),
+        # 6. The notification bell and its switches: every one of these reads
+        #    by recipient, never by school.
+        ("GET", "/api/notifications"),
+        ("GET", "/api/notifications/unread-count"),
+        ("POST", "/api/notifications/{notification_id}/read"),
+        ("GET", f"{API_PREFIX}/notifications/unread-exists"),
+        ("POST", f"{API_PREFIX}/notifications/read-all"),
+        ("POST", f"{API_PREFIX}/notifications/{{notification_id}}/archive"),
+        ("POST", f"{API_PREFIX}/notifications/{{notification_id}}/restore"),
+        ("GET", f"{API_PREFIX}/notification-preferences"),
+        ("PUT", f"{API_PREFIX}/notification-preferences"),
     }
 )
 

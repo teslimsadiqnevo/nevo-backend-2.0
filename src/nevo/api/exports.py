@@ -2,9 +2,10 @@ from datetime import date, datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.ai_gateway.errors import AiGatewayError, ProviderUnavailableError, SchedulerClosedError
 from nevo.api.ai_gateway import public_ai_error
@@ -88,6 +89,12 @@ class IepExportResponse(BaseModel):
     reviewed_by_user_id: UUID | None = Field(alias="reviewedByUserId")
     reviewed_at: datetime | None = Field(alias="reviewedAt")
     review_note: str | None = Field(alias="reviewNote")
+    #: S93: "Prepared by" and the reviewer, by name; null if the account is gone.
+    requested_by_name: str | None = Field(default=None, alias="requestedByName")
+    reviewed_by_name: str | None = Field(default=None, alias="reviewedByName")
+    #: S93: the document split at its headings, in order. A part before the
+    #: first heading has heading null.
+    sections: list["IepReportSection"] = Field(default_factory=list)
 
     @classmethod
     def from_record(cls, record: IepExportRecord) -> "IepExportResponse":
@@ -106,6 +113,48 @@ class IepExportResponse(BaseModel):
             reviewed_at=record.reviewed_at,
             review_note=record.review_note,
         )
+
+
+class IepReportSection(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    heading: str | None
+    body: str
+
+
+def report_sections(markdown: str) -> list[IepReportSection]:
+    """S93: the report's markdown split at its headings ("#" to "######")."""
+
+    sections: list[IepReportSection] = []
+    heading: str | None = None
+    lines: list[str] = []
+
+    def close() -> None:
+        body = "\n".join(lines).strip()
+        if heading is not None or body:
+            sections.append(IepReportSection(heading=heading, body=body))
+
+    for line in markdown.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#") and stripped.lstrip("#").startswith(" "):
+            close()
+            heading = stripped.lstrip("#").strip()
+            lines = []
+        else:
+            lines.append(line)
+    close()
+    return sections
+
+
+async def _named(session: AsyncSession, record: IepExportRecord) -> IepExportResponse:
+    """The response with the preparer's and reviewer's names and the sections."""
+
+    response = IepExportResponse.from_record(record)
+    response.requested_by_name, response.reviewed_by_name = await _named_users(
+        session, record.requested_by_user_id, record.reviewed_by_user_id
+    )
+    response.sections = report_sections(record.export_content)
+    return response
 
 
 class IepExportShareResponse(BaseModel):
@@ -187,7 +236,7 @@ async def create_iep_export(
         # wrong". It now says what failed, in the shape every other AI route
         # uses, and an outage is a 503 the app can offer to retry.
         raise _draft_failed(error) from error
-    return IepExportResponse.from_record(record)
+    return await _named(session, record)
 
 
 def _draft_failed(error: AiGatewayError) -> HTTPException:
@@ -212,7 +261,7 @@ async def get_iep_export(
         )
     except ExportWorkflowError as error:
         raise public_export_error(error) from error
-    return IepExportResponse.from_record(record)
+    return await _named(session, record)
 
 
 @router.patch("/iep/{export_id}", response_model=IepExportResponse)
@@ -234,7 +283,7 @@ async def update_iep_export(
         )
     except ExportWorkflowError as error:
         raise public_export_error(error) from error
-    return IepExportResponse.from_record(record)
+    return await _named(session, record)
 
 
 @router.post("/iep/{export_id}/review", response_model=IepExportResponse)
@@ -256,7 +305,7 @@ async def review_iep_export(
         )
     except ExportWorkflowError as error:
         raise public_export_error(error) from error
-    return IepExportResponse.from_record(record)
+    return await _named(session, record)
 
 
 @router.post("/iep/{export_id}/share", response_model=IepExportShareResponse)
@@ -368,3 +417,93 @@ def public_export_error(error: ExportWorkflowError) -> HTTPException:
             "message": error.public_message,
         },
     )
+
+
+@router.get("/iep/{export_id}/report.pdf")
+async def iep_export_pdf(
+    export_id: UUID,
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+) -> Response:
+    """S93: the report as a PDF, for the same readers as GET /exports/iep/{id}.
+
+    A parent gets it only for a report shared with them. The PDF carries the
+    period, who prepared and reviewed it, and the text as the school approved it.
+    """
+
+    from nevo.db.models.account import User
+    from nevo.intelligence.compliance_audit import render_text_pdf
+
+    record = await _require_export_access(session, principal, export_id)
+    child = await session.get(User, record.student_id)
+    names = await _named_users(session, record.requested_by_user_id, record.reviewed_by_user_id)
+    child_name = " ".join(p for p in (child.first_name, child.last_name) if p) if child else ""
+    lines = [
+        f"Learner: {child_name}",
+        f"Period: {record.period_start.isoformat()} to {record.period_end.isoformat()}",
+        f"Prepared by: {names[0] or 'a member of staff'}",
+        (
+            f"Reviewed by: {names[1] or 'a member of staff'} "
+            f"on {record.reviewed_at.date().isoformat()}"
+            if record.reviewed_at
+            else "Not yet reviewed (draft)"
+        ),
+        "",
+    ]
+    for section in report_sections(record.export_content):
+        if section.heading:
+            lines.extend([section.heading.upper(), ""])
+        lines.extend([*section.body.splitlines(), ""])
+    return Response(
+        content=render_text_pdf("Learning support report", lines),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="iep-report-{export_id}.pdf"'},
+    )
+
+
+async def _named_users(session: AsyncSession, *user_ids: UUID | None) -> list[str | None]:
+    from nevo.db.models.account import User
+
+    names: list[str | None] = []
+    for user_id in user_ids:
+        user = await session.get(User, user_id) if user_id else None
+        names.append(
+            " ".join(p for p in (user.first_name, user.last_name) if p) or None if user else None
+        )
+    return names
+
+
+student_router = APIRouter(prefix="/api/v1", tags=["exports"])
+
+
+@student_router.get(
+    "/students/{student_id}/iep-exports/latest",
+    response_model=IepExportResponse,
+    responses={404: {"description": "no_iep_report: nothing prepared for this learner yet."}},
+)
+async def latest_iep_export(
+    student_id: UUID,
+    principal: PrincipalDependency,
+    service: IepExportDependency,
+    session: DatabaseSession,
+) -> IepExportResponse:
+    """S93: a learner's most recent report, final or draft, with its sections."""
+
+    actor = await require_student_access(session, principal, student_id)
+    await require_learning_support(session, actor)
+    latest = await session.scalar(
+        select(IepExport.id)
+        .where(IepExport.student_id == student_id)
+        .order_by(IepExport.created_at.desc())
+        .limit(1)
+    )
+    if latest is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "no_iep_report", "message": "No report yet for this learner."},
+        )
+    try:
+        record = await service.get_export(export_id=latest, actor_role=principal.role)
+    except ExportWorkflowError as error:
+        raise public_export_error(error) from error
+    return await _named(session, record)

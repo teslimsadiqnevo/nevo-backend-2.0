@@ -6,6 +6,7 @@ import time
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import or_, select
@@ -179,12 +180,24 @@ class UploadParsingWorker:
                         upload_eta.note_stage(job, stage.value)
                         logger.info("Upload parse stage upload=%s stage=%s", upload_id, stage.value)
 
+            async def note_structure(segments: list[Any], modules: list[Any]) -> None:
+                # S114: the sections and modules found, written before the
+                # long media stage so the status read can show them now.
+                async with self.sessions.begin() as session:
+                    job = await session.get(UploadJob, upload_id)
+                    if job is not None and job.parse_lease_token == token:
+                        job.structure = {
+                            **(job.structure or {}),
+                            "foundSoFar": structure_so_far(segments, modules),
+                        }
+
             async with asyncio.timeout(20 * 60):
                 parsed = await self.parser.parse(
                     request=request,
                     requested_by_user_id=actor_id,
                     parse_run_id=upload_id,
                     on_stage=note_stage,
+                    on_structure=note_structure,
                 )
             # A /me lesson reads ready as soon as it can be opened: the extras
             # (check help, real-world questions, calculation help, earlier
@@ -414,3 +427,31 @@ def _upload_structure(parsed):
     from nevo.api.product_learning import _upload_structure as serialize
 
     return serialize(parsed)
+
+
+def structure_so_far(segments: list[Any], modules: list[Any]) -> dict[str, object]:
+    """S114: the found structure as the status read shows it (camelCase rows)."""
+
+    return {
+        "segments": [
+            {
+                "segmentKey": str(item.segment_key),
+                "title": item.title,
+                "contentType": item.content_type.value,
+                "sequenceOrder": item.sequence_order,
+                "estimatedMinutes": item.estimated_minutes,
+                "needsReview": item.needs_review,
+            }
+            for item in segments
+        ],
+        "modules": [
+            {
+                "title": module.title,
+                "sequenceOrder": position,
+                "segmentIds": list(module.segment_keys),
+                "recap": module.recap,
+                "preview": module.preview,
+            }
+            for position, module in enumerate(modules, start=1)
+        ],
+    }

@@ -28,6 +28,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy import select
 
 from nevo.api.auth import PrincipalDependency
@@ -264,4 +265,112 @@ async def record_written_consent(
         uploaded_at=now,
         parent_notified=notified,
         consent_holder_link_id=consent_holder_link_id,
+    )
+
+
+class WrittenConsentEntry(BaseModel):
+    """One signed form in a bulk upload (S98, AO-082, L97)."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    student_id: UUID = Field(alias="studentId")
+    parent_name: str = Field(alias="parentName", min_length=2, max_length=255)
+    parent_relationship: str = Field(alias="parentRelationship", min_length=2, max_length=80)
+    signed_on: date = Field(alias="signedOn")
+    consent_types: list[ConsentType] = Field(alias="consentTypes", min_length=1)
+    consent_holder_link_id: UUID | None = Field(default=None, alias="consentHolderLinkId")
+    #: The name of this form's file among those uploaded, or null for none.
+    file_name: str | None = Field(default=None, alias="fileName")
+
+
+class WrittenConsentBulkOutcome(CamelResponse):
+    row: int
+    student_id: UUID
+    recorded: bool
+    code: str | None = None
+    message: str | None = None
+
+
+class WrittenConsentBulkResponse(CamelResponse):
+    recorded_count: int
+    outcomes: list[WrittenConsentBulkOutcome]
+
+
+@router.post(
+    "/consents/written/bulk",
+    response_model=WrittenConsentBulkResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def record_written_consents_in_bulk(
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+    entries: Annotated[str, Form(description="JSON list of WrittenConsentEntry")],
+    forms: Annotated[list[UploadFile] | None, File()] = None,
+) -> WrittenConsentBulkResponse:
+    """A stack of signed forms in one go, each recorded as the single route does.
+
+    entries is a JSON list; each entry names its file by fileName among the
+    uploaded forms. Every form is checked and recorded on its own - a
+    withdrawn consent or a wrong date refuses that form, not the stack.
+    At most 200 forms a call.
+    """
+
+    await require_school_actor(session, principal, roles=SCHOOL_ROLES)
+    try:
+        parsed = TypeAdapter(list[WrittenConsentEntry]).validate_json(entries)
+    except ValidationError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={"code": "entries_unreadable", "errors": error.errors(include_url=False)},
+        ) from error
+    if len(parsed) > 200:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail={"code": "too_many_forms", "message": "Upload at most 200 forms at a time."},
+        )
+    files = {upload.filename: upload for upload in forms or [] if upload.filename}
+    outcomes: list[WrittenConsentBulkOutcome] = []
+    for index, entry in enumerate(parsed, start=1):
+        upload = files.get(entry.file_name) if entry.file_name else None
+        if entry.file_name and upload is None:
+            outcomes.append(
+                WrittenConsentBulkOutcome(
+                    row=index,
+                    student_id=entry.student_id,
+                    recorded=False,
+                    code="form_file_missing",
+                    message=f"No file called {entry.file_name} was uploaded.",
+                )
+            )
+            continue
+        try:
+            await record_written_consent(
+                entry.student_id,
+                principal,
+                session,
+                parent_name=entry.parent_name,
+                parent_relationship=entry.parent_relationship,
+                signed_on=entry.signed_on,
+                consent_types=entry.consent_types,
+                consent_holder_link_id=entry.consent_holder_link_id,
+                form=upload,
+            )
+        except HTTPException as error:
+            await session.rollback()
+            detail = error.detail
+            outcomes.append(
+                WrittenConsentBulkOutcome(
+                    row=index,
+                    student_id=entry.student_id,
+                    recorded=False,
+                    code=detail.get("code") if isinstance(detail, dict) else None,
+                    message=(detail.get("message") if isinstance(detail, dict) else str(detail)),
+                )
+            )
+            continue
+        outcomes.append(
+            WrittenConsentBulkOutcome(row=index, student_id=entry.student_id, recorded=True)
+        )
+    return WrittenConsentBulkResponse(
+        recorded_count=sum(1 for item in outcomes if item.recorded), outcomes=outcomes
     )

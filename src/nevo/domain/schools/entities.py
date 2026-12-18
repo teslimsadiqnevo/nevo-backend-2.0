@@ -18,3 +18,7 @@ class SchoolLookup:
     slug: str | None
     auth_method: AuthMethod
     classes: list[SchoolClassSummary]
+    #: S98 (AO-021): the sign-in page by slug names the provider ("Sign in
+    #: with Google") and where the school is, so a child knows it is theirs.
+    sso_provider: str | None = None
+    place: str | None = None

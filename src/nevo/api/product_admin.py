@@ -3,6 +3,7 @@ import logging
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import (
     APIRouter,
@@ -16,7 +17,7 @@ from fastapi import (
     status,
 )
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -366,6 +367,9 @@ class StudentMove(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     class_id: UUID = Field(alias="classId")
+    #: S135: "Choose a date". Omitted or today moves now; a later day waits
+    #: and the record shows it as scheduled. A day already past is refused.
+    effective_on: date | None = Field(default=None, alias="effectiveOn")
 
 
 class ClassPromotion(BaseModel):
@@ -691,7 +695,43 @@ async def school_overview(
             }
             for activity in overview.class_activity
         ],
+        **(await _this_week(session, user.school_id)),
     }
+
+
+async def _this_week(session: AsyncSession, school_id: UUID | None) -> dict[str, object]:
+    """S98 (AO-042, SCRUM-39): this week's learners, and where the term is.
+
+    activeThisWeek counts each child once who opened a lesson since Monday,
+    school time (Lagos). termLabel and halfTerm come from the school's own
+    term dates and half-term breaks, and are null where it set none.
+    """
+
+    from nevo.db.models.signal_event import LessonSession
+    from nevo.onboarding.service import _current_term_label
+    from nevo.parents.subject_reader import BREAKS_KEY, _breaks
+    from nevo.student_roster.class_moves import school_today
+
+    school = await session.get(School, school_id)
+    today = school_today()
+    monday = today - timedelta(days=today.weekday())
+    week_start = datetime.combine(monday, datetime.min.time(), tzinfo=ZoneInfo("Africa/Lagos"))
+    active = await session.scalar(
+        select(func.count(func.distinct(LessonSession.student_id)))
+        .join(User, User.id == LessonSession.student_id)
+        .where(User.school_id == school_id, LessonSession.started_at >= week_start)
+    )
+    half_term: str | None = None
+    term_label: str | None = None
+    if school is not None:
+        term_label = _current_term_label(school, today)
+        breaks = _breaks((school.academic_config or {}).get(BREAKS_KEY))
+        if any(start <= today <= end for start, end in breaks):
+            half_term = "half_term_break"
+        elif breaks:
+            upcoming = [start for start, _ in breaks if start > today]
+            half_term = "before_half_term" if upcoming else "after_half_term"
+    return {"activeThisWeek": int(active or 0), "termLabel": term_label, "halfTerm": half_term}
 
 
 @router.get("/school/narrative", response_model=SchoolNarrativeResponse)
@@ -1135,6 +1175,69 @@ async def teacher_detail(
     }
 
 
+class TeachingHistoryEntry(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    class_id: UUID = Field(alias="classId")
+    class_name: str = Field(alias="className")
+    year_group: str | None = Field(alias="yearGroup")
+    academic_session: str = Field(alias="academicSession")
+    subject: str | None
+    role: str
+    assigned_at: datetime = Field(alias="assignedAt")
+    removed_at: datetime | None = Field(alias="removedAt")
+    current: bool
+
+
+@router.get("/teachers/{teacher_id}/teaching-history", response_model=list[TeachingHistoryEntry])
+async def teaching_history(
+    teacher_id: UUID,
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+) -> list[TeachingHistoryEntry]:
+    """S98 (AO-109): every class this teacher has taught here, newest first.
+
+    Ended assignments included, with when they began and ended, so a profile
+    can show what a teacher took over and from when. For an administrator,
+    or the teacher reading their own.
+    """
+
+    from nevo.db.models.account import Class
+    from nevo.db.models.subject import SchoolSubject
+    from nevo.db.models.teacher_assignment import TeacherClassAssignment
+
+    actor = await require_school_actor(session, principal)
+    if actor.id != teacher_id and actor.role not in {UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}:
+        raise HTTPException(status_code=403, detail={"code": "not_your_history"})
+    teacher = await session.get(User, teacher_id)
+    if teacher is None or teacher.school_id != actor.school_id:
+        raise HTTPException(status_code=404, detail="Teacher not found")
+    rows = await session.execute(
+        select(TeacherClassAssignment, Class, SchoolSubject.name)
+        .join(Class, Class.id == TeacherClassAssignment.class_id)
+        .outerjoin(SchoolSubject, SchoolSubject.id == TeacherClassAssignment.school_subject_id)
+        .where(
+            TeacherClassAssignment.teacher_id == teacher_id,
+            TeacherClassAssignment.school_id == actor.school_id,
+        )
+        .order_by(TeacherClassAssignment.assigned_at.desc())
+    )
+    return [
+        TeachingHistoryEntry(
+            classId=school_class.id,
+            className=school_class.name,
+            yearGroup=school_class.year_group,
+            academicSession=school_class.academic_session,
+            subject=subject,
+            role=getattr(assignment.role, "value", str(assignment.role)),
+            assignedAt=assignment.assigned_at,
+            removedAt=assignment.removed_at,
+            current=assignment.removed_at is None,
+        )
+        for assignment, school_class, subject in rows
+    ]
+
+
 @router.post(
     "/teachers/{teacher_id}/revoke",
     status_code=204,
@@ -1282,6 +1385,61 @@ async def enroll_student(
         "loginIdentifier": result.login_identifier,
         "consentRequested": consent_requested,
     }
+
+
+class BulkStudentRejected(BaseModel):
+    row: int
+    code: str | None = None
+    reason: str
+
+
+class BulkStudentEnrollmentResponse(BaseModel):
+    created: list[StudentEnrollmentResponse]
+    rejected: list[BulkStudentRejected]
+
+
+@router.post(
+    "/students/bulk",
+    response_model=BulkStudentEnrollmentResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def enroll_students_in_bulk(
+    payloads: list[StudentEnroll],
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+    student_roster: StudentRosterServiceDependency,
+    request: Request,
+) -> dict[str, object]:
+    """S98 (AO-041): a file of pupils, for a school that is already running.
+
+    Setup's import is closed once a school is live, so this is how a running
+    school adds a class list. Each row goes through exactly what adding one
+    child does - its class, its admission number, its parent's consent
+    request - and a row that cannot be added is named, not the whole file
+    refused. At most 500 rows a call.
+    """
+
+    created: list[dict[str, object]] = []
+    rejected: list[dict[str, object]] = []
+    for index, payload in enumerate(payloads[:500]):
+        try:
+            created.append(
+                await enroll_student(payload, principal, session, student_roster, request)
+            )
+        except HTTPException as error:
+            detail = error.detail
+            rejected.append(
+                {
+                    "row": index + 1,
+                    "code": detail.get("code") if isinstance(detail, dict) else None,
+                    "reason": (
+                        str(detail.get("message") or detail.get("code") or "Not added")
+                        if isinstance(detail, dict)
+                        else str(detail)
+                    ),
+                }
+            )
+    return {"created": created, "rejected": rejected}
 
 
 async def _ask_this_parent_now(
@@ -1435,7 +1593,14 @@ async def student_detail(
         "consent": consent.get(student.id, empty_consent_summary()),
         # S154: the parent read's rule (S12, S80), so both say the same.
         "lessonsOpen": await _lessons_open(session, record),
+        "scheduledMove": await _scheduled_move(session, student.id),
     }
+
+
+async def _scheduled_move(session: AsyncSession, student_id: UUID) -> dict[str, Any] | None:
+    from nevo.student_roster.class_moves import scheduled_move_for
+
+    return await scheduled_move_for(session, student_id)
 
 
 async def _lessons_open(session: AsyncSession, record: User | None) -> bool:
@@ -1545,6 +1710,35 @@ async def move_student(
         session, principal, roles={UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}
     )
     await require_class_access(session, actor, payload.class_id)
+    from nevo.student_roster import class_moves
+
+    today = class_moves.school_today()
+    if payload.effective_on is not None and payload.effective_on < today:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "date_in_the_past", "message": "Choose today or a later day."},
+        )
+    student = await session.get(User, student_id)
+    if student is None or student.school_id != actor.school_id or actor.school_id is None:
+        raise HTTPException(status_code=404, detail="Student not found")
+    if payload.effective_on is not None and payload.effective_on > today:
+        await class_moves.schedule_move(
+            session,
+            school_id=actor.school_id,
+            student_id=student_id,
+            to_class_id=payload.class_id,
+            effective_on=payload.effective_on,
+            actor_user_id=actor.id,
+        )
+        await session.commit()
+        return {
+            "studentId": str(student_id),
+            "classId": str(payload.class_id),
+            "scheduledFor": payload.effective_on,
+        }
+    # Moving now replaces any move that was waiting for a later day.
+    if await class_moves.cancel_scheduled(session, student_id):
+        await session.commit()
     try:
         await student_roster.move_student(
             actor.school_id, student_id, payload.class_id, actor_user_id=actor.id
@@ -1552,6 +1746,30 @@ async def move_student(
     except StudentNotFoundError as error:
         raise HTTPException(status_code=404, detail="Student not found") from error
     return {"studentId": str(student_id), "classId": str(payload.class_id)}
+
+
+@router.delete("/students/{student_id}/scheduled-move", status_code=204)
+async def cancel_scheduled_move(
+    student_id: UUID,
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+) -> None:
+    """S135: call off a move waiting for a later day. Nothing waiting is a 404."""
+
+    from nevo.student_roster import class_moves
+
+    actor = await require_school_actor(
+        session, principal, roles={UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}
+    )
+    student = await session.get(User, student_id)
+    if student is None or student.school_id != actor.school_id:
+        raise HTTPException(status_code=404, detail="Student not found")
+    if not await class_moves.cancel_scheduled(session, student_id):
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "no_scheduled_move", "message": "No move is waiting for this child."},
+        )
+    await session.commit()
 
 
 @router.post(

@@ -975,6 +975,39 @@ def step_layout(assembles: str, scaffold_kind: str | None) -> CalculationLayout:
     return "equation"
 
 
+class WorkingCell(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    row: int
+    column: int
+
+
+class CalculationWorking(BaseModel):
+    """S78: what the table, vertical and grid layouts draw, as data.
+
+    kind matches the step's layout. table: headers, rows and asked (the cell
+    the step asks for, by zero-based row and column). vertical: operands
+    stacked by place value, operator and askedPlace. grid: rowHeaders,
+    columnHeaders, cells and asked. Null on a step without one: draw the
+    equation card as before.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    kind: Literal["table", "vertical", "grid"]
+    headers: list[str] = Field(default_factory=list)
+    rows: list[list[str]] = Field(default_factory=list)
+    operands: list[str] = Field(default_factory=list)
+    operator: str | None = None
+    asked_place: Literal["thousands", "hundreds", "tens", "ones", "tenths", "hundredths"] | None = (
+        Field(default=None, alias="askedPlace")
+    )
+    row_headers: list[str] = Field(default_factory=list, alias="rowHeaders")
+    column_headers: list[str] = Field(default_factory=list, alias="columnHeaders")
+    cells: list[list[str]] = Field(default_factory=list)
+    asked: WorkingCell | None = None
+
+
 class CalculationStep(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
@@ -988,6 +1021,10 @@ class CalculationStep(BaseModel):
     #: Authored when the lesson gave one; otherwise derived by step_layout,
     #: so every delivered step has one. S50.
     layout: CalculationLayout | None = None
+    #: S78: the working for table, vertical and grid; null otherwise.
+    working: CalculationWorking | None = None
+    #: S78: a note beside the line, in a child's words; null when none was given.
+    note: str | None = Field(default=None, max_length=160)
 
     #: The numbers in the prompt, for numerical support (S47). Derived.
     @computed_field  # type: ignore[prop-decorator]

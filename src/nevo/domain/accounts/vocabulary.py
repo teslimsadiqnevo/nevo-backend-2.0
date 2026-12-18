@@ -171,6 +171,9 @@ class NotificationCategory(StrEnum):
     #: A new entry on the safeguarding list (S24). Its own switch, so muting
     #: modality shifts does not also mute safeguarding.
     SAFEGUARDING = "safeguarding"
+    #: S101: what a child's school sends its parents. The "Email updates" row
+    #: on a parent's settings screen (parent-70) governs its email.
+    SCHOOL_UPDATES = "school_updates"
 
 
 class NotificationType(StrEnum):
@@ -209,6 +212,8 @@ class NotificationType(StrEnum):
     #: A new entry on the school's safeguarding list, to each Learning
     #: Support holder (S16, 25 November 2026).
     SAFEGUARDING_FLAG = "safeguarding_flag"
+    #: S101: a school's update to the parents of a class or of one child.
+    SCHOOL_UPDATE = "school_update"
 
 
 #: Which preference switch governs each kind of notification.
@@ -238,6 +243,7 @@ NOTIFICATION_CATEGORY_BY_TYPE: dict[NotificationType, NotificationCategory] = {
     NotificationType.DEACTIVATED_STUDENT_SUPPORT_REQUESTED: NotificationCategory.MESSAGES,
     NotificationType.ADMIN_WELCOME: NotificationCategory.ACCOUNT,
     NotificationType.CONSENT_ACTION_REQUIRED: NotificationCategory.CONSENT,
+    NotificationType.SCHOOL_UPDATE: NotificationCategory.SCHOOL_UPDATES,
     NotificationType.ROSTER_SYNC_COMPLETED: NotificationCategory.REPORTS,
     NotificationType.ROSTER_SYNC_NEEDS_ATTENTION: NotificationCategory.REPORTS,
     NotificationType.INVOICE_ISSUED: NotificationCategory.BILLING,
@@ -270,6 +276,14 @@ NOTIFICATION_CATEGORIES_BY_SCOPE: dict[str, tuple[NotificationCategory, ...]] = 
         NotificationCategory.SAFEGUARDING,
         NotificationCategory.ACCOUNT,
     ),
+    #: S101: a parent's screen. School updates first: it is the one a parent
+    #: is most likely to want to change.
+    "parent": (
+        NotificationCategory.SCHOOL_UPDATES,
+        NotificationCategory.REPORTS,
+        NotificationCategory.CONSENT,
+        NotificationCategory.ACCOUNT,
+    ),
     "admin": (
         NotificationCategory.CONSENT,
         NotificationCategory.BILLING,
@@ -283,12 +297,14 @@ NOTIFICATION_CATEGORIES_BY_SCOPE: dict[str, tuple[NotificationCategory, ...]] = 
 
 
 def notification_scope(role: str) -> str:
-    """Which settings screen a role sees: student, teacher, or admin."""
+    """Which settings screen a role sees: student, teacher, parent or admin."""
 
     if role == "student":
         return "student"
     if role == "teacher":
         return "teacher"
+    if role == "parent_guardian":
+        return "parent"
     return "admin"
 
 

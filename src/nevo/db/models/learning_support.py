@@ -132,3 +132,5 @@ class ExportAnnotation(Base):
         nullable=False,
         server_default=func.now(),
     )
+    #: S93: when the author last changed the note; null if never edited.
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

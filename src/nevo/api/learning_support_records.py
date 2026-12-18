@@ -67,6 +67,8 @@ class AnnotationResponse(CamelResponse):
     author_name: str
     author_role: str
     created_at: datetime
+    #: S93: when the author last edited it; null if never.
+    edited_at: datetime | None = None
     #: Always school_staff on these rows. Stated rather than implied, because
     #: the whole point is that a reader can tell them from Nevo's own text.
     origin: AnnotationOrigin = AnnotationOrigin.SCHOOL_STAFF
@@ -166,6 +168,7 @@ def _annotation(row) -> AnnotationResponse:
         author_name=row.author_name,
         author_role=row.author_role,
         created_at=row.created_at,
+        edited_at=row.edited_at,
     )
 
 
@@ -210,6 +213,47 @@ async def add_annotation(
         created_at=datetime.now(UTC),
     )
     session.add(row)
+    await session.commit()
+    return _annotation(row)
+
+
+@router.patch(
+    "/exports/iep/{export_id}/annotations/{annotation_id}",
+    response_model=AnnotationResponse,
+    responses={
+        403: {"description": "not_your_note: only the note's author can change it."},
+        409: {"description": "export_already_final: notes belong to the draft."},
+    },
+)
+async def edit_annotation(
+    export_id: UUID,
+    annotation_id: UUID,
+    payload: AnnotationWrite,
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+) -> AnnotationResponse:
+    """S93: the author changes their own note while the report is a draft."""
+
+    actor = await require_school_actor(session, principal, roles=STAFF_ROLES)
+    export = await export_service.export_for_actor(session, actor, export_id)
+    row = await session.get(ExportAnnotation, annotation_id)
+    if row is None or row.export_id != export_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Note not found")
+    if row.author_user_id != actor.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "not_your_note", "message": "Only the note's author can change it."},
+        )
+    if export.status.value == "final":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "export_already_final",
+                "message": "This document has been approved, so its notes can't change.",
+            },
+        )
+    row.body = payload.body.strip()
+    row.edited_at = datetime.now(UTC)
     await session.commit()
     return _annotation(row)
 

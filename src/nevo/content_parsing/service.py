@@ -66,6 +66,26 @@ logger = logging.getLogger(__name__)
 
 #: Told when the parse reaches a stage a person is waiting through.
 StageCallback = Callable[[UploadStage], Awaitable[None]]
+#: S114: told the sections and modules once they are found, before the long
+#: media stage, so the upload can show the structure while the rest runs.
+StructureCallback = Callable[
+    [list["ParsedLessonSegment"], list["ParsedLessonModule"]], Awaitable[None]
+]
+
+
+async def _report_structure(
+    callback: "StructureCallback | None",
+    segments: list["ParsedLessonSegment"],
+    modules: list["ParsedLessonModule"],
+) -> None:
+    """S114: as _report, for the structure found so far."""
+
+    if callback is None:
+        return
+    try:
+        await callback(list(segments), list(modules))
+    except Exception:
+        logger.exception("Could not record the structure found so far")
 
 
 async def _report(callback: "StageCallback | None", stage: UploadStage) -> None:
@@ -256,6 +276,7 @@ class ContentParsingService:
         existing_lesson_id: UUID | None = None,
         parse_run_id: UUID | None = None,
         on_stage: StageCallback | None = None,
+        on_structure: StructureCallback | None = None,
     ) -> StoredParsedLesson:
         """Parse a source into a lesson.
 
@@ -830,6 +851,7 @@ class ContentParsingService:
         # per segment. The providers rate limit, and a dropped image is a
         # segment the learner never sees, which is why each has a cap.
         media_notes: list[dict[str, object]] = []
+        await _report_structure(on_structure, segments, modules)
         await _report(on_stage, UploadStage.PREPARING_ADAPTATIONS)
         try:
             prepared_segments = await _in_parallel(
@@ -1767,6 +1789,10 @@ def _segment_from_payload(
     calculation_variant = _dict_or_none(item.get("calculation_variant"))
     review_reasons = _review_reasons(item.get("review_reasons"))
     needs_review = bool(item.get("needs_review")) or bool(item.get("needsReview"))
+    # S153: the model says where a section's start or end in the source was
+    # not clear. Kept as a reason only; it never holds the section back.
+    if item.get("uncertain_boundary") is True or item.get("uncertainBoundary") is True:
+        review_reasons.append("boundary_unclear")
     if calculation_variant is not None:
         content_type = LessonContentType.CALCULATION
         modalities = (ContentModality.INTERACTIVE, ContentModality.VISUAL)
@@ -2191,6 +2217,83 @@ def _step_options(value: object) -> list[dict[str, object]]:
     return options
 
 
+_PLACES = ("thousands", "hundreds", "tens", "ones", "tenths", "hundredths")
+
+
+def _cells(value: object, width: int | None = None) -> list[str] | None:
+    if not isinstance(value, list) or not value:
+        return None
+    cells = [str(item).strip() for item in value if isinstance(item, str | int | float)]
+    if len(cells) != len(value) or (width is not None and len(cells) != width):
+        return None
+    return cells
+
+
+def _asked(value: object, rows: int, columns: int) -> dict[str, int] | None:
+    if not isinstance(value, dict):
+        return None
+    row, column = value.get("row"), value.get("column")
+    if not isinstance(row, int) or not isinstance(column, int) or isinstance(row, bool):
+        return None
+    return {"row": row, "column": column} if 0 <= row < rows and 0 <= column < columns else None
+
+
+def calculation_working(value: object, layout: object) -> dict[str, object] | None:
+    """S78: a step's working as data, for its layout, or None.
+
+    table: headers, rows and the asked cell. vertical: the operands stacked
+    by place value, the operator and the place asked about. grid: the row and
+    column headers, each cell and the asked cell. Anything that does not fit
+    its layout is dropped, and the step keeps today's equation card.
+    """
+
+    if not isinstance(value, dict):
+        return None
+    if layout == "table":
+        headers = _cells(value.get("headers"))
+        raw_rows = value.get("rows")
+        if headers is None or not isinstance(raw_rows, list) or not 1 <= len(raw_rows) <= 12:
+            return None
+        rows = [_cells(row, len(headers)) for row in raw_rows]
+        if any(row is None for row in rows):
+            return None
+        asked = _asked(value.get("asked"), len(rows), len(headers))
+        if asked is None:
+            return None
+        return {"kind": "table", "headers": headers, "rows": rows, "asked": asked}
+    if layout == "vertical":
+        operands = _cells(value.get("operands"))
+        operator = str(value.get("operator") or "").strip()
+        place = str(value.get("askedPlace") or "").strip()
+        if operands is None or not 2 <= len(operands) <= 4 or operator not in {"+", "-", "−"}:
+            return None
+        if place not in _PLACES:
+            return None
+        return {"kind": "vertical", "operands": operands, "operator": operator, "askedPlace": place}
+    if layout == "grid":
+        row_headers = _cells(value.get("rowHeaders"))
+        column_headers = _cells(value.get("columnHeaders"))
+        raw_cells = value.get("cells")
+        if row_headers is None or column_headers is None or not isinstance(raw_cells, list):
+            return None
+        if len(raw_cells) != len(row_headers):
+            return None
+        cells = [_cells(row, len(column_headers)) for row in raw_cells]
+        if any(row is None for row in cells):
+            return None
+        asked = _asked(value.get("asked"), len(row_headers), len(column_headers))
+        if asked is None:
+            return None
+        return {
+            "kind": "grid",
+            "rowHeaders": row_headers,
+            "columnHeaders": column_headers,
+            "cells": cells,
+            "asked": asked,
+        }
+    return None
+
+
 def _validated_calculation_variant(
     variant: dict[str, object],
 ) -> tuple[dict[str, object] | None, str | None]:
@@ -2323,6 +2426,10 @@ def _validated_calculation_variant(
                 "confirmationText": str(step.get("confirmationText") or "").strip(),
                 "visualUpdate": str(step.get("visualUpdate") or "").strip(),
                 "equationState": str(step.get("equationState") or "").strip(),
+                # S78: the working the table, vertical and grid layouts draw.
+                "working": calculation_working(step.get("working"), step.get("layout")),
+                # S78: the line's note in a child's words, when the lesson gave one.
+                "note": (str(step.get("note") or "").strip()[:160] or None),
                 "narrationAudio": _placeholder_step_narration(
                     step_id=step_id,
                     prompt=prompt,

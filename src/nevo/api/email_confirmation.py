@@ -205,11 +205,14 @@ async def resend_confirmation(
         )
     confirmation, token_ = await issue_confirmation(session, user, now=now)
     await session.commit()
+    from nevo.auth.email_confirmation import school_name_of
+
     await send_confirmation(
         mailer(request),
         to=str(user.email),
         token=token_,
         admin_name=user.first_name,
+        school_name=await school_name_of(session, user.school_id),
     )
     return _state(pending_state(confirmation))
 

@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from nevo.api.casing import CAMEL_CONFIG
@@ -374,7 +375,11 @@ async def sso_callback(
     request: Request,
     code: str = Query(min_length=1),
     state: str = Query(min_length=3),
-) -> SsoCallbackResponse:
+) -> SsoCallbackResponse | RedirectResponse:
+    from nevo.sso import teacher_drive
+
+    if teacher_drive.is_drive_state(state):
+        return await _finish_teacher_drive(request, service, provider, code, state)
     try:
         school_slug, provider_from_state = state.split(":", maxsplit=1)
         if provider_from_state != provider.value:
@@ -388,6 +393,40 @@ async def sso_callback(
         await _tell_support(request, state, provider, error)
         raise _public_sso_error(error) from error
     return SsoCallbackResponse.from_result(result)
+
+
+async def _finish_teacher_drive(
+    request: Request, service: SsoService, provider: SsoProvider, code: str, state: str
+) -> RedirectResponse:
+    """S118: a teacher's own Drive or OneDrive, back from the consent screen.
+
+    Back to the uploads screen either way: ?connected=<source> or
+    ?connectError=<message>, so the screen says what happened.
+    """
+
+    from urllib.parse import urlencode
+
+    from nevo.sso import teacher_drive
+
+    mailer = getattr(request.app.state, "email_delivery", None)
+    base = str(getattr(mailer, "frontend_base_url", "") or "").rstrip("/")
+    source = "google_drive" if provider is SsoProvider.GOOGLE else "onedrive"
+    sessions = getattr(request.app.state, "db_sessions", None)
+    if sessions is None:
+        query = {"connectError": "Nevo could not save the connection. Try again."}
+    else:
+        try:
+            async with sessions() as session:
+                await teacher_drive.finish(
+                    session, service, provider=provider, code=code, state=state
+                )
+            query = {"connected": source}
+        except LookupError as error:
+            query = {"connectError": str(error)}
+        except Exception:
+            logger.exception("Teacher %s connection failed", source)
+            query = {"connectError": "The connection did not complete. Try again."}
+    return RedirectResponse(f"{base}/teacher/uploads?{urlencode(query)}", status_code=303)
 
 
 #: One email per school and provider per quarter hour: a broken connection
@@ -426,7 +465,7 @@ async def sso_callback_alias(
     provider: ProviderQuery,
     code: str = Query(min_length=1),
     state: str = Query(min_length=3),
-) -> SsoCallbackResponse:
+) -> SsoCallbackResponse | RedirectResponse:
     return await sso_callback(provider, service, request, code, state)
 
 

@@ -439,6 +439,9 @@ class CloudFileListResponse(BaseModel):
 
     source_type: Literal["google_drive", "onedrive"]
     files: list[CloudFileItemResponse]
+    #: S118: true when these are the teacher's own files, false for the
+    #: school's connection.
+    own_account: bool = False
 
 
 class E2eWriteFixturesResponse(BaseModel):
@@ -1784,18 +1787,35 @@ async def list_cloud_files(
     if not isinstance(sso, SsoService):
         raise HTTPException(status_code=503, detail="Cloud import is unavailable")
     provider = SsoProvider.GOOGLE if source_type == "google_drive" else SsoProvider.MICROSOFT
+    from nevo.sso import teacher_drive
+
     try:
-        files = await sso.list_files(
-            school_id=actor.school_id,
-            provider=provider,
-            query=query,
-            drive_id=drive_id,
-            limit=limit,
-        )
+        # S118: the teacher's own files once they have connected their
+        # account; the school's until then.
+        own = await teacher_drive.token_for(session, sso, user_id=actor.id, provider=provider)
+        if own:
+            files = await teacher_drive.list_files(
+                sso,
+                school_id=actor.school_id,
+                provider=provider,
+                refresh=own,
+                query=query,
+                drive_id=drive_id,
+                limit=limit,
+            )
+        else:
+            files = await sso.list_files(
+                school_id=actor.school_id,
+                provider=provider,
+                query=query,
+                drive_id=drive_id,
+                limit=limit,
+            )
     except LookupError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     return CloudFileListResponse(
         source_type=source_type,
+        own_account=bool(own),
         files=[
             CloudFileItemResponse(
                 file_id=item.file_id,
@@ -1808,6 +1828,116 @@ async def list_cloud_files(
             for item in files
         ],
     )
+
+
+class CloudConnectionResponse(CamelResponse):
+    source_type: Literal["google_drive", "onedrive"]
+    connected: bool
+    account_email: str | None = None
+    connected_at: datetime | None = None
+
+
+class CloudConnectionStart(CamelResponse):
+    authorization_url: str
+
+
+_SOURCE_PROVIDER = {"google_drive": SsoProvider.GOOGLE, "onedrive": SsoProvider.MICROSOFT}
+
+
+@router.get("/uploads/cloud-connections", response_model=list[CloudConnectionResponse])
+async def my_cloud_connections(
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+) -> list[CloudConnectionResponse]:
+    """S118: whether this teacher has connected their own Drive and OneDrive."""
+
+    from nevo.db.models.sso import TeacherCloudConnection
+
+    actor = await require_school_actor(
+        session, principal, roles={UserRole.TEACHER, UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}
+    )
+    rows = {
+        row.provider: row
+        for row in await session.scalars(
+            select(TeacherCloudConnection).where(TeacherCloudConnection.user_id == actor.id)
+        )
+    }
+    result = []
+    for source, provider in _SOURCE_PROVIDER.items():
+        row = rows.get(provider)
+        connected = bool(row and row.connected_at and row.credential_ciphertext)
+        result.append(
+            CloudConnectionResponse(
+                source_type=source,  # type: ignore[arg-type]
+                connected=connected,
+                account_email=row.account_email if connected and row else None,
+                connected_at=row.connected_at if connected and row else None,
+            )
+        )
+    return result
+
+
+@router.post(
+    "/uploads/cloud-connections/{source_type}/start",
+    response_model=CloudConnectionStart,
+    responses={409: {"description": "The school has not set this provider up"}},
+)
+async def start_cloud_connection(
+    source_type: Literal["google_drive", "onedrive"],
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+    request: Request,
+) -> CloudConnectionStart:
+    """S118: where to send the teacher to connect their own account.
+
+    The provider sends them back to the school's sign-in callback, which
+    keeps the token and redirects to /teacher/uploads?connected=<source>
+    (or ?connectError=<message>).
+    """
+
+    from nevo.sso import teacher_drive
+
+    actor = await require_school_actor(
+        session, principal, roles={UserRole.TEACHER, UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}
+    )
+    sso = getattr(request.app.state, "sso_service", None)
+    if not isinstance(sso, SsoService):
+        raise HTTPException(status_code=503, detail="Cloud import is unavailable")
+    try:
+        url = await teacher_drive.start(
+            session,
+            sso,
+            user_id=actor.id,
+            school_id=actor.school_id,
+            provider=_SOURCE_PROVIDER[source_type],
+        )
+    except LookupError as error:
+        raise HTTPException(
+            status_code=409, detail={"code": "provider_not_set_up", "message": str(error)}
+        ) from error
+    return CloudConnectionStart(authorization_url=url)
+
+
+@router.delete("/uploads/cloud-connections/{source_type}", status_code=204)
+async def disconnect_cloud_connection(
+    source_type: Literal["google_drive", "onedrive"],
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+) -> None:
+    """S118: forget this teacher's token. The picker goes back to the school's."""
+
+    from sqlalchemy import delete as sql_delete
+
+    from nevo.db.models.sso import TeacherCloudConnection
+
+    actor = await require_school_actor(session, principal)
+    await session.execute(
+        sql_delete(TeacherCloudConnection).where(
+            TeacherCloudConnection.user_id == actor.id,
+            TeacherCloudConnection.provider == _SOURCE_PROVIDER[source_type],
+        )
+    )
+    await session.commit()
 
 
 @router.post(
@@ -4066,13 +4196,27 @@ async def import_cloud_file(
     provider = (
         SsoProvider.GOOGLE if payload.source_type == "google_drive" else SsoProvider.MICROSOFT
     )
+    from nevo.sso import teacher_drive
+
     try:
-        cloud_file = await sso.download_file(
-            school_id=actor.school_id,
-            provider=provider,
-            file_id=payload.file_id,
-            drive_id=payload.drive_id,
-        )
+        # S118: a teacher who connected their own account imports from it.
+        own = await teacher_drive.token_for(session, sso, user_id=actor.id, provider=provider)
+        if own:
+            cloud_file = await teacher_drive.download_file(
+                sso,
+                school_id=actor.school_id,
+                provider=provider,
+                refresh=own,
+                file_id=payload.file_id,
+                drive_id=payload.drive_id,
+            )
+        else:
+            cloud_file = await sso.download_file(
+                school_id=actor.school_id,
+                provider=provider,
+                file_id=payload.file_id,
+                drive_id=payload.drive_id,
+            )
     except LookupError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     if len(cloud_file.content) > 50 * 1024 * 1024:
@@ -4244,6 +4388,7 @@ async def upload_list(
             # with twenty uploads of eleven segments each would be sending a
             # lesson's worth of body text to render a progress bar.
             "segments": [],
+            **_needs_look(job.structure),
             "failedPages": _failed_pages(job.structure),
             "structure": job.structure,
             "error": job.error_message,
@@ -4297,9 +4442,16 @@ async def upload_status(
                 "sequenceOrder": item.sequence_order,
                 "estimatedMinutes": item.estimated_minutes,
                 "needsReview": item.needs_review,
+                **_uncertainty(item.review_reasons),
             }
             for item in segments
         ],
+        **_needs_look(job.structure if job is not None else None),
+        "structureSoFar": (
+            (job.structure or {}).get("foundSoFar")
+            if job is not None and job.status in {"pending", "processing"}
+            else None
+        ),
         "failedPages": _failed_pages(job.structure),
         "structure": job.structure,
         "error": job.error_message,
@@ -4611,9 +4763,14 @@ def _upload_structure(parsed) -> dict[str, object]:
             "sequenceOrder": item.sequence_order,
             "estimatedMinutes": item.estimated_minutes,
             "needsReview": item.needs_review,
+            **_uncertainty(item.review_reasons),
         }
         for item in parsed.segments
     ]
+    unsure = next((row for row in segment_rows if row["uncertain"]), None)
+    for lesson in lessons:
+        lesson["uncertain"] = unsure is not None
+        lesson["uncertainReason"] = unsure["uncertainReason"] if unsure else None
     return {
         "title": parsed.title,
         "segments": segment_rows,
@@ -4624,6 +4781,38 @@ def _upload_structure(parsed) -> dict[str, object]:
         "reviewNotes": list(parsed.review_notes),
         "pageTotal": parsed.page_total,
     }
+
+
+#: S153: the reasons Nevo can really tell, most telling first. Codes, not
+#: sentences, so each is worded once in the app; never a confidence figure.
+UNCERTAIN_REASONS = {
+    "deterministic_parse_used": "section_not_formatted",
+    "boundary_unclear": "boundary_unclear",
+}
+
+
+def _uncertainty(review_reasons: object) -> dict[str, object]:
+    """S153: a section is uncertain when its text kept no structure, or the
+    reading could not tell where it starts or ends."""
+
+    reasons = set(review_reasons or ()) if isinstance(review_reasons, list | tuple) else set()
+    code = next((code for raw, code in UNCERTAIN_REASONS.items() if raw in reasons), None)
+    return {"uncertain": code is not None, "uncertainReason": code}
+
+
+def _needs_look(structure: dict[str, object]) -> dict[str, object]:
+    """S153: an upload needs a look when pages didn't come through or any
+    section is uncertain. The codes, in a closed set, de-duplicated."""
+
+    codes: list[str] = []
+    if _failed_pages(structure):
+        codes.append("pages_not_read")
+    rows = structure.get("segments")
+    for row in rows if isinstance(rows, list) else []:
+        code = row.get("uncertainReason") if isinstance(row, dict) else None
+        if isinstance(code, str) and code not in codes:
+            codes.append(code)
+    return {"needsLook": bool(codes), "needsLookReasons": codes}
 
 
 def _failed_pages(structure: dict[str, object]) -> list[int]:

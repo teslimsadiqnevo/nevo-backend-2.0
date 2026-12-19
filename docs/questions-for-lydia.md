@@ -7,6 +7,11 @@ her ruling and the date, and build it.
 | # | Ask | The question | Why it's hers | Added |
 |---|-----|--------------|---------------|-------|
 | 5 | Share feedback, teacher lines | Six messages teachers read end "use Share feedback in the sidebar" (a lesson that could not be prepared, a picture or file held back by the safety check). Under the 19 Dec rule a line names the control and its screen, but in the teacher app Share feedback is on every screen. Should they end "use Share feedback" alone, or name somewhere specific? | Words a teacher reads, and her rule. | 19 Dec |
+| 6 | T5 / S19 (9), photo route P7 | The heading above her 12 Nov line "There is someone in this photo, so Nevo has not read it. Take another one of just your working.", and whether that body stays. Flow write-up: https://claude.ai/artifact/T5nGVHLSv7a1ee15di3Le6 | Words a child reads. | 19 Dec |
+| 7 | T5, photo route P9 | The words when the photo is read but the working needs more doing: a heading and up to two lines. | Words a child reads. | 19 Dec |
+| 8 | T5, photo route P4 | 17g's "Got it - your page is saved" is untrue (only what Nevo read is kept). New words, e.g. "Got it - Nevo has read your working"? | Words a child reads, and ADR 0009. | 19 Dec |
+| 9 | T5, "Continue without it" | A check a child skips without a photo counts as not done, and the teacher sees it skipped. Right? | How a check counts is a product decision. | 19 Dec |
+| 10 | Handover 9 | Of the failures that reach nobody (error screens, pictures/narration not made, safety holds, Ask Nevo down, card payment failed, notification email undelivered), should any email support so its line may say so? | Which failures we promise to act on. | 19 Dec |
 
 ## Answered
 

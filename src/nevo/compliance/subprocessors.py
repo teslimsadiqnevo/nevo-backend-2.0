@@ -3,10 +3,19 @@
 Kept in code so it changes in review, with the date each entry was last
 checked. The list is drawn from the services the code actually calls.
 
-REGISTER_STATUS stays "draft" until Teslim confirms each entry's region and
-what it receives. Only regions the code itself proves are filled in; the
-rest are None, and the Compliance page should say "to be confirmed" rather
-than guess.
+Confirmed 19 Dec 2026 (S142). How each region was checked:
+
+- Resend: the sending domain's bounce record is
+  feedback-smtp.eu-west-1.amazonses.com, so mail goes out from Ireland.
+- Zoho: nevolearning.com's MX is mx.zoho.com, Zoho's US data centre.
+- YarnGPT: api.yarngpt.ai is yarngpt-aks.westeurope.cloudapp.azure.com,
+  Azure West Europe (the Netherlands).
+- Anthropic and OpenAI: production calls their default API addresses (no
+  base-URL override on nevo-backend-eu), which process in the United States.
+- Paystack: its published notice stores data on AWS in Ireland.
+- WhatsApp: Meta's own data centres, in North America and the EU.
+- Google and Microsoft: wherever the school's own account is held, since
+  Nevo reaches them only through the school's connection.
 """
 
 from __future__ import annotations
@@ -15,8 +24,8 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
-REGISTER_STATUS: Literal["draft", "confirmed"] = "draft"
-LAST_REVIEWED = date(2026, 12, 17)
+REGISTER_STATUS: Literal["draft", "confirmed"] = "confirmed"
+LAST_REVIEWED = date(2026, 12, 19)
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,63 +77,63 @@ SUBPROCESSORS: tuple[Subprocessor, ...] = (
         "Anthropic",
         "Reads lesson files and writes lesson content, answers Ask Nevo",
         "Lesson material, and questions asked of Ask Nevo",
-        None,
+        "United States",
         "always",
     ),
     Subprocessor(
         "OpenAI",
         "Draws lesson pictures",
         "Descriptions of lesson content; no learner data",
-        None,
+        "United States",
         "always",
     ),
     Subprocessor(
         "YarnGPT",
         "Reads lessons aloud",
         "Lesson text; no learner data",
-        None,
+        "Netherlands (Azure West Europe)",
         "always",
     ),
     Subprocessor(
         "Resend",
         "Sends email",
         "Email addresses and the messages sent to them",
-        None,
+        "Ireland (eu-west-1)",
         "always",
     ),
     Subprocessor(
         "Zoho",
         "Mailboxes for nevolearning.com addresses, support@ included",
         "Emails a school or parent writes to Nevo, and Nevo's replies",
-        None,
+        "United States",
         "always",
     ),
     Subprocessor(
         "WhatsApp (Meta)",
         "The support number on Help and support",
         "Messages a school sends to that number",
-        None,
+        "Meta's data centres, North America and the EU",
         "always",
     ),
     Subprocessor(
         "Paystack",
         "Takes payment",
         "The school's billing contact and payment details",
-        None,
+        "Ireland (AWS)",
         "always",
     ),
     Subprocessor(
         "Google",
         "School sign-in, Classroom rosters and Drive files",
         "Staff and learner names and emails a school syncs; files a teacher picks",
-        None,
+        "Where the school's own Google account is held",
         "when_connected",
     ),
     Subprocessor(
         "Microsoft",
         "School sign-in, rosters and OneDrive files",
         "Staff and learner names and emails a school syncs; files a teacher picks",
-        None,
+        "Where the school's own Microsoft account is held",
         "when_connected",
     ),
 )

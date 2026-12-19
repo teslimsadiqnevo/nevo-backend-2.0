@@ -200,12 +200,14 @@ def test_render_ndpa_compliance_pdf_includes_summary_text() -> None:
     assert b"Nevo Academy" in pdf
 
 
-def test_s96_the_subprocessor_register_is_served_and_says_it_is_a_draft() -> None:
+def test_s96_the_subprocessor_register_is_served_and_confirmed() -> None:
     client, _ = client_for()
     response = client.get("/api/admin/compliance/subprocessors")
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["status"] == "draft"
+    # S142: every region confirmed on 19 Dec.
+    assert body["status"] == "confirmed"
+    assert all(row["region"] for row in body["subprocessors"])
     names = {row["name"] for row in body["subprocessors"]}
     assert {"Anthropic", "OpenAI", "Paystack", "Resend", "YarnGPT"} <= names
     assert {row["applies"] for row in body["subprocessors"]} == {"always", "when_connected"}

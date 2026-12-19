@@ -6,6 +6,7 @@ her ruling and the date, and build it.
 
 | # | Ask | The question | Why it's hers | Added |
 |---|-----|--------------|---------------|-------|
+| 5 | Share feedback, teacher lines | Six messages teachers read end "use Share feedback in the sidebar" (a lesson that could not be prepared, a picture or file held back by the safety check). Under the 19 Dec rule a line names the control and its screen, but in the teacher app Share feedback is on every screen. Should they end "use Share feedback" alone, or name somewhere specific? | Words a teacher reads, and her rule. | 19 Dec |
 
 ## Answered
 

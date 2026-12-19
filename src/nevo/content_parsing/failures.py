@@ -93,7 +93,10 @@ def failure_code(error: BaseException | str) -> UploadReasonCode:
             ("could not read", "badzipfile", "not a zip", "invalid pdf"),
         ),
         (UploadReasonCode.NO_READABLE_TEXT, ("no readable", "no text", "empty", "no lesson text")),
-        (UploadReasonCode.PREPARATION_TIMEOUT, ("timeout", "timed out", "readtimeout")),
+        (
+            UploadReasonCode.PREPARATION_TIMEOUT,
+            ("timeout", "timed out", "readtimeout", "lessontoolongerror"),
+        ),
         (UploadReasonCode.SERVICE_BUSY, ("rate limit", "429", "too many requests")),
         (
             UploadReasonCode.SAVE_FAILED,
@@ -159,7 +162,7 @@ FAILURE_REASONS: tuple[tuple[tuple[str, ...], str], ...] = (
         "version with selectable text will work better.",
     ),
     (
-        ("timeout", "timed out", "readtimeout"),
+        ("timeout", "timed out", "readtimeout", "lessontoolongerror"),
         "Preparing this lesson took longer than we allow. It is usually a very "
         "long document - splitting it into separate lessons will get through.",
     ),

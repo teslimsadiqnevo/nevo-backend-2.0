@@ -110,6 +110,10 @@ class PriorityRateLimitedScheduler:
         while True:
             scheduled = await self._queue.get()
             try:
+                if scheduled.future.done():
+                    # Whoever asked has gone: a cancelled upload's queued
+                    # calls are dropped, not made and thrown away.
+                    continue
                 await self._await_rate_slot()
                 response = await scheduled.operation()
             except asyncio.CancelledError:

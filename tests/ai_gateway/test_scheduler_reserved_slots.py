@@ -46,3 +46,27 @@ async def test_a_question_is_answered_while_uploads_fill_their_slots():
     release.set()
     assert await asyncio.gather(*parts) == ["part"] * 10
     await scheduler.close()
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_call_still_queued_is_never_made():
+    scheduler = PriorityRateLimitedScheduler(max_concurrency=1, requests_per_minute=1000)
+    release = asyncio.Event()
+    made = []
+
+    async def call(name):
+        made.append(name)
+        await release.wait()
+        return name
+
+    running = asyncio.create_task(scheduler.execute(AiPriority.NARRATIVE, lambda: call("running")))
+    await asyncio.sleep(0.01)
+    queued = asyncio.create_task(scheduler.execute(AiPriority.NARRATIVE, lambda: call("queued")))
+    await asyncio.sleep(0.01)
+    queued.cancel()
+    await asyncio.gather(queued, return_exceptions=True)
+    release.set()
+    assert await running == "running"
+    assert await scheduler.execute(AiPriority.NARRATIVE, lambda: call("next")) == "next"
+    assert made == ["running", "next"]
+    await scheduler.close()

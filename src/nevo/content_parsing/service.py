@@ -4,7 +4,7 @@ import logging
 import math
 import re
 import time
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Coroutine, Iterable
 from dataclasses import replace
 from datetime import timedelta
 from typing import Any
@@ -63,6 +63,11 @@ VISUAL_BLOCKED_MESSAGE = (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class LessonTooLongError(ValueError):
+    """The source has more parts than can be written in the time allowed."""
+
 
 #: Told when the parse reaches a stage a person is waiting through.
 StageCallback = Callable[[UploadStage], Awaitable[None]]
@@ -172,6 +177,17 @@ PART_CHARS = 2_000
 #: tokens and 10,000 requests a minute (16 Dec), so the limit that matters is
 #: the gateway's own: AI_MAX_CONCURRENCY and AI_REQUESTS_PER_MINUTE.
 PARALLEL_PARTS = 8
+
+#: Source checks run at once. Every check reads and writes the database, and
+#: the process holds eleven connections. On 18 Dec a textbook started 1,380
+#: together, and the run failed waiting for a connection.
+PARALLEL_CHECKS = 8
+
+#: The most parts a lesson may have. Eight at a time, at about a minute each,
+#: is the worker's whole twenty minutes, so a longer source cannot finish.
+#: It fails at once instead, with the same sentence. The longest lesson
+#: prepared by 19 Dec had 16.
+MAX_PARTS = 160
 CALCULATION_INPUT_TYPES = {"selection", "numeric", "text", "drag"}
 #: The kinds that need something on screen to choose between. Numeric and text
 #: are typed, so an empty options list is correct for those and only those.
@@ -286,7 +302,39 @@ class ContentParsingService:
         parse's: a progress report that cannot be written is not a reason to
         lose a lesson.
         """
+        started: set[asyncio.Task[Any]] = set()
+        try:
+            return await self._parse(
+                request=request,
+                requested_by_user_id=requested_by_user_id,
+                existing_lesson_id=existing_lesson_id,
+                parse_run_id=parse_run_id,
+                on_stage=on_stage,
+                on_structure=on_structure,
+                started=started,
+            )
+        finally:
+            # A run that stops early leaves nothing writing behind it.
+            for task in started:
+                task.cancel()
+
+    async def _parse(
+        self,
+        *,
+        request: ContentParseRequest,
+        requested_by_user_id: UUID,
+        existing_lesson_id: UUID | None,
+        parse_run_id: UUID | None,
+        on_stage: StageCallback | None,
+        on_structure: StructureCallback | None,
+        started: set[asyncio.Task[Any]],
+    ) -> StoredParsedLesson:
         source = _source_for_prompt(request)
+        # Before any check or model call, so a whole book costs nothing.
+        readable, navigation_pages = _without_contents_pages(source)
+        chunks = _bounded_chunks(readable.strip(), min(PART_CHARS, MAX_CHUNK_CHARS - 2100))
+        if len(chunks) > MAX_PARTS:
+            raise LessonTooLongError(f"{len(chunks)} parts, and the most is {MAX_PARTS}")
         from nevo.ai_gateway.safety import LessonSafetyContext
 
         lesson_safety_context = LessonSafetyContext(
@@ -319,10 +367,9 @@ class ContentParsingService:
                 individual=individual,
             )
         missing_pages = _missing_text_pages(source)
-        source, navigation_pages = _without_contents_pages(source)
+        source = readable
         modules = []
         await _report(on_stage, UploadStage.READING_DOCUMENT)
-        chunks = _bounded_chunks(source.strip(), min(PART_CHARS, MAX_CHUNK_CHARS - 2100))
         chunk_pages = _pages_per_chunk(source.strip(), chunks)
         blocked_source = {}
         safe_chunks = list(chunks)
@@ -344,8 +391,14 @@ class ContentParsingService:
                 except SafetyBlocked as error:
                     return error
 
-            decisions = await asyncio.gather(
-                *(check_source_chunk(index, chunk) for index, chunk in enumerate(chunks, 1))
+            check_limit = asyncio.Semaphore(PARALLEL_CHECKS)
+
+            async def limited_check(index: int, chunk: str) -> Any:
+                async with check_limit:
+                    return await check_source_chunk(index, chunk)
+
+            decisions = await _all_or_none(
+                limited_check(index, chunk) for index, chunk in enumerate(chunks, 1)
             )
             for index, decision in enumerate(decisions, 1):
                 if decision is not None:
@@ -442,6 +495,7 @@ class ContentParsingService:
                 task = asyncio.create_task(write())
                 task.add_done_callback(lambda done: done.cancelled() or done.exception())
                 early_depth[key] = task
+                started.add(task)
 
         async def read_pass(index: int, chunk: str):
             if index in blocked_source:
@@ -572,8 +626,8 @@ class ContentParsingService:
             except (AiGatewayError, ValueError):
                 raise
 
-        results = await asyncio.gather(
-            *(read_pass(index, chunk) for index, chunk in enumerate(chunks, start=1))
+        results = await _all_or_none(
+            read_pass(index, chunk) for index, chunk in enumerate(chunks, start=1)
         )
         recap_parts: list[str] = []
         seen_bodies: set[str] = set()
@@ -1647,6 +1701,24 @@ def _segments_from_ai(
     return tuple(parsed)
 
 
+async def _all_or_none[T](work: Iterable[Coroutine[Any, Any, T]]) -> list[T]:
+    """Every result in order, or the first failure with the rest stopped.
+
+    ``asyncio.gather`` alone raises the first failure and leaves the others
+    running. On 18 Dec two failed textbook uploads left about 2,300 checks
+    running behind them, and a three-page file waited twelve minutes for them.
+    """
+
+    tasks = [asyncio.create_task(item) for item in work]
+    try:
+        return list(await asyncio.gather(*tasks))
+    except BaseException:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
+
+
 async def _in_parallel(
     step: Callable[[ParsedLessonSegment], Awaitable[ParsedLessonSegment]],
     segments: list[ParsedLessonSegment],
@@ -1659,7 +1731,7 @@ async def _in_parallel(
         async with gate:
             return await step(segment)
 
-    return list(await asyncio.gather(*(bounded(segment) for segment in segments)))
+    return await _all_or_none(bounded(segment) for segment in segments)
 
 
 def _duration_ms(value: object) -> int | None:

@@ -11,7 +11,7 @@ from nevo.domain.intelligence.vocabulary import ContentModality, LessonContentTy
 
 
 def test_the_structure_is_reported_before_the_long_media_stage() -> None:
-    source = inspect.getsource(ContentParsingService.parse)
+    source = inspect.getsource(ContentParsingService._parse)
 
     reported = source.index("_report_structure(on_structure")
     assert reported < source.index("UploadStage.PREPARING_ADAPTATIONS")

@@ -117,7 +117,7 @@ def test_the_parser_reports_that_stage_before_it_makes_the_media() -> None:
 
     from nevo.content_parsing.service import ContentParsingService
 
-    source = inspect.getsource(ContentParsingService.parse)
+    source = inspect.getsource(ContentParsingService._parse)
 
     # Pictures and audio left the parse for the deferred-media worker on
     # 23 October (8564f5d); what the parse still does after reporting the

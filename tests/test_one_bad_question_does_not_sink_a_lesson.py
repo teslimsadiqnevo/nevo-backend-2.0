@@ -105,7 +105,7 @@ def test_repair_giving_up_is_caught_as_well_as_repair_failing() -> None:
     was supposed to stop exactly that.
     """
 
-    source = inspect.getsource(service.ContentParsingService.parse)
+    source = inspect.getsource(service.ContentParsingService._parse)
     repair = source[source.index("repair_questions(") :]
     # The call itself is guarded, not only what comes after it.
     guarded = repair[: repair.index("_mark_source_authorship")]
@@ -116,7 +116,7 @@ def test_the_unrepaired_payload_is_what_gets_dropped_from() -> None:
     # When repair raises, the assignment never happens, so candidate still
     # holds the pre-repair payload - which is the one with the questions to
     # drop in it.
-    source = inspect.getsource(service.ContentParsingService.parse)
+    source = inspect.getsource(service.ContentParsingService._parse)
     assert "_drop_unusable_questions(candidate)" in source
 
 

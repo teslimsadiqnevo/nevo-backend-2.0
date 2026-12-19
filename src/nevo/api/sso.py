@@ -404,8 +404,7 @@ async def _finish_teacher_drive(
     ?connectError=<message>, so the screen says what happened.
     """
 
-    from urllib.parse import urlencode
-
+    from nevo.notifications.links import teacher_upload_url
     from nevo.sso import teacher_drive
 
     mailer = getattr(request.app.state, "email_delivery", None)
@@ -426,7 +425,7 @@ async def _finish_teacher_drive(
         except Exception:
             logger.exception("Teacher %s connection failed", source)
             query = {"connectError": "The connection did not complete. Try again."}
-    return RedirectResponse(f"{base}/teacher/uploads?{urlencode(query)}", status_code=303)
+    return RedirectResponse(teacher_upload_url(base, **query), status_code=303)
 
 
 #: One email per school and provider per quarter hour: a broken connection

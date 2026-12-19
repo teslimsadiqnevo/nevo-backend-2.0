@@ -1891,7 +1891,7 @@ async def start_cloud_connection(
     """S118: where to send the teacher to connect their own account.
 
     The provider sends them back to the school's sign-in callback, which
-    keeps the token and redirects to /teacher/uploads?connected=<source>
+    keeps the token and redirects to /teacher/lessons/upload?connected=<source>
     (or ?connectError=<message>).
     """
 

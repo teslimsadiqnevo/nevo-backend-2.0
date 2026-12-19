@@ -7,9 +7,11 @@ here without the app changing, this fails.
 
 from nevo.notifications.links import (
     admin_email_confirmation_url,
+    admin_invite_url,
     join_url,
     parent_consent_url,
     password_reset_url,
+    teacher_upload_url,
 )
 
 BASE = "https://www.nevolearning.com"
@@ -53,4 +55,16 @@ def test_a_token_needing_escaping_survives_both_forms() -> None:
     assert (
         admin_email_confirmation_url(BASE, token=token)
         == f"{BASE}/auth/admin/confirm/a%20b%2Fc%2Bd"
+    )
+
+
+def test_admin_invite_link_opens_the_activation_page() -> None:
+    # AO-160: the app's adminActivationLink is /auth/admin/activate?token=.
+    assert admin_invite_url(BASE, token="a b/c") == f"{BASE}/auth/admin/activate?token=a+b%2Fc"
+
+
+def test_a_connected_drive_lands_on_the_upload_page() -> None:
+    assert (
+        teacher_upload_url(BASE, connected="google_drive")
+        == f"{BASE}/teacher/lessons/upload?connected=google_drive"
     )

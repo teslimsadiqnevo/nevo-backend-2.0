@@ -1461,5 +1461,5 @@ async def _notify_school_of_pending_consent(
             # worse than none, because a school plans around it.
             f"{parent_name} has been asked for permission. {child} cannot start until they answer."
         ),
-        navigates_to="/admin/consent",
+        navigates_to=f"/admin/students/{student_id}",
     )

@@ -66,15 +66,25 @@ def join_url(base_url: str, *, token: str) -> str:
 
 
 #: Where an invited administrator accepts (S98, AO-160). It posts the token to
-#: /admin/team/invitations/accept. Unverified against the app: asked of the
-#: frontend with the build that sends it.
-ADMIN_INVITE_PATH = "/admin/join"
+#: /admin/team/invitations/accept. Checked against the app's route list
+#: (19 Dec) and its own adminActivationLink, which reads ?token=. It was
+#: /admin/join/<token>, a page the app never had.
+ADMIN_INVITE_PATH = "/auth/admin/activate"
 
 
 def admin_invite_url(base_url: str, *, token: str) -> str:
-    """The token goes in the path, the shape every other link here takes."""
+    """The token goes in the query here: the page is one form, not one per token."""
 
-    return _url(base_url, f"{ADMIN_INVITE_PATH}/{quote(token, safe='')}")
+    return _url(base_url, ADMIN_INVITE_PATH, token=token)
+
+
+#: Where a teacher adds a lesson, and lands after connecting their own Drive
+#: or OneDrive (S118).
+TEACHER_UPLOAD_PATH = "/teacher/lessons/upload"
+
+
+def teacher_upload_url(base_url: str, **query: str) -> str:
+    return _url(base_url, TEACHER_UPLOAD_PATH, **query)
 
 
 def admin_email_confirmation_url(base_url: str, *, token: str) -> str:

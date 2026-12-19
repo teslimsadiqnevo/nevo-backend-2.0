@@ -68,7 +68,7 @@ class SqlAlchemySchoolRegistrationRepository:
                     type=NotificationType.ADMIN_WELCOME.value,
                     title="Your school workspace is ready",
                     description="You can now add your team, classes, and learners.",
-                    navigates_to="/admin/overview",
+                    navigates_to="/admin/dashboard",
                     category="account",
                 )
             )

@@ -79,7 +79,7 @@ async def _send(
                 type=NotificationType.SCHOOL_UPDATE.value,
                 title=payload.title.strip(),
                 description=payload.message.strip(),
-                navigates_to="/parent/notifications",
+                navigates_to="/parent-portal",
                 category=NotificationCategory.SCHOOL_UPDATES.value,
             )
         )

@@ -306,21 +306,15 @@ async def _notify_billing_contacts(
 ) -> None:
     """Tell whoever handles this school's money that a bill exists."""
 
-    admins = (
-        await session.scalars(
-            select(User).where(
-                User.school_id == school.id,
-                User.role.in_({UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}),
-                User.status == UserStatus.ACTIVE,
-            )
-        )
-    ).all()
+    from nevo.notifications.admin_recipients import admin_recipients
+
+    admins = await admin_recipients(session, school.id, NotificationType.INVOICE_ISSUED)
     if not admins:
         logger.warning("Invoice %s raised for %s with no active admin to tell", number, school.id)
         return
     await notify_each(
         session,
-        recipients=[(admin.id, admin.role) for admin in admins],
+        recipients=admins,
         notification_type=NotificationType.INVOICE_ISSUED,
         title=f"Invoice {number} is ready",
         description=(f"{label}: {currency.value} {amount:,.2f}, due {due_on.isoformat()}."),

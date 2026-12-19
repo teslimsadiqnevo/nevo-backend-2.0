@@ -1988,6 +1988,7 @@ async def restore_notification(
 async def notification_preferences(
     principal: PrincipalDependency,
     inbox_service: NotificationInboxServiceDependency,
+    session: DatabaseSession,
     scope: Annotated[
         Literal["mine", "all"],
         Query(
@@ -2012,13 +2013,31 @@ async def notification_preferences(
             {"category": item.category, "inApp": item.in_app, "email": item.email}
             for item in records
         ]
+    screen = notification_scope(principal.role)
+    categories = list(NOTIFICATION_CATEGORIES_BY_SCOPE[screen])
+    if screen == "admin" and principal.school_id is not None:
+        # S144 (Lydia, 19 Dec): only the switches for what this admin is
+        # actually sent. Billing, consent and roster notices follow scopes,
+        # and come to everyone when nobody at the school holds the scope.
+        from nevo.notifications.admin_recipients import admin_receives
+
+        categories = [
+            category
+            for category in categories
+            if await admin_receives(
+                session,
+                school_id=principal.school_id,
+                user_id=principal.user_id,
+                category=category,
+            )
+        ]
     return [
         {
             "category": category,
             "inApp": saved[category.value].in_app if category.value in saved else True,
             "email": saved[category.value].email if category.value in saved else True,
         }
-        for category in NOTIFICATION_CATEGORIES_BY_SCOPE[notification_scope(principal.role)]
+        for category in categories
     ]
 
 

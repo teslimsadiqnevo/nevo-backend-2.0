@@ -107,6 +107,18 @@ class InvoiceRecord:
     vat_rate: Decimal | None = None
     #: S143: the school's name as the invoice was issued under.
     school_name_at_issue: str | None = None
+    #: S97: set when a payment was reversed and the invoice reopened.
+    reopened_at: datetime | None = None
+    access_until: date | None = None
+
+    @property
+    def effective_due(self) -> date:
+        """The date the overdue rule counts from: the later of the due date
+        and the end of a reversal's fourteen days."""
+
+        if self.access_until is not None and self.access_until > self.due_at:
+            return self.access_until
+        return self.due_at
 
 
 @dataclass(frozen=True, slots=True)

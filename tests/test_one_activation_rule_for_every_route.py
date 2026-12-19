@@ -34,7 +34,8 @@ def test_the_rule_is_overdue_not_unpaid() -> None:
     source = inspect.getsource(covered_by_a_current_invoice)
     # An invoice that exists and is not yet due does not block anybody, so a
     # school's first day of term works normally.
-    assert "due_at < today" in source
+    # S97: a reversed payment's invoice counts from its access_until.
+    assert "max(due_at, access_until or due_at) < today" in source
     assert "InvoiceStatus.PAID" in source
     # Nothing waits for paid_at: that would hold a child up for the bursar.
     assert "paid_at" not in source

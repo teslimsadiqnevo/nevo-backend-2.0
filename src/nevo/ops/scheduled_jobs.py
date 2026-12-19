@@ -85,11 +85,16 @@ def build_scheduled_jobs(
                 )
             )
             for invoice in invoices:
-                queued += await queue_billing_emails(session, invoice=invoice, kind="issued")
-                if invoice.due_at == today or invoice.due_at == today + timedelta(days=7):
-                    kind = "reminder_due" if invoice.due_at == today else "reminder_7d"
+                if invoice.reopened_at is None:
+                    queued += await queue_billing_emails(session, invoice=invoice, kind="issued")
+                # S97: a reopened invoice is chased from the end of its
+                # fourteen days, not from a due date that passed while it
+                # stood paid.
+                due = max(invoice.due_at, invoice.access_until or invoice.due_at)
+                if due == today or due == today + timedelta(days=7):
+                    kind = "reminder_due" if due == today else "reminder_7d"
                     queued += await queue_billing_emails(session, invoice=invoice, kind=kind)
-                elif invoice.due_at < today:
+                elif due < today:
                     # SCRUM-310. One reminder once an invoice is past its due
                     # date, and exactly one: queue_billing_emails already
                     # refuses a second of the same kind for the same invoice

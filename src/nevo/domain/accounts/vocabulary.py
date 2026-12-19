@@ -194,6 +194,10 @@ class NotificationType(StrEnum):
     ROSTER_SYNC_NEEDS_ATTENTION = "roster_sync_needs_attention"
     INVOICE_ISSUED = "invoice_issued"
     PAYMENT_CLEARED = "payment_cleared"
+    #: S97: a payment the bank returned or reversed, so its invoice is
+    #: unpaid again. To the school's Billing admins (S144) and its billing
+    #: contacts, never to a child or a parent.
+    PAYMENT_REVERSED = "payment_reversed"
     SSO_NEEDS_ATTENTION = "sso_needs_attention"
     #: A child's own bell, which was always empty: every type above addresses
     #: a teacher or an administrator, so nothing could ever be addressed to a
@@ -248,6 +252,7 @@ NOTIFICATION_CATEGORY_BY_TYPE: dict[NotificationType, NotificationCategory] = {
     NotificationType.ROSTER_SYNC_NEEDS_ATTENTION: NotificationCategory.REPORTS,
     NotificationType.INVOICE_ISSUED: NotificationCategory.BILLING,
     NotificationType.PAYMENT_CLEARED: NotificationCategory.BILLING,
+    NotificationType.PAYMENT_REVERSED: NotificationCategory.BILLING,
     NotificationType.SSO_NEEDS_ATTENTION: NotificationCategory.ACCOUNT,
     NotificationType.LESSON_ASSIGNED: NotificationCategory.ASSIGNMENTS,
     NotificationType.REVIEW_DUE: NotificationCategory.ASSIGNMENTS,

@@ -1,6 +1,6 @@
 import json
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
@@ -16,7 +16,6 @@ from nevo.db.models.billing import (
     PaymentTransaction,
     PaymentWebhookEvent,
 )
-from nevo.db.models.permission import Admin, AdminScopeAssignment
 from nevo.domain.accounts.vocabulary import NotificationType, UserRole, UserStatus
 from nevo.domain.billing.vocabulary import (
     InvoiceStatus,
@@ -25,11 +24,26 @@ from nevo.domain.billing.vocabulary import (
     WebhookEventStatus,
 )
 from nevo.domain.payments.entities import ProviderAuthorization
-from nevo.domain.permissions.vocabulary import PermissionScope
+from nevo.notifications.admin_recipients import admin_recipients
 from nevo.notifications.dispatch import notify_each
 
 MANUAL_PROVIDER = "manual_transfer"
 """Distinguishes money confirmed by a human from money the processor saw."""
+
+#: S97: how long a school keeps full access after a payment is reversed.
+#: Lydia, 19 Dec: a reversal is usually a balance or a bank query a bursar
+#: fixes in an afternoon, and cutting children off the same day punishes them
+#: for something nobody at the school may know about yet.
+REVERSAL_GRACE_DAYS = 14
+
+
+@dataclass(frozen=True, slots=True)
+class PaymentReversal:
+    transaction_id: UUID
+    invoice_id: UUID
+    invoice_number: str
+    access_until: date | None
+    already_reversed: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,23 +201,8 @@ class SqlAlchemyPaymentRepository:
                     invoice.paid_at = record.paid_at
                     await _activate_paid_students(session, invoice)
                     invoice_paid = True
-                    recipients = list(
-                        (
-                            await session.execute(
-                                select(User.id, User.role)
-                                .join(Admin, Admin.user_id == User.id)
-                                .join(
-                                    AdminScopeAssignment,
-                                    AdminScopeAssignment.admin_id == Admin.id,
-                                )
-                                .where(
-                                    Admin.school_id == record.school_id,
-                                    User.status == UserStatus.ACTIVE,
-                                    AdminScopeAssignment.scope == PermissionScope.BILLING,
-                                    AdminScopeAssignment.revoked_at.is_(None),
-                                )
-                            )
-                        ).all()
+                    recipients = await admin_recipients(
+                        session, record.school_id, NotificationType.PAYMENT_CLEARED
                     )
                     await notify_each(
                         session,
@@ -233,6 +232,96 @@ class SqlAlchemyPaymentRepository:
     # one wrote the token, the other read it back so a charge could be made
     # with nobody present. Neither has a caller now. Lydia's rule of
     # 22 November.
+
+    async def reverse_payment(
+        self,
+        *,
+        reason: str,
+        reference: str | None = None,
+        school_id: UUID | None = None,
+        invoice_id: UUID | None = None,
+    ) -> PaymentReversal | None:
+        """S97: the bank returned or reversed a payment. Lydia, 19 Dec.
+
+        Four things happen and none of them touches a child:
+
+        - the invoice reopens as unpaid the moment we know;
+        - the billing contacts are emailed and the school's Billing admins
+          (S144, every admin if none holds Billing) get a payment_reversed
+          notice at once;
+        - access continues for fourteen days (``access_until``), after which
+          the overdue rule stops new activations as for any unpaid invoice;
+        - nothing reaches a child or a parent, and no screen they see changes.
+
+        Found by the processor's reference, or for a bank transfer by its
+        invoice: the latest settled payment on it. A payment already reversed
+        is left alone, so a repeated callback changes nothing. None when
+        there is no settled school payment to reverse.
+        """
+
+        from datetime import timedelta
+
+        from nevo.billing.issuance import queue_billing_emails
+
+        async with self._sessions.begin() as session:
+            query = select(PaymentTransaction).where(
+                PaymentTransaction.status == PaymentTransactionStatus.SUCCESS
+            )
+            if reference is not None:
+                query = query.where(PaymentTransaction.reference == reference)
+            elif invoice_id is not None and school_id is not None:
+                query = query.where(
+                    PaymentTransaction.invoice_id == invoice_id,
+                    PaymentTransaction.school_id == school_id,
+                    PaymentTransaction.reversed_at.is_(None),
+                ).order_by(PaymentTransaction.paid_at.desc())
+            else:
+                return None
+            record = await session.scalar(query.limit(1).with_for_update())
+            if record is None or record.invoice_id is None:
+                return None
+            invoice = await session.get(Invoice, record.invoice_id, with_for_update=True)
+            if invoice is None:
+                return None
+            if record.reversed_at is not None:
+                return PaymentReversal(
+                    transaction_id=record.id,
+                    invoice_id=invoice.id,
+                    invoice_number=invoice.invoice_number,
+                    access_until=invoice.access_until,
+                    already_reversed=True,
+                )
+            now = datetime.now(UTC)
+            record.reversed_at = now
+            record.last_error = reason[:1000]
+            if invoice.status is InvoiceStatus.PAID:
+                invoice.status = InvoiceStatus.PENDING
+                invoice.paid_at = None
+            invoice.reopened_at = now
+            invoice.access_until = now.date() + timedelta(days=REVERSAL_GRACE_DAYS)
+            await notify_each(
+                session,
+                recipients=await admin_recipients(
+                    session, invoice.school_id, NotificationType.PAYMENT_REVERSED
+                ),
+                notification_type=NotificationType.PAYMENT_REVERSED,
+                title="A payment was reversed",
+                description=(
+                    f"The bank returned or reversed the payment for invoice "
+                    f"{invoice.invoice_number}, so it is unpaid again. The school "
+                    f"keeps full access until {invoice.access_until.isoformat()}. "
+                    "Children's learning is not affected."
+                ),
+                navigates_to="/admin/billing",
+            )
+            await queue_billing_emails(session, invoice=invoice, kind="reversed")
+            return PaymentReversal(
+                transaction_id=record.id,
+                invoice_id=invoice.id,
+                invoice_number=invoice.invoice_number,
+                access_until=invoice.access_until,
+                already_reversed=False,
+            )
 
     async def claim_webhook_event(
         self,

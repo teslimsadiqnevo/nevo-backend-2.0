@@ -175,8 +175,8 @@ def public_ai_error(
             # S74: a progress report draft is Nevo's own writing, so there is
             # no lesson and nothing for the SENCo to reword.
             else "Nevo's safety check held back the report draft it wrote, so "
-            "nothing has been saved. Nothing you did caused it. Try again; if it "
-            "happens again, use Share feedback in the sidebar."
+            "nothing has been saved. Nothing you did caused it. Try again. If it "
+            "happens again, use Share feedback in Settings."
             if about == "report"
             else "The safety review held this question back, so Nevo has not "
             "answered it. Rephrasing it usually helps. If a child's name is in "

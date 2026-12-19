@@ -62,7 +62,10 @@ def test_removing_a_non_last_contact_still_reassigns_the_primary() -> None:
 def test_an_overdue_invoice_gets_a_reminder() -> None:
     body = _reminder_source()
     assert "reminder_overdue" in body
-    assert "invoice.due_at < today" in body
+    # S97: counted from the later of the due date and a reversal's
+    # fourteen days.
+    assert "due = max(invoice.due_at, invoice.access_until or invoice.due_at)" in body
+    assert "due < today" in body
 
 
 def test_the_overdue_reminder_does_not_displace_the_existing_two() -> None:
@@ -70,7 +73,7 @@ def test_the_overdue_reminder_does_not_displace_the_existing_two() -> None:
     assert "reminder_7d" in body
     assert "reminder_due" in body
     # elif, so a due-today invoice is not also treated as overdue.
-    assert "elif invoice.due_at < today:" in body
+    assert "elif due < today:" in body
 
 
 def test_only_one_overdue_reminder_is_ever_sent() -> None:

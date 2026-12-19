@@ -1441,20 +1441,15 @@ async def _notify_school_of_pending_consent(
 ) -> None:
     """Tell the school a consent request is out and waiting on a parent."""
 
+    from nevo.notifications.admin_recipients import admin_recipients
+
     student = await session.get(User, student_id)
-    admins = (
-        await session.scalars(
-            select(User).where(
-                User.school_id == school_id,
-                User.role.in_({UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}),
-                User.status == UserStatus.ACTIVE,
-            )
-        )
-    ).all()
     child = (student.first_name if student else None) or "A learner"
     await notify_each(
         session,
-        recipients=[(admin.id, admin.role) for admin in admins],
+        recipients=await admin_recipients(
+            session, school_id, NotificationType.CONSENT_ACTION_REQUIRED
+        ),
         notification_type=NotificationType.CONSENT_ACTION_REQUIRED,
         title=f"Consent requested for {child}",
         description=(

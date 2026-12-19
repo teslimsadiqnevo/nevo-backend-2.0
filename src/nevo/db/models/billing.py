@@ -472,6 +472,12 @@ class Invoice(Base):
     #: every past invoice after a rename. Null only for an invoice issued
     #: before this column, where the current name is all there is.
     school_name_at_issue: Mapped[str | None] = mapped_column(String(250), nullable=True)
+    #: S97: when a payment for this invoice was reversed and it reopened as
+    #: unpaid, and the last day the school keeps full access (fourteen days
+    #: on, Lydia 19 Dec). After it the overdue rule applies as for any
+    #: unpaid invoice past its date.
+    reopened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    access_until: Mapped[date | None] = mapped_column(Date, nullable=True)
     #: The billing address when issued (S102, AO-230), in the fields of
     #: nevo.billing.address. Null when the school had none set.
     billing_address_at_issue: Mapped[dict[str, str | None] | None] = mapped_column(
@@ -574,6 +580,10 @@ class PaymentTransaction(Base):
         nullable=True,
     )
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: S97: when the bank returned or reversed this payment. The row keeps
+    #: its success status so a repeated settlement callback cannot pay the
+    #: invoice again; this column is what says the money went back.
+    reversed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

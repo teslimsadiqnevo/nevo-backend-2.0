@@ -607,6 +607,8 @@ def _invoice_record(record: Invoice) -> InvoiceRecord:
         vat_amount=record.vat_amount,
         vat_rate=record.vat_rate,
         school_name_at_issue=record.school_name_at_issue,
+        reopened_at=record.reopened_at,
+        access_until=record.access_until,
     )
 
 

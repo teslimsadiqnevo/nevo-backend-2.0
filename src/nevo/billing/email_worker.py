@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from contextlib import suppress
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import or_, select
@@ -21,6 +21,25 @@ from nevo.notifications.email import ResendEmailDelivery
 IDLE_SECONDS = 30
 
 logger = logging.getLogger(__name__)
+
+
+def reversal_summary(
+    *, school_name: str, invoice_number: str, amount: str, access_until: date | None
+) -> str:
+    """S97: what the billing contact and Billing admins are told."""
+
+    until = (
+        f" {school_name} keeps full access until {access_until.isoformat()}, so there "
+        "is time to sort it out. Children's learning is not affected in the meantime."
+        if access_until is not None
+        else ""
+    )
+    return (
+        f"The bank returned or reversed the payment for invoice {invoice_number} "
+        f"({amount}), so the invoice is unpaid again. This is usually an "
+        f"insufficient balance or a bank query.{until} You can pay it again from "
+        "Billing."
+    )
 
 
 class BillingEmailWorker:
@@ -88,6 +107,8 @@ class BillingEmailWorker:
         label = (
             "Invoice"
             if kind == "issued"
+            else "Payment reversed"
+            if kind == "reversed"
             else "Overdue payment reminder"
             if kind == "reminder_overdue"
             else "Payment reminder"
@@ -97,6 +118,13 @@ class BillingEmailWorker:
             f"{school.name}: invoice {invoice.invoice_number} for {invoice.period_label}, "
             f"{invoice.currency.value} {invoice.amount:,.2f}, due {invoice.due_at.isoformat()}."
         )
+        if kind == "reversed":
+            summary = reversal_summary(
+                school_name=school.name,
+                invoice_number=invoice.invoice_number,
+                amount=f"{invoice.currency.value} {invoice.amount:,.2f}",
+                access_until=invoice.access_until,
+            )
         pdf = render_simple_pdf(
             [
                 "NEVO LEARNING INVOICE",

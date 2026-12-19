@@ -3195,10 +3195,12 @@ def _result_note(mastered: list[dict[str, object]], revisit: list[dict[str, obje
     kept = [str(item["conceptName"]) for item in mastered]
     again = [str(item["conceptName"]) for item in revisit]
 
-    # Lydia's wording, 10 and 11 November:
+    # Lydia's wording, 10 and 11 November, with "Today" dropped on 19 Dec
+    # (S146): the sheet carries the lesson's date, so the line has to be
+    # true whenever it is read. No same-day variant.
     #
-    #   "Today you worked on {concepts}."
-    #   "Today you worked on {concepts}. {concept} is one to come back to."
+    #   "You worked on {concepts}."
+    #   "You worked on {concepts}. {concept} is one to come back to."
     #
     # {concepts} is every concept the check-in covered, not only the ones
     # that went well - a child worked on all of them, and which went well is
@@ -3208,7 +3210,7 @@ def _result_note(mastered: list[dict[str, object]], revisit: list[dict[str, obje
     covered = kept + again
     if not covered:
         return ""
-    worked_on = f"Today you worked on {_join(covered)}."
+    worked_on = f"You worked on {_join(covered)}."
     if not again:
         return worked_on
     if len(again) == 1:

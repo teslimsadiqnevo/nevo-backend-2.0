@@ -431,15 +431,21 @@ async def covered_by_a_current_invoice(session: AsyncSession, school_id: UUID) -
 
     invoices = (
         await session.execute(
-            select(Invoice.status, Invoice.due_at).where(Invoice.school_id == school_id)
+            select(Invoice.status, Invoice.due_at, Invoice.access_until).where(
+                Invoice.school_id == school_id
+            )
         )
     ).all()
     if not invoices:
         return True
     today = datetime.now(UTC).date()
+    # S97: a reversed payment's invoice keeps the school covered until its
+    # access_until, fourteen days on, then this rule takes over as usual.
     return not any(
-        status is not InvoiceStatus.PAID and due_at is not None and due_at < today
-        for status, due_at in invoices
+        status is not InvoiceStatus.PAID
+        and due_at is not None
+        and max(due_at, access_until or due_at) < today
+        for status, due_at, access_until in invoices
     )
 
 

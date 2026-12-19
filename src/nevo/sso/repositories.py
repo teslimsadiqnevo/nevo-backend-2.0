@@ -20,7 +20,6 @@ from nevo.domain.accounts.vocabulary import (
     RosterSyncStatus,
     SsoConnectionStatus,
     SsoProvider,
-    UserRole,
     UserStatus,
 )
 from nevo.domain.auth.entities import AuthUser
@@ -814,20 +813,14 @@ async def _notify_failed_sync_once(
             ),
         )
     )
-    admins = (
-        await session.scalars(
-            select(User).where(
-                User.school_id == school_id,
-                User.role.in_({UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}),
-                User.status == UserStatus.ACTIVE,
-            )
-        )
-    ).all()
+    from nevo.notifications.admin_recipients import admin_recipients
+
+    admins = await admin_recipients(session, school_id, NotificationType.SSO_NEEDS_ATTENTION)
     prefix = f"{provider.value.title()} refused the last sync"
     fresh = []
-    for admin in admins:
+    for admin_id, admin_role in admins:
         query = select(Notification).where(
-            Notification.recipient_id == admin.id,
+            Notification.recipient_id == admin_id,
             Notification.type == NotificationType.SSO_NEEDS_ATTENTION.value,
             Notification.title == FAILED_SYNC_TITLE,
             Notification.description.startswith(prefix),
@@ -839,7 +832,7 @@ async def _notify_failed_sync_once(
         if existing is not None:
             existing.description = description
             continue
-        fresh.append((admin.id, admin.role))
+        fresh.append((admin_id, admin_role))
     if fresh:
         await notify_each(
             session,
@@ -861,18 +854,11 @@ async def _notify_it_admins(
 ) -> None:
     """Tell the people who can actually fix a connection."""
 
-    admins = (
-        await session.scalars(
-            select(User).where(
-                User.school_id == school_id,
-                User.role.in_({UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}),
-                User.status == UserStatus.ACTIVE,
-            )
-        )
-    ).all()
+    from nevo.notifications.admin_recipients import admin_recipients
+
     await notify_each(
         session,
-        recipients=[(admin.id, admin.role) for admin in admins],
+        recipients=await admin_recipients(session, school_id, notification_type),
         notification_type=notification_type,
         title=title,
         description=description,

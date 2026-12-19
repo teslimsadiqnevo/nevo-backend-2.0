@@ -311,6 +311,21 @@ class InvoiceResponse(BaseModel):
         ),
     )
     days_overdue: int = Field(default=0, alias="daysOverdue")
+    reopened_at: datetime | None = Field(
+        default=None,
+        alias="reopenedAt",
+        description=(
+            "S97: when a payment for this invoice was reversed and it reopened as unpaid."
+        ),
+    )
+    access_until: date | None = Field(
+        default=None,
+        alias="accessUntil",
+        description=(
+            "S97: after a reversal, the last day the school keeps full access. "
+            "daysOverdue counts from the later of this and dueAt."
+        ),
+    )
     outstanding_count: int = Field(default=0, alias="outstandingCount")
     outstanding_total: Decimal = Field(default=Decimal("0"), alias="outstandingTotal")
     overdue_panel_applies: bool = Field(default=False, alias="overduePanelApplies")
@@ -344,8 +359,12 @@ class InvoiceResponse(BaseModel):
             vat_rate=record.vat_rate,
             schoolNameAtIssue=record.school_name_at_issue,
             days_overdue=(
-                max(0, (today - record.due_at).days) if record.status != InvoiceStatus.PAID else 0
+                max(0, (today - record.effective_due).days)
+                if record.status != InvoiceStatus.PAID
+                else 0
             ),
+            reopenedAt=record.reopened_at,
+            accessUntil=record.access_until,
             outstanding_count=outstanding_count,
             outstanding_total=outstanding_total,
             overdue_panel_applies=overdue_panel_applies,
@@ -662,7 +681,7 @@ async def invoice_history(
     today = datetime.now(UTC).date()
     outstanding = [record for record in all_records if record.status != InvoiceStatus.PAID]
     outstanding_total = sum((item.amount for item in outstanding), Decimal("0"))
-    overdue_panel_applies = any(item.due_at < today for item in outstanding)
+    overdue_panel_applies = any(item.effective_due < today for item in outstanding)
     return [
         InvoiceResponse.from_record(
             record,
@@ -1167,6 +1186,72 @@ async def confirm_manual_transfer(
             bank_reference=payload.bank_reference.strip(),
         )
     return PaymentOutcomeResponse.from_record(outcome)
+
+
+class PaymentReversalRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    invoice_id: UUID = Field(alias="invoiceId")
+    reason: str = Field(default="Bank transfer returned", max_length=500)
+
+
+class PaymentReversalResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    invoice_id: UUID = Field(alias="invoiceId")
+    invoice_number: str = Field(alias="invoiceNumber")
+    access_until: date | None = Field(alias="accessUntil")
+    already_reversed: bool = Field(alias="alreadyReversed")
+
+
+@router.post("/payments/reversal", response_model=PaymentReversalResponse)
+async def reverse_bank_transfer(
+    payload: PaymentReversalRequest,
+    actor: BillingScopeDependency,
+    service: ManualPaymentDependency,
+    finance_key: Annotated[str | None, Header(alias="X-Nevo-Finance-Key")] = None,
+) -> PaymentReversalResponse:
+    """S97: record that the bank returned a payment for this invoice.
+
+    Nevo finance only, as confirming a transfer is: the school never reverses
+    its own payment. Card refunds arrive from Paystack on their own. The
+    invoice reopens as unpaid with fourteen days' access, and the billing
+    contacts and Billing admins are told. Nothing reaches a child or parent.
+    """
+    expected = bank_transfer_settings().finance_confirmation_key
+    if expected is None:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "finance_confirmation_unavailable",
+                "message": "Manual settlement confirmation is not configured.",
+            },
+        )
+    if finance_key is None or not secrets.compare_digest(finance_key, expected.get_secret_value()):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "nevo_finance_required",
+                "message": "Only Nevo finance can record a reversed payment.",
+            },
+        )
+    reversal = await service.reverse_bank_transfer(
+        school_id=_school_id(actor), invoice_id=payload.invoice_id, reason=payload.reason
+    )
+    if reversal is None:
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "code": "no_settled_payment",
+                "message": "This invoice has no settled payment to reverse.",
+            },
+        )
+    return PaymentReversalResponse(
+        invoiceId=reversal.invoice_id,
+        invoiceNumber=reversal.invoice_number,
+        accessUntil=reversal.access_until,
+        alreadyReversed=reversal.already_reversed,
+    )
 
 
 @router.post("/payments/webhook", response_model=WebhookAckResponse, include_in_schema=True)

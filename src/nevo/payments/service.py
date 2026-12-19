@@ -26,10 +26,12 @@ from nevo.payments.paystack import (
     PaystackClient,
     to_minor_units,
 )
-from nevo.payments.repositories import SqlAlchemyPaymentRepository
+from nevo.payments.repositories import PaymentReversal, SqlAlchemyPaymentRepository
 
 SETTLED_EVENTS = frozenset({"charge.success"})
 FAILURE_EVENTS = frozenset({"charge.failed", "invoice.payment_failed"})
+#: S97: the processor telling us money it settled has gone back to the payer.
+REVERSAL_EVENTS = frozenset({"refund.processed"})
 
 
 class PaymentService:
@@ -229,6 +231,8 @@ class PaymentService:
         raw_data = body.get("data")
         data: dict[str, Any] = raw_data if isinstance(raw_data, dict) else {}
         reference = str(data.get("reference") or "")
+        if event_type in REVERSAL_EVENTS:
+            reference = self._refunded_reference(data)
         event_key = self._event_key(event_type, data, payload)
 
         claimed = await self._repository.claim_webhook_event(
@@ -237,6 +241,9 @@ class PaymentService:
             payload=body,
         )
         if not claimed:
+            return None
+        if event_type in REVERSAL_EVENTS and reference:
+            await self._reverse_from_webhook(event_key, reference, data)
             return None
         if event_type not in SETTLED_EVENTS | FAILURE_EVENTS or not reference:
             await self._repository.finish_webhook_event(
@@ -270,6 +277,55 @@ class PaymentService:
             status=WebhookEventStatus.PROCESSED,
         )
         return outcome
+
+    @staticmethod
+    def _refunded_reference(data: dict[str, Any]) -> str:
+        """The payment a refund event is about: Paystack names it either way."""
+
+        transaction = data.get("transaction")
+        if isinstance(transaction, dict) and transaction.get("reference"):
+            return str(transaction["reference"])
+        return str(data.get("transaction_reference") or "")
+
+    async def _reverse_from_webhook(
+        self, event_key: str, reference: str, data: dict[str, Any]
+    ) -> None:
+        """S97 for a school's card payment. A part refund is not a reversal:
+        the invoice stays paid and the event is kept for finance to read."""
+
+        transaction = (
+            None
+            if is_individual_reference(reference)
+            else await self._repository.transaction_by_reference(reference)
+        )
+        refunded = data.get("amount")
+        partial = (
+            transaction is not None
+            and isinstance(refunded, int | float | str)
+            and str(refunded).isdigit()
+            and int(refunded) < transaction.amount_minor
+        )
+        reversal = None
+        if transaction is not None and not partial:
+            reversal = await self._repository.reverse_payment(
+                reference=reference, reason="Refunded or reversed through Paystack"
+            )
+        await self._repository.finish_webhook_event(
+            event_key=event_key,
+            status=(
+                WebhookEventStatus.PROCESSED if reversal is not None else WebhookEventStatus.IGNORED
+            ),
+        )
+
+    async def reverse_bank_transfer(
+        self, *, school_id: UUID, invoice_id: UUID, reason: str
+    ) -> PaymentReversal | None:
+        """S97 for money that never went through the processor: Nevo finance
+        saw the transfer returned on the bank statement."""
+
+        return await self._repository.reverse_payment(
+            school_id=school_id, invoice_id=invoice_id, reason=reason
+        )
 
     async def _settle(self, provider_transaction: ProviderTransaction) -> PaymentOutcome:
         transaction = await self._repository.transaction_by_reference(

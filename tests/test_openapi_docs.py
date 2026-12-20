@@ -45,12 +45,41 @@ def test_in_production_the_docs_ask_for_the_ops_key(monkeypatch) -> None:
 def test_in_production_with_no_ops_key_set_the_docs_stay_shut(monkeypatch) -> None:
     # OpsSettings also reads .env, so a key set there would otherwise count.
     monkeypatch.setattr(
-        "nevo.api.media_ops.OpsSettings", lambda: types.SimpleNamespace(report_key=None)
+        "nevo.api.media_ops.OpsSettings",
+        lambda: types.SimpleNamespace(report_key=None, api_shape_key=None),
     )
     monkeypatch.setattr("nevo.main.docs_need_ops_key", lambda: True)
     response = TestClient(app).get("/openapi.json", auth=("ops", ""))
     assert response.status_code == 503
     assert "paths" not in response.text
+
+
+def test_the_ci_login_reads_the_api_shape_and_nothing_else(monkeypatch) -> None:
+    ci_key = "c" * 40
+    monkeypatch.setenv("OPS_REPORT_KEY", OPS_KEY)
+    monkeypatch.setenv("OPS_API_SHAPE_KEY", ci_key)
+    monkeypatch.setattr("nevo.main.docs_need_ops_key", lambda: True)
+    client = TestClient(app)
+
+    shape = client.get("/openapi.json", auth=("ci", ci_key))
+    assert shape.status_code == 200 and "paths" in shape.json()
+    assert shape.headers["Cache-Control"] == "no-store"
+
+    elsewhere = ("/docs", "/redoc", "/docs/oauth2-redirect", "/health/details")
+    for path in (*elsewhere, "/api/ops/media-usage"):
+        for user in ("ci", "ops"):
+            assert client.get(path, auth=(user, ci_key)).status_code == 401, path
+        by_header = client.get(path, headers={"X-Nevo-Ops-Key": ci_key})
+        assert by_header.status_code == 401, path
+    for login in (("ci", "nope" * 10), ("ci", OPS_KEY), ("ops", ci_key)):
+        assert client.get("/openapi.json", auth=login).status_code == 401
+
+
+def test_with_no_ci_key_set_the_ci_login_opens_nothing(monkeypatch) -> None:
+    monkeypatch.setenv("OPS_REPORT_KEY", OPS_KEY)
+    monkeypatch.setenv("OPS_API_SHAPE_KEY", "")
+    monkeypatch.setattr("nevo.main.docs_need_ops_key", lambda: True)
+    assert TestClient(app).get("/openapi.json", auth=("ci", "")).status_code == 401
 
 
 def test_production_is_what_turns_the_check_on(monkeypatch) -> None:

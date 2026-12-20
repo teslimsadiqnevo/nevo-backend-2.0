@@ -47,6 +47,18 @@ def ops_access(
         )
 
 
+def holds_api_shape_key(basic: HTTPBasicCredentials | None) -> bool:
+    """Whether this is the frontend CI's login, which reads the API's shape.
+
+    Its own key, so CI never holds the ops key. False when none is set.
+    """
+
+    expected = OpsSettings().api_shape_key
+    if expected is None or basic is None or basic.username != "ci":
+        return False
+    return secrets.compare_digest(basic.password.encode(), expected.get_secret_value().encode())
+
+
 def holds_ops_key(request: Request) -> bool:
     """Whether a request carries the ops key, without refusing it if not.
 

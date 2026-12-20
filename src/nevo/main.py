@@ -63,7 +63,7 @@ from nevo.api.me_billing import router as me_billing_router
 from nevo.api.me_calibration import router as me_calibration_router
 from nevo.api.me_mastery import router as me_mastery_router
 from nevo.api.me_usage import router as me_usage_router
-from nevo.api.media_ops import basic_auth, ops_access
+from nevo.api.media_ops import basic_auth, holds_api_shape_key, ops_access
 from nevo.api.media_ops import router as media_ops_router
 from nevo.api.onboarding import router as onboarding_router
 from nevo.api.out_of_school import router as out_of_school_router
@@ -616,6 +616,17 @@ def docs_access(
         ops_access(response, key, basic)
 
 
+def api_shape_access(
+    response: Response,
+    key: Annotated[str | None, Header(alias="X-Nevo-Ops-Key")] = None,
+    basic: Annotated[HTTPBasicCredentials | None, Depends(basic_auth)] = None,
+) -> None:
+    """/openapi.json also opens to the frontend CI's login ("ci"), which
+    checks its client against it on every pull request and opens nothing else."""
+    if not holds_api_shape_key(basic):
+        docs_access(response, key, basic)
+
+
 def _unshared[R: Response](response: R) -> R:
     # These routes build their own response, so the headers ops_access puts on
     # the injected one never reach the browser. No cache keeps the docs.
@@ -624,7 +635,7 @@ def _unshared[R: Response](response: R) -> R:
     return response
 
 
-@app.get(OPENAPI_URL, include_in_schema=False, dependencies=[Depends(docs_access)])
+@app.get(OPENAPI_URL, include_in_schema=False, dependencies=[Depends(api_shape_access)])
 async def openapi_schema() -> JSONResponse:
     return _unshared(JSONResponse(app.openapi()))
 

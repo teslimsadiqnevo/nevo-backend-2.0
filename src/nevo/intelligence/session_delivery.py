@@ -1,11 +1,20 @@
+from __future__ import annotations
+
+from collections.abc import Mapping
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from nevo.domain.intelligence.entities import LearnerProfileSnapshot
 from nevo.intelligence.accommodation_repositories import SqlAlchemyAccommodationPatternRepository
 from nevo.intelligence.accommodations import UdlAccommodationInferenceEngine
+from nevo.intelligence.learner_state import learner_state
+
+if TYPE_CHECKING:
+    from nevo.api.response_models import EngineConfig
 
 
 async def lesson_delivery_config(session: AsyncSession, student, lesson_id: UUID):
@@ -27,6 +36,29 @@ async def lesson_delivery_config(session: AsyncSession, student, lesson_id: UUID
         or student.engine_config
         or {}
     )
+
+
+def apply_learner_state(
+    config: EngineConfig, state: LearnerProfileSnapshot, baseline: Mapping[str, Any]
+) -> None:
+    """Start a lesson where the learner's own lessons put them, not only onboarding.
+
+    The same rule onboarding sets these by: strong support for a working
+    memory of two or less, or an onboarding accuracy under seventy percent.
+    """
+    from nevo.domain.intelligence.vocabulary import ScaffoldingLevel
+
+    if state.attention_span is not None:
+        config.pacing.attention_window_minutes = state.attention_span
+    memory = state.working_memory_capacity
+    if memory is None:
+        return
+    accuracy = baseline.get("comprehension_accuracy")
+    needs_support = memory <= 2 or (accuracy is not None and float(accuracy) < 0.7)
+    config.support.initial_scaffold_level = (
+        ScaffoldingLevel.STRONG if needs_support else ScaffoldingLevel.STANDARD
+    )
+    config.support.comprehension_check_interval = 2 if memory <= 2 else 3
 
 
 async def delivery_snapshot(session: AsyncSession, student, lesson_session=None):
@@ -53,6 +85,9 @@ async def delivery_snapshot(session: AsyncSession, student, lesson_session=None)
     config.support.pause_between_segments = (
         config.support.pause_between_segments or "attention" in active
     )
+    state = await learner_state(session, student)
+    if state.from_lessons:
+        apply_learner_state(config, state, student.baseline_profile or {})
     if "reading" in active:
         config.reading.font_scale = 1.15
         config.reading.line_spacing = 1.8

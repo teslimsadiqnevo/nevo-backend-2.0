@@ -497,10 +497,6 @@ def _coerce_profile_value(
     if value is None:
         return None
     number = int(value)
-    if dimension == "attention_span":
-        if number < 1 or number > 240:
-            raise ProfileUpdateResponseError("attention_span is out of range")
-        return number
     if number < 1 or number > 5:
         raise ProfileUpdateResponseError(f"{dimension} is out of range")
     return number
@@ -511,8 +507,6 @@ def _is_significant_change(
     current_value: int,
     recommended_value: int,
 ) -> bool:
-    if dimension == "attention_span":
-        return abs(int(current_value) - int(recommended_value)) >= 60
     return abs(int(current_value) - int(recommended_value)) >= 2
 
 

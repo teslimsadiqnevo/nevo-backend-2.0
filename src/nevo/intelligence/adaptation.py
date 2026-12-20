@@ -7,7 +7,6 @@ from sqlalchemy import func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.db.models.account import User
-from nevo.db.models.learner_profile import LearnerProfile
 from nevo.db.models.signal_event import SignalEvent
 from nevo.domain.intelligence.entities import (
     AdaptationPlan,
@@ -33,6 +32,7 @@ from nevo.domain.learner_profiles.vocabulary import (
 )
 from nevo.domain.signal_events.vocabulary import SignalEventType
 from nevo.intelligence.breaks import monitor_break_thresholds
+from nevo.intelligence.learner_state import learner_state
 
 FIRST_ADAPTATION_CONFIDENCE_THRESHOLD = 0.60
 SUBSEQUENT_ADAPTATION_CONFIDENCE_THRESHOLD = 0.70
@@ -225,27 +225,7 @@ class SqlAlchemyLearnerProfileRepository:
 
     async def get_profile(self, student_id: UUID) -> LearnerProfileSnapshot:
         async with self._sessions() as session:
-            profile = await session.scalar(
-                select(LearnerProfile).where(LearnerProfile.learner_id == student_id)
-            )
-            user = await session.get(User, student_id)
-            baseline = (user.baseline_profile or {}) if user else {}
-            if profile is None:
-                return replace(
-                    balanced_profile(),
-                    working_memory_capacity=baseline.get("working_memory_capacity"),
-                    attention_span=round(baseline["attention_span_minutes"])
-                    if baseline.get("attention_span_minutes")
-                    else None,
-                )
-        return LearnerProfileSnapshot(
-            working_memory_capacity=baseline.get(
-                "working_memory_capacity", profile.working_memory_capacity
-            ),
-            attention_span=round(baseline["attention_span_minutes"])
-            if baseline.get("attention_span_minutes")
-            else profile.attention_span,
-        )
+            return await learner_state(session, await session.get(User, student_id))
 
 
 class SqlAlchemyAdaptationRateLimitRepository:

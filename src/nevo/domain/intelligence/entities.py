@@ -20,8 +20,12 @@ from nevo.domain.learner_profiles.vocabulary import ConfidenceLevel
 
 @dataclass(frozen=True, slots=True)
 class LearnerProfileSnapshot:
+    #: 1 to 5.
     working_memory_capacity: int | None = None
+    #: Minutes before a break is offered, never the profile's 1 to 5 rating.
     attention_span: int | None = None
+    #: Whether finished lessons have moved either from where onboarding put it.
+    from_lessons: bool = False
 
 
 @dataclass(frozen=True, slots=True)

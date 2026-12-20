@@ -132,7 +132,16 @@ class PostLessonProfileUpdateService:
         student_id: UUID,
         lesson_session_id: UUID,
         requested_by_user_id: UUID,
+        raise_flags: bool = True,
     ) -> ProfileUpdateOutcome:
+        """Update the profile from one finished lesson.
+
+        A lesson that sharply contradicts a well-established trait is flagged
+        for a teacher instead of applied. ``raise_flags=False`` is for a /me
+        learner, who has no teacher: that trait is left as it was, nothing is
+        flagged, and the rest of the update still applies.
+        """
+
         context = await self._repository.load_context(
             student_id=student_id,
             lesson_session_id=lesson_session_id,
@@ -158,6 +167,15 @@ class PostLessonProfileUpdateService:
             )
         )
         recommendations, rationale = parse_profile_update_response(result.text)
+        if not raise_flags:
+            recommendations = tuple(
+                item
+                for item in recommendations
+                if detect_sudden_change(
+                    current_profile=context.current_profile, recommendations=(item,)
+                )
+                is None
+            )
         if not recommendations:
             return ProfileUpdateOutcome(
                 status=ProfileUpdateStatus.NO_CHANGE,

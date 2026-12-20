@@ -8,11 +8,13 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.attention_flags.service import AttentionFlagDetectionService
-from nevo.db.models.account import ConsentRecord
+from nevo.consent.guardian import consent_view
+from nevo.db.models.account import ConsentRecord, User
 from nevo.db.models.product import PostLessonProcessing
 from nevo.domain.accounts.vocabulary import ConsentStatus
 from nevo.domain.consent.vocabulary import REQUIRED_LEARNING_CONSENT
 from nevo.intelligence.accommodation_service import AccommodationInferenceService
+from nevo.intelligence.learner_scope import is_individual
 from nevo.learner_profiles.accommodation_history import record_accommodation_changes
 from nevo.learner_profiles.profile_updates import PostLessonProfileUpdateService
 from nevo.notifications.digests import notify_modality_shifts
@@ -99,14 +101,18 @@ class PostLessonProcessingWorker:
         try:
             if not await self._check_consent(session_id, student_id):
                 return True
+            # Flags are written for a teacher to act on, and a /me learner has
+            # none (Teslim, 20 Dec): the profile is updated, nothing is flagged.
+            has_teachers = not await self._is_individual(student_id)
             if not profile_updated:
                 await self._profile_service.update_after_lesson(
                     student_id=student_id,
                     lesson_session_id=session_id,
                     requested_by_user_id=student_id,
+                    raise_flags=has_teachers,
                 )
                 await self._mark_stage(session_id, profile_updated=True)
-            if not flags_evaluated:
+            if has_teachers and not flags_evaluated:
                 if not await self._check_consent(session_id, student_id):
                     return True
                 await self._flag_service.evaluate_student(
@@ -128,6 +134,11 @@ class PostLessonProcessingWorker:
             await self._retry(session_id, error)
         return True
 
+    async def _is_individual(self, student_id: UUID) -> bool:
+        async with self._sessions() as session:
+            student = await session.get(User, student_id)
+            return student is not None and is_individual(student)
+
     async def _check_consent(self, session_id: UUID, student_id: UUID) -> bool:
         async with self._sessions.begin() as session:
             consent = await session.scalar(
@@ -136,6 +147,13 @@ class PostLessonProcessingWorker:
                     ConsentRecord.consent_type == REQUIRED_LEARNING_CONSENT,
                 )
             )
+            student = await session.get(User, student_id)
+            if student is not None and is_individual(student):
+                # /me: no school consent record exists. An adult needs nobody's
+                # consent; one under eighteen waits for their guardian's.
+                view = await consent_view(session, student)
+                if view.state in {"not_required", "granted"}:
+                    consent = ConsentStatus.CONFIRMED
             from nevo.consent.age_assurance import age_check_blocks
 
             held = await age_check_blocks(session, student_id)

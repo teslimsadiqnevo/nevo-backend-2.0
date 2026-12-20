@@ -243,3 +243,43 @@ def test_detect_sudden_change_ignores_low_confidence_baseline() -> None:
     )
 
     assert flag is None
+
+
+@pytest.mark.asyncio
+async def test_without_flags_a_sudden_change_is_left_out_and_the_rest_applies() -> None:
+    """A /me learner has no teacher to read a flag."""
+
+    gateway = FakeGateway(
+        json.dumps(
+            {
+                "updates": [
+                    {"dimension": "cognitive_load_threshold", "value": 1, "confidence": "high"},
+                    {"dimension": "processing_speed", "value": 3, "confidence": "low"},
+                ],
+                "rationale": "One lesson.",
+            }
+        )
+    )
+    context = profile_context(
+        {
+            "cognitive_load_threshold": ProfileDimensionState(
+                value=5, confidence=ConfidenceLevel.HIGH
+            )
+        }
+    )
+    repository = FakeRepository(context)
+    service = PostLessonProfileUpdateService(
+        repository=repository,
+        gateway=gateway,  # type: ignore[arg-type]
+    )
+
+    outcome = await service.update_after_lesson(
+        student_id=STUDENT_ID,
+        lesson_session_id=SESSION_ID,
+        requested_by_user_id=REQUESTER_ID,
+        raise_flags=False,
+    )
+
+    assert outcome.status is ProfileUpdateStatus.UPDATED
+    assert [item.dimension for item in repository.applied] == ["processing_speed"]
+    assert repository.flag is None and outcome.flag_id is None

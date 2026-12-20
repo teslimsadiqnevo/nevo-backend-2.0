@@ -1816,6 +1816,11 @@ class UploadConfirmedResponse(CamelResponse):
     status: UploadStatus
 
 
+class UploadCancelledResponse(CamelResponse):
+    upload_id: UUID
+    status: UploadStatus
+
+
 class UploadRetryResponse(CamelResponse):
     upload_id: UUID
     #: The retry runs behind the response, so poll GET /uploads/{uploadId}

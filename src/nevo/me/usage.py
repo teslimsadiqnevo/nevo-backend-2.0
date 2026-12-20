@@ -144,7 +144,8 @@ async def usage_for(session: AsyncSession, user: User, now: datetime | None = No
             UploadJob.school_id.is_(None),
             UploadJob.created_at >= start,
             UploadJob.created_at < end,
-            UploadJob.status != "failed",
+            # Neither left the learner a lesson.
+            UploadJob.status.not_in(("failed", "cancelled")),
         )
     )
     return Usage(tier=tier, used=int(used or 0), allowance=tier.lessons_per_month, resets_at=end)

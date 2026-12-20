@@ -82,6 +82,7 @@ from nevo.api.response_models import (
     StudentDashboardResponse,
     StudentProfileResponse,
     TeacherDashboardResponse,
+    UploadCancelledResponse,
     UploadConfirmedResponse,
     UploadCreatedResponse,
     UploadReasonCatalogueResponse,
@@ -102,6 +103,7 @@ from nevo.content_parsing.failures import (
     for_reply,
 )
 from nevo.content_parsing.modules import delivery_modules, no_modules_reason
+from nevo.content_parsing.upload_cancel import NotCancellable, cancel_upload
 from nevo.content_parsing.upload_reuse import (
     find_reusable_upload,
     record_reused_media,
@@ -4311,6 +4313,52 @@ async def retry_upload_pages(
         "pagesRetried": sorted(set(payload.page_numbers)),
         "structure": job.structure,
     }
+
+
+@router.post(
+    "/uploads/{upload_id}/cancel",
+    response_model=UploadCancelledResponse,
+    responses={
+        403: {"description": "School only: not the uploader, nor an admin"},
+        404: {"description": "Upload not found"},
+        409: {
+            "description": "upload_not_processing: it is already ready, confirmed or failed, "
+            "and status says which. upload_already_has_lesson: pages of an existing lesson "
+            "are being read again."
+        },
+    },
+)
+async def cancel_staged_upload(
+    upload_id: UUID,
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+) -> dict[str, object]:
+    """Stop preparing an upload. Cancelling it twice is the same as once.
+
+    The upload reads ``cancelled`` at once and leaves no lesson. It does not
+    count against a /me learner's month.
+    """
+
+    actor = await _upload_actor(session, principal)
+    # Locked, so a lesson that finishes at this moment is either ready
+    # (refused below) or cancelled, never both.
+    job = await session.get(UploadJob, upload_id, with_for_update=True)
+    if job is None or not _owns_upload(actor, job):
+        raise HTTPException(status_code=404, detail="Upload not found")
+    if job.requested_by_id != actor.id and actor.role not in {
+        UserRole.SENCO_ADMIN,
+        UserRole.OTHER_ADMIN,
+    }:
+        raise HTTPException(status_code=403, detail="Only the uploader or an admin can cancel it")
+    try:
+        await cancel_upload(session, job)
+    except NotCancellable as refusal:
+        raise HTTPException(
+            status_code=409, detail={"code": refusal.code, "status": job.status}
+        ) from refusal
+    await session.commit()
+    logger.info("Upload cancelled upload=%s stage=%s", upload_id, job.stage)
+    return {"uploadId": str(upload_id), "status": job.status}
 
 
 def _title_of(job: UploadJob, titles: dict[UUID, str | None]) -> str | None:

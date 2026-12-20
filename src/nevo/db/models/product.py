@@ -271,7 +271,7 @@ class UploadTiming(Base):
     synthetic: Mapped[bool] = mapped_column(Boolean, nullable=False)
     #: pdf, docx, text or other (upload_eta.kind_of).
     kind: Mapped[str] = mapped_column(String(10), nullable=False)
-    #: ready or failed.
+    #: ready, failed or cancelled.
     outcome: Mapped[str] = mapped_column(String(10), nullable=False)
     #: The upload's parse attempt this run was.
     run_number: Mapped[int] = mapped_column(Integer, nullable=False)

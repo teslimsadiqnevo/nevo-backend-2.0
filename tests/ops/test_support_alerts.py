@@ -60,6 +60,7 @@ def test_a_lesson_that_fails_to_process_tells_support() -> None:
 
     upload_id, token = uuid4(), uuid4()
     job = SimpleNamespace(
+        id=upload_id,
         parse_lease_token=token,
         school_id=None,
         stage="reading",
@@ -68,7 +69,7 @@ def test_a_lesson_that_fails_to_process_tells_support() -> None:
     )
 
     class Session:
-        async def get(self, model, key):
+        async def get(self, model, key, **_):
             return job if model is upload_worker.UploadJob else None
 
     class Sessions:

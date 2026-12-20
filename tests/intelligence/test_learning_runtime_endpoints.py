@@ -855,6 +855,31 @@ def test_timed_reading_then_warmup_preserves_the_rest_of_the_baseline(runtime):
     assert saved["subject_placements"] == profile["subject_placements"]
 
 
+def test_onboarding_keeps_whether_the_read_aloud_was_used(runtime):
+    def send(**extra):
+        trial = {"dimension": "reading", "correct": True, "responseTimeMs": 4000}
+        trial["condition"] = extra.pop("condition", "passage")
+        body = {"sessionId": "read-aloud", "trials": [trial], **extra}
+        return runtime.client.post("/api/baseline/trials", json=body)
+
+    async def saved():
+        async with runtime.sessions() as session:
+            return (await session.get(User, runtime.ids["student"])).baseline_profile
+
+    assert send().status_code == 200
+    assert "read_aloud" not in run(saved())
+    assert send(readAloud="shown").status_code == 200
+    assert run(saved())["read_aloud"]["state"] == "shown"
+    heard = send(condition="passage_heard")
+    assert heard.status_code == 200, heard.text
+    assert heard.json()["baselineProfile"] == {}
+    assert run(saved())["read_aloud"]["state"] == "used"
+    # The rest of onboarding leaves it alone.
+    assert send(readAloud="not_shown").status_code == 200
+    assert run(saved())["read_aloud"]["state"] == "used"
+    assert send(readAloud="maybe").status_code == 422
+
+
 def test_real_errors_offer_help_without_client_computed_metrics(runtime):
     sitting = start(runtime)
     for _ in range(2):

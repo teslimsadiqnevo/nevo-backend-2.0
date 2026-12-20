@@ -267,6 +267,42 @@ TRIAL_CONDITIONS = ("congruent", "incongruent", "dot_ratio", "reading_mode")
 #: so it is measured apart and never gives a reading accuracy or speed.
 HEARD_CONDITIONS = frozenset({"audio", "sentence_heard", "passage_heard"})
 
+#: The two heard conditions a child chose. "audio" is not a choice: Primary 1
+#: to 3 always hear theirs, so it says nothing about what they prefer.
+CHOSE_TO_HEAR = frozenset({"sentence_heard", "passage_heard"})
+READ_ALOUD_STATES = ("not_shown", "shown", "used")
+
+
+def read_aloud_signal(
+    previous: object,
+    *,
+    conditions: Iterable[str | None],
+    reported: str | None,
+    now: datetime,
+) -> dict[str, object] | None:
+    """Whether a learner used the read-aloud in onboarding, and where that came from.
+
+    The only audio a learner meets before their first lesson, so it is what a
+    first lesson opening on Listen will rest on (Lydia, 20 Dec). Kept with its
+    source and date so the engine knows what it is trusting. "shown" is a
+    learner who saw the control and left it; "not_shown" is one who never had
+    it, which says nothing about wanting audio. None means nobody has said.
+
+    Onboarding arrives in parts: a later part never undoes what an earlier
+    one showed, so used outranks shown, and shown outranks not_shown.
+    """
+
+    held: dict[str, object] | None = (
+        dict(previous) if isinstance(previous, Mapping) and previous else None
+    )
+    heard = any(str(value or "").strip().casefold() in CHOSE_TO_HEAR for value in conditions)
+    state = "used" if heard else reported
+    if state is None:
+        return held
+    if held and READ_ALOUD_STATES.index(str(held["state"])) >= READ_ALOUD_STATES.index(state):
+        return held
+    return {"state": state, "source": "onboarding_read_aloud", "recordedAt": now.isoformat()}
+
 
 def mark_from_stimulus(
     *,

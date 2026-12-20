@@ -703,6 +703,18 @@ class BaselineTrialsRequest(BaseModel):
         max_length=8,
     )
     motor_miss_count: int = Field(default=0, alias="motorMissCount", ge=0, le=8)
+    read_aloud: Literal["used", "shown", "not_shown"] | None = Field(
+        default=None,
+        alias="readAloud",
+        description=(
+            "The read-aloud control on the onboarding sentence or passage. `used`: the "
+            "learner played it. `shown`: it was on screen and they did not. `not_shown`: "
+            "it was never on screen, which is not a sign they do not want audio. Omit it "
+            "for Primary 1 to 3, who always hear theirs, and for a run without the reading "
+            "activity. A trial with condition `sentence_heard` or `passage_heard` counts "
+            "as `used` whatever is sent here."
+        ),
+    )
     trials: list[BaselineTrial] = Field(min_length=1, max_length=600)
 
     @model_validator(mode="after")
@@ -2764,6 +2776,20 @@ async def submit_baseline_trials(
         baseline_profile,
         {trial.dimension for trial in payload.trials if not trial.skipped},
     )
+    from nevo.intelligence.baseline import read_aloud_signal
+
+    read_aloud = read_aloud_signal(
+        (user.baseline_profile or {}).get("read_aloud") if user else None,
+        conditions=[
+            trial.condition
+            for trial in payload.trials
+            if trial.dimension == "reading" and not trial.skipped
+        ],
+        reported=payload.read_aloud,
+        now=datetime.now(UTC),
+    )
+    if read_aloud is not None:
+        baseline_profile["read_aloud"] = read_aloud
     await session.execute(
         update(User)
         .where(User.id == principal.user_id)

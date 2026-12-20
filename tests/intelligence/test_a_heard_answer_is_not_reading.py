@@ -1,8 +1,10 @@
 """L193: a sentence a child chose to hear says nothing about how they read."""
 
+from datetime import UTC, datetime
+
 import pytest
 
-from nevo.intelligence.baseline import build_baseline_profile, reduce_trials
+from nevo.intelligence.baseline import build_baseline_profile, read_aloud_signal, reduce_trials
 
 
 def _trial(condition, *, correct=True, words=None, ms=6_000):
@@ -39,3 +41,34 @@ def test_heard_and_read_answers_in_one_run_stay_apart():
     assert profile["measurements"]["reading"]["accuracy"] == 1.0
     assert profile["measurements"]["listening"]["accuracy"] == 0.0
     assert profile["reading_wpm"] == 100
+
+
+NOW = datetime(2026, 12, 20, 12, tzinfo=UTC)
+
+
+def _signal(previous=None, *, conditions=(), reported=None):
+    return read_aloud_signal(previous, conditions=conditions, reported=reported, now=NOW)
+
+
+@pytest.mark.parametrize("condition", ["sentence_heard", "passage_heard"])
+def test_choosing_to_hear_is_kept_with_where_it_came_from(condition):
+    assert _signal(conditions=[None, condition], reported="shown") == {
+        "state": "used",
+        "source": "onboarding_read_aloud",
+        "recordedAt": NOW.isoformat(),
+    }
+
+
+def test_never_seeing_the_button_is_not_the_same_as_leaving_it():
+    assert _signal(reported="shown")["state"] == "shown"
+    assert _signal(reported="not_shown")["state"] == "not_shown"
+    # Nobody said, and Primary 1 to 3, who always hear theirs: no signal.
+    assert _signal(conditions=["sentence"]) is None
+    assert _signal(conditions=["audio"]) is None
+
+
+def test_a_later_part_of_onboarding_never_undoes_an_earlier_one():
+    used = _signal(reported="used")
+    assert _signal(used, reported="not_shown") == used
+    assert _signal(used) == used
+    assert _signal(_signal(reported="not_shown"), reported="shown")["state"] == "shown"

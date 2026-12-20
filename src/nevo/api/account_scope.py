@@ -145,6 +145,18 @@ SHARED_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("POST", f"{API_PREFIX}/notifications/{{notification_id}}/restore"),
         ("GET", f"{API_PREFIX}/notification-preferences"),
         ("PUT", f"{API_PREFIX}/notification-preferences"),
+        # The four a /me lesson still leaned on after ME-K38.
+        # 1. A lesson's accommodations: worked out from the learner's own
+        #    sittings, and consent read from their own (never a school's).
+        ("GET", "/api/session/state/{student_id}"),
+        ("GET", "/api/intelligence/accommodations/{student_id}"),
+        # 2. Ideas due for review, by name: their own lessons' concepts
+        #    (learner_concepts).
+        ("GET", f"{API_PREFIX}/students/me/due-concepts"),
+        # 3. The step-up, on their own lesson and sitting.
+        ("POST", f"{API_PREFIX}/lessons/{{lesson_id}}/sessions/{{session_id}}/step-up"),
+        # 4. A lesson's signals: a batch naming a lesson must name their own.
+        ("POST", "/api/signals/"),
     }
 )
 

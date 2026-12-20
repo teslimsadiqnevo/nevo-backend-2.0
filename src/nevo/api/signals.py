@@ -4,7 +4,9 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from nevo.api.account_scope import AccountType
 from nevo.api.auth import PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.consent import public_consent_error
@@ -12,6 +14,8 @@ from nevo.api.dependencies import DatabaseSession
 from nevo.api.privacy import validate_signal_privacy
 from nevo.api.product_common import LESSON_WITHDRAWN_MESSAGE, lesson_withdrawal
 from nevo.consent.errors import ConsentError
+from nevo.db.models.account import User
+from nevo.db.models.content import Lesson
 from nevo.db.models.signal_event import LessonSession
 from nevo.domain.auth.entities import AuthPrincipal
 from nevo.domain.signal_events.catalogue import SIGNAL_CONTRACTS
@@ -26,6 +30,7 @@ from nevo.domain.signal_events.vocabulary import (
     SignalEventType,
 )
 from nevo.intelligence.away_time import active_response_ms
+from nevo.intelligence.learner_scope import owns_lesson
 from nevo.learner_profiles.post_lesson_worker import PostLessonProcessingWorker
 from nevo.signal_events.errors import SignalIngestionError
 from nevo.signal_events.service import MAX_SIGNAL_BATCH_SIZE, SignalIngestionService
@@ -483,6 +488,16 @@ async def _require_confirmed_consent(request: Request, principal: AuthPrincipal)
         ) from error
 
 
+async def _require_own_lesson(
+    session: AsyncSession, principal: AuthPrincipal, lesson_id: UUID | None
+) -> None:
+    if lesson_id is None:
+        return
+    learner = await session.get(User, principal.user_id)
+    if learner is None or not owns_lesson(learner, await session.get(Lesson, lesson_id)):
+        raise HTTPException(404, detail={"code": "lesson_not_found"})
+
+
 @router.post(
     "/",
     response_model=SignalBatchResponse,
@@ -493,6 +508,7 @@ async def _require_confirmed_consent(request: Request, principal: AuthPrincipal)
                 "consent_pending, consent_required, consent_withdrawn or student_required"
             )
         },
+        404: {"description": "lesson_session_not_found, or on /me lesson_not_found"},
         503: {"description": "consent_service_unavailable; no events are accepted"},
     },
 )
@@ -515,7 +531,12 @@ async def ingest_signal_batch(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={"code": "student_required", "message": "Student account required."},
         )
-    await _require_confirmed_consent(request, principal)
+    if principal.account_type == AccountType.INDIVIDUAL:
+        # /me: no school consent record to ask for (ruling A; see
+        # require_learning_consent_if_student). The lesson has to be theirs.
+        await _require_own_lesson(session, principal, payload.session.lesson_id)
+    else:
+        await _require_confirmed_consent(request, principal)
     sitting = await session.get(LessonSession, payload.session.session_id)
     if sitting is not None and sitting.student_id != principal.user_id:
         raise HTTPException(404, detail={"code": "lesson_session_not_found"})

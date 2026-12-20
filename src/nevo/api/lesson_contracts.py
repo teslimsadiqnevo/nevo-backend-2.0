@@ -1701,6 +1701,17 @@ STRIP_STUDENT_ANSWERS = os.environ.get("STRIP_STUDENT_ANSWERS", "false").strip()
 }
 
 
+def online_student_question(value: dict[str, object]) -> dict[str, object]:
+    """One check sent on its own (the step-up), held as a lesson read holds it."""
+    if not STRIP_STUDENT_ANSWERS:
+        return dict(value)
+    return {
+        key: without_held_answers(item)
+        for key, item in value.items()
+        if key not in HELD_ANSWER_FIELDS
+    }
+
+
 def online_student_lesson(value: dict[str, object]) -> dict[str, object]:
     if not STRIP_STUDENT_ANSWERS:
         return dict(value)

@@ -23,7 +23,7 @@ from nevo.db.models.mastery import StudentConceptMastery
 from nevo.db.models.product import LessonProgress, LessonQuestionAttempt
 from nevo.db.models.signal_event import LessonSession, SignalEvent
 from nevo.db.models.teacher_assignment import TeacherClassAssignment
-from nevo.domain.accounts.vocabulary import UserRole
+from nevo.domain.accounts.vocabulary import ConsentStatus, UserRole
 from nevo.domain.consent.vocabulary import REQUIRED_LEARNING_CONSENT
 from nevo.domain.insights.entities import (
     AdaptationEventRow,
@@ -718,6 +718,8 @@ class SqlAlchemyInsightsRepository:
     async def session_state_result(
         self, *, student_id: UUID, session_id: UUID | None
     ) -> SessionStateResult:
+        from nevo.consent.guardian import consent_view
+        from nevo.intelligence.learner_scope import is_individual
         from nevo.intelligence.session_delivery import delivery_snapshot
 
         async with self._sessions() as session:
@@ -743,6 +745,15 @@ class SqlAlchemyInsightsRepository:
                     ConsentRecord.consent_type == REQUIRED_LEARNING_CONSENT,
                 )
             )
+            if is_individual(student):
+                # /me: no school record exists, so it would read "pending" for
+                # good. Their own answer, as the consent gate gives it.
+                view = await consent_view(session, student)
+                consent_status = (
+                    ConsentStatus.CONFIRMED
+                    if view.state in {"not_required", "granted"}
+                    else ConsentStatus.PENDING
+                )
             return SessionStateResult(
                 status="ok",
                 snapshot=SessionStateSnapshot(

@@ -50,6 +50,7 @@ from nevo.api.lesson_contracts import (
     marking_key_version,
     mini_step_question_id,
     online_student_lesson,
+    online_student_question,
     safety_reviewed_visual,
     student_activity,
     student_checkpoint_payloads,
@@ -2826,7 +2827,7 @@ async def step_up(
         available=True,
         segment_id=item.segment.id,
         level=item.level,
-        question=presented,
+        question=online_student_question(presented),
     )
 
 

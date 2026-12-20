@@ -45,6 +45,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -135,6 +136,8 @@ class ConceptRead:
     #: Only the levels something was observed at.
     levels: dict[Level, LevelState] = field(default_factory=dict)
     reading: ReadingState | None = None
+    #: When the learner last answered something on it. None on a class's read.
+    last_seen_at: datetime | None = None
 
     @property
     def reached(self) -> Level | None:
@@ -186,7 +189,14 @@ async def read_learners(
     by_learner: dict[UUID, dict[UUID, tuple[Concept, dict[Level, LevelState]]]] = {
         learner: {} for learner in ids
     }
+    seen: dict[tuple[UUID, UUID], datetime] = {}
+
+    def saw(learner: UUID, concept_id: UUID, at: datetime) -> None:
+        key = (learner, concept_id)
+        seen[key] = max(seen.get(key, at), at)
+
     for row, concept in (await session.execute(level_query)).all():
+        saw(row.student_id, concept.id, row.last_updated)
         _, levels = by_learner[row.student_id].setdefault(concept.id, (concept, {}))
         state = level_state(row)
         if state is not None:
@@ -213,6 +223,7 @@ async def read_learners(
     }
     reading: dict[tuple[UUID, UUID], ReadingState | None] = {}
     for row, concept in (await session.execute(reading_query)).all():
+        saw(row.student_id, concept.id, row.last_updated)
         by_learner[row.student_id].setdefault(concept.id, (concept, {}))
         reading[(row.student_id, concept.id)] = reading_state(
             row, max_text_density=densest.get((row.student_id, str(row.concept_id)))
@@ -226,11 +237,15 @@ async def read_learners(
                 concept_name=readable_concept_name(concept.name),
                 levels=levels,
                 reading=reading.get((learner, concept.id)),
+                last_seen_at=seen.get((learner, concept.id)),
             )
             for concept, levels in by_concept.values()
             if levels or reading.get((learner, concept.id))
         ]
-        result[learner] = sorted(items, key=lambda item: item.concept_name.casefold())
+        # The id settles two concepts of one name, so the order never shuffles.
+        result[learner] = sorted(
+            items, key=lambda item: (item.concept_name.casefold(), str(item.concept_id))
+        )
     return result
 
 

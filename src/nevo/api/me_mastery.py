@@ -37,6 +37,13 @@ class ConceptLevelResponse(CamelResponse):
     #: All three, for when the learner asks to see them: one entry per level
     #: something was observed at. No entry means nothing observed, not `not`.
     levels: dict[Level, LevelState] = Field(default_factory=dict)
+    last_seen_at: datetime | None = Field(
+        default=None,
+        description=(
+            "When the learner last answered something on this concept. For ordering "
+            "the cards; the list itself comes in name order."
+        ),
+    )
 
 
 class MasteryResponse(CamelResponse):
@@ -82,6 +89,7 @@ async def my_mastery(principal: PrincipalDependency, session: DatabaseSession) -
                 level=item.reached,
                 working_towards=item.working_towards,
                 levels=item.levels or {},
+                last_seen_at=item.last_seen_at,
             )
             for item in await mastery.concept_levels(session, learner)
         ]

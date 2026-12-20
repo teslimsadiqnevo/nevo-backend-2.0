@@ -47,6 +47,7 @@ class ConceptLevel:
     working_towards: Level | None
     #: All three, for a learner who asks: only the levels observed.
     levels: dict[str, Any] = field(default_factory=dict)
+    last_seen_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -95,6 +96,7 @@ async def concept_levels(session: AsyncSession, learner: User) -> list[ConceptLe
             reached=item.reached,
             working_towards=item.working_towards,
             levels=dict(item.levels),
+            last_seen_at=item.last_seen_at,
         )
         for item in await read.read_learner(session, learner.id, concepts=learner_concepts(learner))
     ]

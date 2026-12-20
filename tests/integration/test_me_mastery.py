@@ -27,7 +27,7 @@ def _signed_in(client, mailer):
     return email, {"Authorization": f"Bearer {token}"}
 
 
-def _seed(sessions, email, *, levels, name="osmosis_basics"):
+def _seed(sessions, email, *, levels, name="osmosis_basics", seen=None):
     """One own lesson and concept, with level rows: level -> (p, passes, days_ago)."""
 
     from nevo.db.models.account import User
@@ -63,7 +63,7 @@ def _seed(sessions, email, *, levels, name="osmosis_basics"):
                         strengthened_at=(
                             now - timedelta(days=days_ago) if days_ago is not None else None
                         ),
-                        last_updated=now,
+                        last_updated=seen or now,
                     )
                 )
             return learner.id, concept.id
@@ -137,6 +137,31 @@ def test_a_level_needs_the_ones_below_it(me):
 
     assert "level" not in concept
     assert concept["workingTowards"] == "knowing_and_understanding"
+
+
+def test_each_concept_says_when_it_was_last_seen(me):
+    """The cards on Progress are ordered by this, so they hold still between visits."""
+
+    client, mailer, sessions = me
+    email, auth = _signed_in(client, mailer)
+    older, newer = datetime(2026, 12, 1, 9, tzinfo=UTC), datetime(2026, 12, 18, 9, tzinfo=UTC)
+    level = {"knowledge": (0.4, 0, None)}
+    _seed(sessions, email, levels=level, name="diffusion", seen=older)
+    _seed(sessions, email, levels=level, name="osmosis", seen=newer)
+    # Two ideas of one name, from two lessons: the order still never changes.
+    _seed(sessions, email, levels=level, name="osmosis", seen=older)
+
+    first = client.get("/api/v1/me/mastery", headers=auth).json()["concepts"]
+    again = client.get("/api/v1/me/mastery", headers=auth).json()["concepts"]
+
+    assert first == again
+    assert sorted(datetime.fromisoformat(item["lastSeenAt"]) for item in first) == [
+        older,
+        older,
+        newer,
+    ]
+    twins = [item["conceptId"] for item in first if "smosis" in item["conceptName"]]
+    assert len(twins) == 2 and twins == sorted(twins)
 
 
 def test_a_learner_reads_only_themselves(me):

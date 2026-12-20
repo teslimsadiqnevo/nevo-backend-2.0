@@ -63,7 +63,7 @@ def build_baseline_profile(
     if interference_rows:
         measurements["inhibition"] = interference_rows[-1]["measurement"]
         measurements.pop("interference_control", None)
-    for dimension in ("wmc", "ps", "reading", "ans", "attention", "domain"):
+    for dimension in ("wmc", "ps", "reading", "listening", "ans", "attention", "domain"):
         observed = [
             row
             for row in rows
@@ -261,6 +261,12 @@ def _clamp(value: float, minimum: float, maximum: float) -> float:
 #: point of taking trials instead of aggregates. SCRUM-175, ask B9.
 TRIAL_CONDITIONS = ("congruent", "incongruent", "dot_ratio", "reading_mode")
 
+#: A "reading" trial the child listened to. "audio" is Primary 1 to 3's picture
+#: task; the other two are Primary 4 to SS choosing to hear the sentence, or
+#: the passage or its question (L193). Answering what you heard is listening,
+#: so it is measured apart and never gives a reading accuracy or speed.
+HEARD_CONDITIONS = frozenset({"audio", "sentence_heard", "passage_heard"})
+
 
 def mark_from_stimulus(
     *,
@@ -341,6 +347,8 @@ def reduce_trials(
             continue
         dimension = str(trial.get("dimension") or "unknown").casefold()
         condition = trial.get("condition")
+        if dimension == "reading" and str(condition or "").strip().casefold() in HEARD_CONDITIONS:
+            dimension = "listening"
         buckets[(dimension, str(condition).casefold() if condition else None)].append(trial)
 
     features: list[dict[str, object]] = []

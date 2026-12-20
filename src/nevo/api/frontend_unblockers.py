@@ -591,7 +591,16 @@ class BaselineTrial(BaseModel):
     #: congruent, incongruent, a dot ratio, a reading mode - whatever this
     #: trial varied. The breakdown by condition is derived from these rather
     #: than computed on the device.
-    condition: str | None = Field(default=None, max_length=60)
+    condition: str | None = Field(
+        default=None,
+        max_length=60,
+        description=(
+            "What this trial varied. A reading trial the child heard is `audio` "
+            "(Primary 1 to 3's picture task), `sentence_heard`, or `passage_heard` "
+            "(the passage, its question, or both). Those three are scored as "
+            "listening, never as reading."
+        ),
+    )
     #: What the child picked. Marked on this side.
     response: str | None = Field(default=None, max_length=200)
     target: Literal["LEFT", "RIGHT"] | None = None
@@ -640,7 +649,8 @@ class BaselineTrial(BaseModel):
         le=10000,
         description=(
             "Words in the displayed reading passage; paired with observed responseTimeMs "
-            "to derive WPM server-side. Omit when the activity is not timed reading."
+            "to derive WPM server-side. Omit when the activity is not timed reading, "
+            "including any trial the child heard; it is ignored there."
         ),
     )
 

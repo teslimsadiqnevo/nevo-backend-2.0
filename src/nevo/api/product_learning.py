@@ -156,6 +156,7 @@ from nevo.intelligence.delivery_preferences import (
     SegmentChoiceWrite,
     delivery_for_read,
     lesson_choices,
+    opening_format,
     save_choice,
     segment_choice,
 )
@@ -1330,7 +1331,8 @@ async def lesson_detail(
                 if for_teacher
                 else student_modalities(item),
                 "availableFormats": student_modalities(item),
-                "primaryModality": segment_choice(sitting, item).get("modality"),
+                "primaryModality": segment_choice(sitting, item).get("modality")
+                or opening_format(sitting, item),
                 "deliveryPreference": segment_choice(sitting, item) or None,
                 "recommendedFormat": recommendations.get(str(item.id))
                 if recommendations.get(str(item.id)) in student_modalities(item)
@@ -4673,7 +4675,8 @@ async def _offline_package_payload(
                 "recommendedFormat": recommendations.get(str(item.id))
                 if recommendations.get(str(item.id)) in student_modalities(item)
                 else None,
-                "primaryModality": segment_choice(sitting, item).get("modality"),
+                "primaryModality": segment_choice(sitting, item).get("modality")
+                or opening_format(sitting, item),
                 "deliveryPreference": segment_choice(sitting, item) or None,
                 "modalityVariants": {
                     "text": item.text_variant,

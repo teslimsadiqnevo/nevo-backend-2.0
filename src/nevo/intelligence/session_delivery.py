@@ -114,5 +114,31 @@ async def delivery_snapshot(session: AsyncSession, student, lesson_session=None)
         ],
     }
     if lesson_session is not None:
+        if await _first_lesson_opens_on_listen(session, student, lesson_session):
+            snapshot["openingFormat"] = "audio"
         lesson_session.delivery_state = snapshot
     return snapshot
+
+
+async def _first_lesson_opens_on_listen(
+    session: AsyncSession, student: Any, lesson_session: Any
+) -> bool:
+    """Lydia, 21 Dec: onboarding's read-aloud decides the first lesson only.
+
+    "used" is the one state that counts; a learner who saw the control and
+    left it, never had it, or has nothing recorded opens on reading.
+    """
+    from nevo.db.models.signal_event import LessonSession
+
+    read_aloud = (student.baseline_profile or {}).get("read_aloud") or {}
+    if not isinstance(read_aloud, Mapping) or read_aloud.get("state") != "used":
+        return False
+    earlier = await session.scalar(
+        select(LessonSession.id)
+        .where(
+            LessonSession.student_id == student.id,
+            LessonSession.id != lesson_session.id,
+        )
+        .limit(1)
+    )
+    return earlier is None

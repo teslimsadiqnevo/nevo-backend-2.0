@@ -5,7 +5,8 @@ with its commit when it ships.
 
 | Ask | What | Due | Notes |
 |-----|------|-----|-------|
-| First lesson opens on Listen | The opening rule, reading `baseline_profile.read_aloud` (recorded since 20 Dec: used, shown or not_shown, with its source and date) | When Lydia answers 11 and 12 | Teslim said to build it, 20 Dec. `not_shown` or nothing recorded never counts as not wanting audio. Needs narration back on (ME-K33): a section with no recording cannot open on Listen. |
+| First lesson opens on Listen | Built 21 Dec: a learner whose `read_aloud` state is `used` has their first lesson open on audio wherever the section has a recording (`openingFormat` in the delivery state). | Live | Lydia, 21 Dec. Sections only have recordings once narration is back on (ME-K33). |
+| readAloud required | `POST /api/baseline/trials` refuses a reading run with no `readAloud` (422 `read_aloud_required`) | On branch `read-aloud-required`, waiting for Yinka to send the field | Lydia, 21 Dec. Pushing it first would stop onboarding for every learner from Primary 4 up. |
 
 ## Done
 

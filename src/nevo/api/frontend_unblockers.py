@@ -1556,7 +1556,7 @@ async def lesson_detail(
     session: DatabaseSession,
     consent: StudentLearningConsent = None,
 ) -> LessonDetailResponse:
-    from nevo.intelligence.delivery_preferences import segment_choice
+    from nevo.intelligence.delivery_preferences import opening_format, segment_choice
 
     actor = await require_school_actor(session, principal)
     lesson = await session.get(Lesson, lesson_id)
@@ -1687,7 +1687,8 @@ async def lesson_detail(
                     else list(item.available_modalities)
                 ),
                 availableFormats=student_modalities(item),
-                primaryModality=segment_choice(sitting, item).get("modality"),
+                primaryModality=segment_choice(sitting, item).get("modality")
+                or opening_format(sitting, item),
                 deliveryPreference=segment_choice(sitting, item) or None,
                 recommendedFormat=recommendations.get(str(item.id))
                 if recommendations.get(str(item.id)) in student_modalities(item)

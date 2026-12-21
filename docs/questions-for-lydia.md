@@ -12,8 +12,7 @@ her ruling and the date, and build it.
 | 8 | T5, photo route P4 | 17g's "Got it - your page is saved" is untrue (only what Nevo read is kept). New words, e.g. "Got it - Nevo has read your working"? | Words a child reads, and ADR 0009. | 19 Dec |
 | 9 | T5, "Continue without it" | A check a child skips without a photo counts as not done, and the teacher sees it skipped. Right? | How a check counts is a product decision. | 19 Dec |
 | 10 | Handover 9 | Of the failures that reach nobody (error screens, pictures/narration not made, safety holds, Ask Nevo down, card payment failed, notification email undelivered), should any email support so its line may say so? | Which failures we promise to act on. | 19 Dec |
-| 11 | Listen on the first lesson | A learner who saw the read-aloud in onboarding and did not use it: does their first lesson still open on Listen, or on reading? | Her rule, 20 Dec; it names the signal and not this case. | 20 Dec |
-| 12 | Listen on the first lesson | When do we stop trusting it? Suggested: as soon as they choose a format themselves in a lesson. | Her rule: the default needs an end. | 20 Dec |
+| 12 | Listen on the first lesson | Built as the first lesson only (her 21 Dec words). Should it carry past the first lesson until the learner picks a format themselves? Question 14 may answer this. | Her rule: the default needs an end. | 20 Dec |
 | 13 | Remembering a format | Should the next lesson open in the format a learner usually chooses? Suggested: yes for format only, not pace or simpler wording. Includes whether remembering choices fits her ruling against labelling by learning style (remembered, never named, not shown to adults). | Product decision, and the learning-style ruling. | 20 Dec |
 | 14 | Remembering a format | How many lessons make it a pattern? Suggested: the same format for most of the lesson in 3 of the last 5 finished. | Product decision. Would also answer 12. | 20 Dec |
 
@@ -21,6 +20,7 @@ her ruling and the date, and build it.
 
 | # | Ask | Ruling | Date |
 |---|-----|--------|------|
+| 11 | Listen on the first lesson: saw the read-aloud and did not use it | Opens on Read. Only a learner who used it opens on Listen, and one who used it and answered Not sure still counts as having used it. | 21 Dec |
 | 1 | S133 (1) | "Try again. If it happens again, use Share feedback in Settings." A line names the control and the screen it sits on, never where on the screen: positions move. The rule for every line like it. | 19 Dec |
 | 2 | S97 | A reversal reopens the invoice as unpaid at once, tells the billing contact and the admins at once, keeps access for fourteen days, then the overdue rule stops new activations. Nothing reaches a child or parent. | 19 Dec |
 | 3 | S146 | Drop "Today": "You worked on {concepts}." No same-day variant. | 19 Dec |

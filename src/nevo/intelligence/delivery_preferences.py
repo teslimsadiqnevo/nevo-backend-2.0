@@ -1,7 +1,7 @@
 """Depth and pacing belong to a sitting; format belongs to one segment."""
 
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -85,6 +85,22 @@ def delivery_for_read(sitting):
         else {}
     )
     return delivery
+
+
+def opening_format(sitting: Any, segment: Any) -> str | None:
+    """The format a section opens in when the learner has chosen none.
+
+    Lydia, 21 Dec: a learner who used the read-aloud in onboarding has their
+    first lesson open on Listen, Not sure answers included. Only where the
+    section has a recording; one without opens on reading as before. Fixed when
+    the lesson starts (delivery_snapshot), so a later lesson never inherits it.
+    """
+    if sitting is None or (sitting.delivery_state or {}).get("openingFormat") != "audio":
+        return None
+    from nevo.api.lesson_contracts import student_modalities
+
+    modes = student_modalities(segment)  # type: ignore[no-untyped-call]
+    return "audio" if "audio" in modes else None
 
 
 def segment_choice(sitting, segment):

@@ -23,14 +23,20 @@ from __future__ import annotations
 import base64
 import inspect
 
+import httpx
 import pytest
 
 from nevo.ai_gateway import claude
+from nevo.ai_gateway.claude import ClaudeRestProvider
+from nevo.ai_gateway.errors import ImageNotAllowedError
+from nevo.ai_gateway.gemini import GeminiRestProvider
+from nevo.ai_gateway.safety import ContentSafetyGuard
 from nevo.domain.ai_gateway.entities import (
     ALLOWED_IMAGE_MEDIA_TYPES,
     MAX_IMAGE_BYTES,
     ProviderImage,
     ProviderRequest,
+    model_keeps_requests,
 )
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"pretend pixels"
@@ -116,3 +122,71 @@ def test_the_camera_route_does_not_exist_yet() -> None:
 
     source = inspect.getsource(paper_work)
     assert "image" not in source.lower(), "a camera route needs ADR 0009's safety phase first"
+
+
+def _no_call_allowed() -> tuple[httpx.AsyncClient, list[httpx.Request]]:
+    sent: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(500)
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler)), sent
+
+
+def _photo_request(model: str | None = None) -> ProviderRequest:
+    return ProviderRequest(
+        system_instruction="s",
+        user_content="Read this working.",
+        max_output_tokens=16,
+        model=model,
+        images=(ProviderImage(data=PNG),),
+    )
+
+
+@pytest.mark.parametrize("model", ["claude-fable-5-2", "claude-mythos-5", "Claude-Fable-5"])
+async def test_an_image_never_goes_to_a_model_anthropic_keeps(model: str) -> None:
+    """ADR 0009 rests on Anthropic not keeping requests by default. Covered
+    Models keep them for 30 days, so a photograph is refused before any call."""
+    client, sent = _no_call_allowed()
+    provider = ClaudeRestProvider(
+        api_key="test",
+        model="claude-sonnet-5",
+        base_url="https://example.invalid/v1",
+        anthropic_version="2023-06-01",
+        timeout_seconds=5,
+        prompt_caching_enabled=True,
+        client=client,
+    )
+    with pytest.raises(ImageNotAllowedError):
+        await provider.generate(_photo_request(model))
+    assert sent == []
+
+
+async def test_an_image_never_goes_to_gemini() -> None:
+    """Anthropic's policy says nothing about Google, and Gemini would drop the
+    image without a word and answer about a photo it never saw."""
+    client, sent = _no_call_allowed()
+    provider = GeminiRestProvider(
+        api_key="test",
+        model="gemini-2.5-flash",
+        base_url="https://example.invalid/v1beta",
+        timeout_seconds=5,
+        client=client,
+    )
+    with pytest.raises(ImageNotAllowedError):
+        await provider.generate(_photo_request())
+    assert sent == []
+
+
+def test_the_models_nevo_reads_with_are_not_ones_anthropic_keeps() -> None:
+    from nevo.ai_gateway.config import AiGatewaySettings
+
+    defaults = AiGatewaySettings.model_fields
+    for name, field in defaults.items():
+        if "model" in name and isinstance(field.default, str):
+            assert not model_keeps_requests(field.default), name
+    guard_model = ContentSafetyGuard.__init__.__kwdefaults__["model"]
+    assert not model_keeps_requests(guard_model)
+    assert not model_keeps_requests("claude-sonnet-5")
+    assert model_keeps_requests("claude-fable-5-2")

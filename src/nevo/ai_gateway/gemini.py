@@ -5,6 +5,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from nevo.ai_gateway.errors import (
+    ImageNotAllowedError,
     ProviderNotConfiguredError,
     ProviderResponseError,
     ProviderUnavailableError,
@@ -71,6 +72,11 @@ class GeminiRestProvider:
     async def generate(self, request: ProviderRequest) -> ProviderResponse:
         if not self._api_key:
             raise ProviderNotConfiguredError
+        if request.images:
+            # ADR 0009's no-retention basis is Anthropic's policy, which says
+            # nothing about Google. This provider would also drop the image
+            # without a word and answer about a photo it never saw.
+            raise ImageNotAllowedError("Gemini is sent no image")
         endpoint = f"{self._base_url}/models/{quote(self._model, safe='-._')}:generateContent"
         payload: dict[str, Any] = {
             "systemInstruction": {"parts": [{"text": request.system_instruction}]},

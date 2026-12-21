@@ -5,11 +5,17 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from nevo.ai_gateway.errors import (
+    ImageNotAllowedError,
     ProviderNotConfiguredError,
     ProviderResponseError,
     ProviderUnavailableError,
 )
-from nevo.domain.ai_gateway.entities import ProviderRequest, ProviderResponse, ToolCall
+from nevo.domain.ai_gateway.entities import (
+    ProviderRequest,
+    ProviderResponse,
+    ToolCall,
+    model_keeps_requests,
+)
 from nevo.domain.ai_gateway.vocabulary import AiProviderName
 
 
@@ -67,9 +73,15 @@ class ClaudeRestProvider:
     async def generate(self, request: ProviderRequest) -> ProviderResponse:
         if not self._api_key:
             raise ProviderNotConfiguredError
+        model = request.model or self._model
+        if request.images and model_keeps_requests(model):
+            # ADR 0009: Anthropic keeps what is sent to these models for 30
+            # days, and a photograph of a child's book is held for the read
+            # and then gone.
+            raise ImageNotAllowedError(f"{model} keeps requests, so it is sent no image")
 
         payload: dict[str, Any] = {
-            "model": request.model or self._model,
+            "model": model,
             "max_tokens": request.max_output_tokens,
             "system": [
                 {

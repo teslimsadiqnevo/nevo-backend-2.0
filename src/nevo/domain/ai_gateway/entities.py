@@ -97,6 +97,18 @@ MAX_IMAGE_BYTES = 3_500_000
 #: caller, and widening this is a decision rather than a convenience.
 ALLOWED_IMAGE_MEDIA_TYPES = frozenset({"image/png", "image/jpeg", "image/webp"})
 
+#: Model families Anthropic keeps requests for (30 days), so an image is never
+#: sent to one. Anthropic's API and data retention page, read 21 December 2026:
+#: prompts and outputs are not kept by default, except on these Covered
+#: Models. ADR 0009 rests on that, so a photograph of a child's book only goes
+#: to a model outside this list.
+RETAINING_MODEL_FAMILIES = ("claude-fable", "claude-mythos")
+
+
+def model_keeps_requests(model: str) -> bool:
+    """Whether Anthropic keeps what is sent to this model."""
+    return model.lower().startswith(RETAINING_MODEL_FAMILIES)
+
 
 @dataclass(frozen=True, slots=True)
 class ProviderImage:

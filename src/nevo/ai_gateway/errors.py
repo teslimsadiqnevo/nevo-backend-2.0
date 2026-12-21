@@ -18,6 +18,15 @@ class InvalidAiContextError(AiGatewayError):
     public_message = "The AI request is outside your school context."
 
 
+class ImageNotAllowedError(AiGatewayError):
+    """An image was about to go somewhere ADR 0009 does not allow.
+
+    Raised before any call is made, so the image never leaves the server.
+    """
+
+    code = "image_not_allowed"
+
+
 class ProviderUnavailableError(AiGatewayError):
     """The provider was called but the call did not succeed."""
 

@@ -80,6 +80,32 @@ it, nothing for the purge to reach, no object for a subject-access request to
 return and nothing in a backup to restore. That absence is the point, and it is
 cheaper than any of the controls the alternative would need.
 
+## The model provider does not keep it either
+
+Added 21 December 2026. Not storing the photo ourselves only holds if the
+model that reads it does not keep it. Anthropic's
+[API and data retention](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention)
+page, read on 21 December 2026, says prompts and outputs are not kept by
+default, except on Covered Models (Claude Fable and Claude Mythos), which keep
+them for 30 days. Nevo has no zero-retention agreement with Anthropic; Teslim
+confirmed it runs on the standard policy, and accepted that page as the written
+basis rather than waiting for one.
+
+So the rule has three parts:
+
+1. A photo goes only to a Claude model outside the Covered Models. Nevo's
+   models today are Sonnet and Haiku.
+2. A photo never goes to Gemini. Anthropic's policy says nothing about Google.
+3. The Anthropic workspace whose key Nevo uses must not have "Standard data
+   retention" (30 days) turned on, because that setting keeps requests to every
+   model in it. This is a Console setting the code cannot see, so it is checked
+   by hand before the route goes live and whenever the key changes.
+
+What the page leaves open: Anthropic may still keep data where the law
+requires it or to deal with misuse, and the policy can change. If either
+matters later, a zero-retention agreement through Anthropic's sales team is the
+stronger basis.
+
 ## How this is held
 
 `tests/test_a_paper_work_photo_is_never_stored.py` fails if the paper-work
@@ -87,3 +113,6 @@ module acquires a route that takes an image while also reaching storage, a
 media service, or the filesystem. It is written before the route so that the
 first change that would break the rule hits it, rather than a reviewer noticing
 later or nobody noticing at all.
+
+`tests/test_the_gateway_can_read_an_image.py` fails if an image could reach a
+Covered Model or Gemini: both providers refuse before any call is made.

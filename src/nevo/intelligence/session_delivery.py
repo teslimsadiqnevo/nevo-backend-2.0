@@ -114,39 +114,13 @@ async def delivery_snapshot(session: AsyncSession, student, lesson_session=None)
         ],
     }
     if lesson_session is not None:
-        from nevo.intelligence.format_memory import usual_format
+        from nevo.intelligence.format_memory import format_read
 
-        # Lydia, 21 Dec: the learner's own pattern takes over the moment one
-        # exists; until then onboarding's read-aloud decides the first lesson.
-        usual = await usual_format(session, student.id)
-        if usual is not None:
-            if usual != "text":
-                snapshot["openingFormat"] = usual
-        elif await _first_lesson_opens_on_listen(session, student, lesson_session):
-            snapshot["openingFormat"] = "audio"
+        # Lydia, 21 Dec: onboarding sets where a learner starts and the
+        # adaptation owns it from there, read from how they do in each format.
+        read = await format_read(session, student)
+        if read.default != "text":
+            snapshot["openingFormat"] = read.default
+        snapshot["openingFormatRead"] = read.record()
         lesson_session.delivery_state = snapshot
     return snapshot
-
-
-async def _first_lesson_opens_on_listen(
-    session: AsyncSession, student: Any, lesson_session: Any
-) -> bool:
-    """Lydia, 21 Dec: onboarding's read-aloud decides the first lesson only.
-
-    "used" is the one state that counts; a learner who saw the control and
-    left it, never had it, or has nothing recorded opens on reading.
-    """
-    from nevo.db.models.signal_event import LessonSession
-
-    read_aloud = (student.baseline_profile or {}).get("read_aloud") or {}
-    if not isinstance(read_aloud, Mapping) or read_aloud.get("state") != "used":
-        return False
-    earlier = await session.scalar(
-        select(LessonSession.id)
-        .where(
-            LessonSession.student_id == student.id,
-            LessonSession.id != lesson_session.id,
-        )
-        .limit(1)
-    )
-    return earlier is None

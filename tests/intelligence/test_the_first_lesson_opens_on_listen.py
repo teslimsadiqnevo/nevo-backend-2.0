@@ -1,7 +1,11 @@
-"""Lydia, 21 Dec: a learner who used the read-aloud in onboarding has their
-first lesson open on Listen, Not sure answers included. Everyone else, and
-every later lesson, opens on reading. A section with no recording opens on
-reading too."""
+"""Lydia, 21 Dec: onboarding sets where a learner starts, and the adaptation
+owns it from there.
+
+A learner who used the read-aloud, Not sure answers included, starts on
+Listen; everyone else on reading. Audio does not expire: it stays the default
+until the learner's own results show another format carrying them further,
+and the default moves back when that stops being true. No lesson count, no
+tally of taps. A section without the format opens as it always did."""
 
 from __future__ import annotations
 
@@ -11,7 +15,6 @@ from uuid import uuid4
 
 import pytest
 
-from nevo.intelligence import session_delivery
 from nevo.intelligence.delivery_preferences import opening_format
 
 
@@ -36,26 +39,6 @@ def _learner(state):
 
 def _db(*, earlier_lesson: bool):
     return SimpleNamespace(scalar=AsyncMock(return_value=uuid4() if earlier_lesson else None))
-
-
-@pytest.mark.parametrize(
-    ("state", "earlier", "opens"),
-    [
-        ("used", False, True),
-        ("used", True, False),
-        ("shown", False, False),
-        ("not_shown", False, False),
-        (None, False, False),
-    ],
-)
-async def test_only_a_first_lesson_after_using_the_read_aloud_opens_on_listen(
-    state, earlier, opens
-) -> None:
-    sitting = SimpleNamespace(id=uuid4())
-    result = await session_delivery._first_lesson_opens_on_listen(
-        _db(earlier_lesson=earlier), _learner(state), sitting
-    )
-    assert result is opens
 
 
 def test_a_section_with_no_recording_opens_on_reading(monkeypatch) -> None:
@@ -89,38 +72,75 @@ def test_a_read_with_no_sitting_opens_on_reading() -> None:
     assert opening_format(None, _segment(audio=True)) is None
 
 
-# Format memory, Lydia 21 Dec: three of the last five finished lessons.
+# The default, read from results (Lydia, 21 Dec).
 
-from nevo.intelligence.format_memory import lesson_format, pattern  # noqa: E402
-
-
-def test_a_lesson_is_the_format_most_of_its_sections_were_in() -> None:
-    choices = {"segmentChoices": {"a": {"modality": "audio"}, "b": {"modality": "audio"}}}
-    assert lesson_format(choices, ["a", "b", "c"]) == "audio"
-    assert lesson_format({"openingFormat": "audio"}, ["a", "b"]) == "audio"
-    assert lesson_format({}, ["a", "b"]) == "text"
-    tie = {"segmentChoices": {"a": {"modality": "audio"}}}
-    assert lesson_format(tie, ["a", "b"]) is None
+from nevo.intelligence.format_memory import (  # noqa: E402
+    MIN_ANSWERS,
+    decide,
+    section_format,
+    starting_format,
+)
 
 
-def test_three_of_the_last_five_is_a_pattern_and_it_follows_change() -> None:
-    assert pattern(["audio", "text", "audio", "visual", "audio"]) == "audio"
-    assert pattern(["audio", "audio", "text", "text"]) is None
-    # Rolling: only the newest five count.
-    assert pattern(["text", "text", "text", "audio", "audio", "audio", "audio"]) == "text"
+def _answers(fmt, right, wrong):
+    return [(fmt, True)] * right + [(fmt, False)] * wrong
 
 
-def test_pace_and_wording_are_never_remembered() -> None:
-    choices = {
-        "segmentChoices": {
-            "a": {"modality": "audio", "depth": "simplified", "slower": True},
-        }
-    }
-    assert lesson_format(choices, ["a"]) == "audio"
+@pytest.mark.parametrize(
+    ("state", "start"),
+    [("used", "audio"), ("shown", "text"), ("not_shown", "text"), (None, "text")],
+)
+def test_onboarding_sets_where_a_learner_starts(state, start) -> None:
+    assert starting_format(_learner(state).baseline_profile) == start
+
+
+def test_audio_does_not_expire() -> None:
+    """Many lessons on Listen, doing fine, and nothing else tried: still Listen."""
+    read = decide("audio", _answers("audio", 30, 10))
+    assert read.default == "audio"
+
+
+def test_the_default_moves_to_the_format_that_carries_them_further() -> None:
+    answers = _answers("text", 9, 1) + _answers("audio", 5, 5)
+    read = decide("audio", answers)
+    assert read.default == "text" and read.basis == "results"
+
+
+def test_and_moves_back_when_that_stops_being_true() -> None:
+    answers = _answers("text", 5, 5) + _answers("audio", 9, 1)
+    assert decide("audio", answers).default == "audio"
+    # Newest answers count first: text doing worse lately moves it back.
+    newest_first = _answers("text", 0, 20) + _answers("text", 20, 0) + _answers("audio", 7, 3)
+    assert decide("audio", newest_first).default == "audio"
+
+
+def test_one_switch_because_the_room_was_loud_moves_nothing() -> None:
+    answers = _answers("text", 2, 0) + _answers("audio", 6, 4)
+    assert decide("audio", answers).default == "audio"
+    assert MIN_ANSWERS > 2
+
+
+def test_a_near_tie_leaves_the_default_where_it_is() -> None:
+    answers = _answers("text", 8, 2) + _answers("audio", 7, 3)
+    assert decide("audio", answers).default == "audio"
+
+
+def test_it_moves_from_reading_to_listening_too() -> None:
+    answers = _answers("audio", 10, 0) + _answers("text", 4, 6)
+    assert decide("text", answers).default == "audio"
+
+
+def test_an_answer_counts_for_the_format_its_section_was_in() -> None:
+    delivery = {"openingFormat": "audio", "segmentChoices": {"a": {"modality": "text"}}}
+    assert section_format(delivery, "a") == "text"
+    assert section_format(delivery, "b") == "audio"
+    assert section_format({}, "b") == "text"
+
+
+def test_pace_and_wording_are_never_read() -> None:
     import inspect
 
     from nevo.intelligence import format_memory
 
-    source = inspect.getsource(format_memory)
-    code = source.split('"""', 2)[2]
+    code = inspect.getsource(format_memory).split('"""', 2)[2]
     assert "depth" not in code and "slower" not in code

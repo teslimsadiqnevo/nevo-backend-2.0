@@ -1,87 +1,119 @@
-"""The format a learner usually takes lessons in, remembered from their choices.
+"""Which format a learner's lessons open in, read from how they do in each.
 
-Lydia, 21 Dec. Format is how a learner takes material in, a preference and
-reasonably stable, so the next lesson opens that way. Pace and simpler wording
-are where a learner currently is, a position that is supposed to move, so they
-are never remembered: remembering them would freeze somebody's depth.
+Lydia, 21 Dec. Onboarding sets where a learner starts: Listen for one who used
+the read-aloud, reading for everyone else. From there the adaptation owns it.
+There is no lesson count, no window of lessons and no tally of taps. The
+default moves when the learner's own results show another format carrying
+them further, and moves back when that stops being true.
 
-A finished lesson's format is the one most of its sections were in, not the
-one tapped: one tap at the start that sticks is the same as choosing it. Three
-of the last five finished lessons in one format is a pattern, over a rolling
-window, so it follows the learner when their choices change. Until a pattern
-exists, onboarding's read-aloud decides the first lesson and nothing after.
+The read is per learner, across their lessons: each check they answered at
+the first try, credited to the format its section was in when they answered
+it. A hand choice is one input, through the section it changed; a single
+switch because the room was loud adds one or two answers to the evidence and
+cannot move anything alone. A format needs MIN_ANSWERS answers before it is
+compared at all, so a couple of lucky answers never flip a default, and it
+has to beat the starting format by MARGIN, so a near tie leaves it where it is.
 
-Nevo stores what a learner chose, never what they are. This is read only to
-open a lesson; it has no label, and no teacher, parent or setting sees it.
+Pace and simpler wording are never read here: they are where a learner is,
+which is meant to move (Lydia, 21 Dec). Nevo keeps what a learner chose and
+how they did, never a label for them, and no teacher, parent or setting sees
+it. The lesson's own delivery record says which way it opened and why.
 """
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import defaultdict
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-WINDOW = 5
-PATTERN = 3
 FORMATS = ("text", "audio", "visual", "interactive")
+#: Answers a format needs before it is compared. A bar against noise, not a
+#: lesson count.
+MIN_ANSWERS = 8
+#: The most recent answers per format that count, so the read follows the
+#: learner as they change rather than averaging in how they were months ago.
+RECENT_ANSWERS = 30
+#: How much better another format must do before the default moves.
+MARGIN = 0.15
+#: How far back a learner's answers are read, at most.
+READ_LIMIT = 1000
 
 
-def lesson_format(delivery: Mapping[str, Any], segment_ids: Iterable[UUID | str]) -> str | None:
-    """The format most of one finished lesson's sections were in.
+@dataclass(frozen=True, slots=True)
+class FormatRead:
+    default: str
+    basis: str  # "onboarding" or "results"
+    rates: dict[str, tuple[float, int]]
 
-    A section with no choice of its own was in the format the lesson opened
-    in, else reading. A tie is no single format.
-    """
-    choices = delivery.get("segmentChoices") or {}
-    opening = delivery.get("openingFormat") or "text"
-    counts: Counter[str] = Counter()
-    for segment_id in segment_ids:
-        chosen = (choices.get(str(segment_id)) or {}).get("modality")
-        counts[chosen if chosen in FORMATS else opening] += 1
-    ranked = counts.most_common(2)
-    if not ranked or (len(ranked) == 2 and ranked[0][1] == ranked[1][1]):
-        return None
-    return ranked[0][0]
-
-
-def pattern(formats: Iterable[str | None]) -> str | None:
-    """A format held in PATTERN of the last WINDOW finished lessons, newest first."""
-    counts = Counter(value for value in list(formats)[:WINDOW] if value)
-    held = [value for value, count in counts.items() if count >= PATTERN]
-    return held[0] if held else None
+    def record(self) -> dict[str, Any]:
+        """What Nevo did and why, for the lesson's own delivery record."""
+        return {
+            "basis": self.basis,
+            "results": {
+                key: {"firstTryRate": round(rate, 2), "answers": count}
+                for key, (rate, count) in self.rates.items()
+            },
+        }
 
 
-async def usual_format(session: AsyncSession, student_id: UUID) -> str | None:
-    from nevo.db.models.content import LessonSegment
+def starting_format(baseline: Mapping[str, Any] | None) -> str:
+    read_aloud = (baseline or {}).get("read_aloud")
+    used = isinstance(read_aloud, Mapping) and read_aloud.get("state") == "used"
+    return "audio" if used else "text"
+
+
+def section_format(delivery: Mapping[str, Any], segment_id: UUID | str | None) -> str:
+    """The format a section was in when its check was answered."""
+    chosen = ((delivery.get("segmentChoices") or {}).get(str(segment_id)) or {}).get("modality")
+    if chosen in FORMATS:
+        return str(chosen)
+    opening = delivery.get("openingFormat")
+    return str(opening) if opening in FORMATS else "text"
+
+
+def decide(start: str, answers: Iterable[tuple[str, bool]]) -> FormatRead:
+    """The default, from answers newest first as (format, right at the first try)."""
+    held: dict[str, list[bool]] = defaultdict(list)
+    for fmt, right in answers:
+        if len(held[fmt]) < RECENT_ANSWERS:
+            held[fmt].append(right)
+    rates = {fmt: (sum(values) / len(values), len(values)) for fmt, values in held.items()}
+    ready = {fmt: rate for fmt, (rate, count) in rates.items() if count >= MIN_ANSWERS}
+    if start not in ready:
+        return FormatRead(start, "onboarding", rates)
+    best = max(ready, key=lambda fmt: ready[fmt])
+    if best != start and ready[best] - ready[start] >= MARGIN:
+        return FormatRead(best, "results", rates)
+    return FormatRead(start, "results" if len(ready) > 1 else "onboarding", rates)
+
+
+async def format_read(session: AsyncSession, student: Any) -> FormatRead:
+    from nevo.db.models.product import LessonQuestionAttempt
     from nevo.db.models.signal_event import LessonSession
-    from nevo.domain.signal_events.vocabulary import LessonCompletionStatus
 
-    finished = (
-        await session.execute(
-            select(LessonSession.lesson_id, LessonSession.delivery_state)
-            .where(
-                LessonSession.student_id == student_id,
-                LessonSession.completion_status == LessonCompletionStatus.COMPLETED,
-                LessonSession.lesson_id.is_not(None),
-            )
-            .order_by(LessonSession.started_at.desc())
-            .limit(WINDOW)
+    rows = await session.execute(
+        select(
+            LessonQuestionAttempt.segment_id,
+            LessonQuestionAttempt.correct,
+            LessonSession.delivery_state,
         )
-    ).all()
-    if len(finished) < PATTERN:
-        return None
-    lesson_ids = {row.lesson_id for row in finished}
-    segments: dict[UUID, list[UUID]] = {}
-    for lesson_id, segment_id in await session.execute(
-        select(LessonSegment.lesson_id, LessonSegment.id).where(
-            LessonSegment.lesson_id.in_(lesson_ids)
+        .join(LessonSession, LessonSession.id == LessonQuestionAttempt.session_id)
+        .where(
+            LessonQuestionAttempt.student_id == student.id,
+            LessonQuestionAttempt.attempt_number == 1,
+            LessonQuestionAttempt.correct.is_not(None),
+            LessonQuestionAttempt.segment_id.is_not(None),
         )
-    ):
-        segments.setdefault(lesson_id, []).append(segment_id)
-    return pattern(
-        lesson_format(row.delivery_state or {}, segments.get(row.lesson_id, [])) for row in finished
+        .order_by(LessonQuestionAttempt.submitted_at.desc())
+        .limit(READ_LIMIT)
     )
+    answers = [
+        (section_format(delivery or {}, segment_id), bool(correct))
+        for segment_id, correct, delivery in rows
+    ]
+    return decide(starting_format(student.baseline_profile), answers)

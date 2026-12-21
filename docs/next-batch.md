@@ -5,8 +5,7 @@ with its commit when it ships.
 
 | Ask | What | Due | Notes |
 |-----|------|-----|-------|
-| First lesson opens on Listen | Built 21 Dec: a learner whose `read_aloud` state is `used` has their first lesson open on audio wherever the section has a recording (`openingFormat` in the delivery state). | Live | Lydia, 21 Dec. Sections only have recordings once narration is back on (ME-K33). |
-| Format memory | A new lesson opens in the format the learner spent most of 3 of their last 5 finished lessons in (`nevo.intelligence.format_memory`); otherwise the first-lesson Listen rule | Live | Lydia, 21 Dec. Between the first lesson and a pattern, lessons open as they always did. |
+| Lessons open in the format that works | `nevo.intelligence.format_memory`: start from onboarding (audio after `read_aloud` used, else reading), then move the default to a format whose first-try check results beat the starting one by 15 points, with 8 or more answers in each, over the latest 30 answers per format. Moves back the same way. Recorded per lesson as `openingFormatRead`. | Live | Lydia, 21 Dec (second message). The bar of 8 answers and 15 points is ours, against noise; she may want a say. Sections only open on Listen where they have a recording (ME-K33). |
 | readAloud required | `POST /api/baseline/trials` refuses a reading run with no `readAloud` (422 `read_aloud_required`) | On branch `read-aloud-required`, waiting for Yinka to send the field | Lydia, 21 Dec. Pushing it first would stop onboarding for every learner from Primary 4 up. |
 
 ## Done

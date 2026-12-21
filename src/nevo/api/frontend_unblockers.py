@@ -709,13 +709,32 @@ class BaselineTrialsRequest(BaseModel):
         description=(
             "The read-aloud control on the onboarding sentence or passage. `used`: the "
             "learner played it. `shown`: it was on screen and they did not. `not_shown`: "
-            "it was never on screen, which is not a sign they do not want audio. Omit it "
-            "for Primary 1 to 3, who always hear theirs, and for a run without the reading "
-            "activity. A trial with condition `sentence_heard` or `passage_heard` counts "
-            "as `used` whatever is sent here."
+            "it was never on screen, which is not a sign they do not want audio. Required "
+            "with any scored reading trial the child did not hear; a run without it is "
+            "refused with 422. Omit it for Primary 1 to 3, whose `audio` trials say it, "
+            "and for a run without the reading activity. A trial with condition "
+            "`sentence_heard` or `passage_heard` counts as `used` whatever is sent here."
         ),
     )
     trials: list[BaselineTrial] = Field(min_length=1, max_length=600)
+
+    @model_validator(mode="after")
+    def read_aloud_is_said(self) -> "BaselineTrialsRequest":
+        """Lydia, 21 Dec: every reading band must say whether the read-aloud was used.
+
+        A run that leaves it out would quietly open every first lesson on
+        reading, with nothing reporting it, so it is refused instead. A trial the
+        child heard already says it (Primary 1 to 3's picture task always is).
+        """
+        from nevo.intelligence.baseline import HEARD_CONDITIONS
+
+        reading = [row for row in self.trials if row.dimension == "reading" and not row.practice]
+        heard = any(str(row.condition or "").casefold() in HEARD_CONDITIONS for row in reading)
+        if reading and not heard and self.read_aloud is None:
+            raise ValueError(
+                "read_aloud_required: a reading run must send readAloud (used, shown or not_shown)"
+            )
+        return self
 
     @model_validator(mode="after")
     def word_conflict_sequence(self):

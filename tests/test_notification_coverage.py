@@ -66,8 +66,18 @@ def test_every_kind_is_accounted_for() -> None:
 
 @pytest.mark.parametrize("notification_type", sorted(TRIGGERED, key=lambda t: t.value))
 def test_a_triggered_kind_appears_in_the_source(notification_type: NotificationType) -> None:
+    # Python source only. Searching everything once matched compiled .pyc
+    # files, which contain every name in vocabulary.py, so this passed for any
+    # kind wherever bytecode existed and failed on a clean checkout. Code
+    # raises a kind by its member name as often as by its value.
     found = subprocess.run(
-        ["grep", "-rl", notification_type.value, "src/nevo/"],
+        [
+            "grep",
+            "-rlE",
+            "--include=*.py",
+            f"{notification_type.value}|NotificationType\\.{notification_type.name}\\b",
+            "src/nevo/",
+        ],
         capture_output=True,
         text=True,
     ).stdout

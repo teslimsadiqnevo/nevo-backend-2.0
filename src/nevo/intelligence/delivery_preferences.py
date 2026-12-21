@@ -90,17 +90,20 @@ def delivery_for_read(sitting):
 def opening_format(sitting: Any, segment: Any) -> str | None:
     """The format a section opens in when the learner has chosen none.
 
-    Lydia, 21 Dec: a learner who used the read-aloud in onboarding has their
-    first lesson open on Listen, Not sure answers included. Only where the
-    section has a recording; one without opens on reading as before. Fixed when
-    the lesson starts (delivery_snapshot), so a later lesson never inherits it.
+    Set when the lesson starts (delivery_snapshot): the format the learner
+    usually takes lessons in, or for a first lesson, Listen after using the
+    onboarding read-aloud (Lydia, 21 Dec). Only where the section has that
+    format; one without opens as it always did.
     """
-    if sitting is None or (sitting.delivery_state or {}).get("openingFormat") != "audio":
+    if sitting is None:
+        return None
+    opening = (sitting.delivery_state or {}).get("openingFormat")
+    if not opening:
         return None
     from nevo.api.lesson_contracts import student_modalities
 
     modes = student_modalities(segment)  # type: ignore[no-untyped-call]
-    return "audio" if "audio" in modes else None
+    return str(opening) if opening in modes else None
 
 
 def segment_choice(sitting, segment):

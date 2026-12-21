@@ -87,3 +87,40 @@ def test_not_sure_after_listening_still_counts_as_used() -> None:
 def test_a_read_with_no_sitting_opens_on_reading() -> None:
     """A lesson read before the learner starts has no sitting at all."""
     assert opening_format(None, _segment(audio=True)) is None
+
+
+# Format memory, Lydia 21 Dec: three of the last five finished lessons.
+
+from nevo.intelligence.format_memory import lesson_format, pattern  # noqa: E402
+
+
+def test_a_lesson_is_the_format_most_of_its_sections_were_in() -> None:
+    choices = {"segmentChoices": {"a": {"modality": "audio"}, "b": {"modality": "audio"}}}
+    assert lesson_format(choices, ["a", "b", "c"]) == "audio"
+    assert lesson_format({"openingFormat": "audio"}, ["a", "b"]) == "audio"
+    assert lesson_format({}, ["a", "b"]) == "text"
+    tie = {"segmentChoices": {"a": {"modality": "audio"}}}
+    assert lesson_format(tie, ["a", "b"]) is None
+
+
+def test_three_of_the_last_five_is_a_pattern_and_it_follows_change() -> None:
+    assert pattern(["audio", "text", "audio", "visual", "audio"]) == "audio"
+    assert pattern(["audio", "audio", "text", "text"]) is None
+    # Rolling: only the newest five count.
+    assert pattern(["text", "text", "text", "audio", "audio", "audio", "audio"]) == "text"
+
+
+def test_pace_and_wording_are_never_remembered() -> None:
+    choices = {
+        "segmentChoices": {
+            "a": {"modality": "audio", "depth": "simplified", "slower": True},
+        }
+    }
+    assert lesson_format(choices, ["a"]) == "audio"
+    import inspect
+
+    from nevo.intelligence import format_memory
+
+    source = inspect.getsource(format_memory)
+    code = source.split('"""', 2)[2]
+    assert "depth" not in code and "slower" not in code

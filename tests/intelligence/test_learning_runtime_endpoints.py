@@ -821,6 +821,7 @@ def test_timed_reading_then_warmup_preserves_the_rest_of_the_baseline(runtime):
         "/api/baseline/trials",
         json={
             "sessionId": "reading-run",
+            "readAloud": "shown",
             "trials": [
                 {
                     "dimension": "reading",
@@ -866,8 +867,13 @@ def test_onboarding_keeps_whether_the_read_aloud_was_used(runtime):
         async with runtime.sessions() as session:
             return (await session.get(User, runtime.ids["student"])).baseline_profile
 
-    assert send().status_code == 200
-    assert "read_aloud" not in run(saved())
+    # Lydia, 21 Dec: a reading run that does not say is refused, not stored.
+    missing = send()
+    assert missing.status_code == 422
+    assert "read_aloud_required" in missing.text
+    assert "read_aloud" not in (run(saved()) or {})
+    # Primary 1 to 3 hear theirs, which says it.
+    assert send(condition="audio").status_code == 200
     assert send(readAloud="shown").status_code == 200
     assert run(saved())["read_aloud"]["state"] == "shown"
     heard = send(condition="passage_heard")
@@ -1255,6 +1261,7 @@ def test_baseline_unmarked_trials_are_not_stored_as_failed_measurements(runtime)
         "/api/baseline/trials",
         json={
             "sessionId": "unmarked",
+            "readAloud": "shown",
             "trials": [
                 {"dimension": "reading", "responseTimeMs": 3000},
             ],
@@ -1387,6 +1394,7 @@ def test_new_child_first_pin_four_modules_then_lesson_with_real_bearer(runtime):
         "/api/baseline/trials",
         json={
             "sessionId": "first-baseline",
+            "readAloud": "shown",
             "trials": [
                 {"dimension": dimension, "correct": True, "responseTimeMs": 2500}
                 for dimension in ("wmc", "ps", "attention", "reading", "ans")

@@ -45,6 +45,12 @@ class PaperWorkEvidence(Base):
     question_id: Mapped[str] = mapped_column(String(160), nullable=False)
     client_submission_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     marks: Mapped[list[dict[str, object]]] = mapped_column(JSONB, nullable=False)
+    #: typed_no_camera, photo (the lines Nevo read; the photo itself is never
+    #: kept, ADR 0009) or no_photo (Continue without it: a fact for the
+    #: teacher, never a verdict that the child skipped; Lydia, 21 Dec).
+    source: Mapped[str] = mapped_column(
+        String(20), nullable=False, server_default="typed_no_camera", default="typed_no_camera"
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

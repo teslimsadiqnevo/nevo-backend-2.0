@@ -215,6 +215,7 @@ class AiGatewayService:
                 cache_prompt=request.cache_prompt,
                 tools=request.tools,
                 timeout_seconds=request.timeout_seconds,
+                images=request.images,
             )
 
             async def generate_once(

@@ -106,6 +106,28 @@ requires it or to deal with misuse, and the policy can change. If either
 matters later, a zero-retention agreement through Anthropic's sales team is the
 stronger basis.
 
+## The route, as built (21 December 2026)
+
+`POST /api/v1/students/me/lessons/{lesson_id}/paper-work/photo` takes the
+photo as the request body (JPEG, PNG or WebP, up to 3.5 MB), with the check in
+the query string. It is not a multipart form: FastAPI's UploadFile spools
+anything over a megabyte to a temporary file on disk. The bytes are held in
+memory for one Sonnet call and cleared afterwards, read or not.
+
+One call does both jobs: a photo with a person in it is read no further, and
+otherwise each approved step is read as written. Only the lines read are kept,
+marked exactly as typed lines are, with `source` `photo`. A page with some
+steps unwritten is "Keep going." and nothing is marked; a page that cannot be
+read leaves the typed route open. `POST .../paper-work/no-photo` records
+Continue without it: no marks, never a pass, shown to the teacher as no photo
+for the check and to the child as nothing at all. The child's words are
+Lydia's, 21 December.
+
+What counts as a person in the photo is still hers to word. The prompt's draft
+(migration 0196) is any face, or any part of a body other than a hand or
+fingers holding the page or the pen, and the route waits on its own branch
+until she has said.
+
 ## How this is held
 
 `tests/test_a_paper_work_photo_is_never_stored.py` fails if the paper-work

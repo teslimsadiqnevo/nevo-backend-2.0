@@ -3,9 +3,9 @@
 Moved out of `nevo.api.paper_work` verbatim (logic unchanged, transaction
 boundary unchanged: the caller still issues the one `session.commit()` at the
 end - this module flushes but never commits on its own, same as the router
-did). No photo or image is ever handled here; this is the typed path, so
-ADR 0009 (paper-work photos are never stored) does not apply to it, but is
-kept in mind: nothing here should ever grow a path that persists an upload.
+did). No photo or image is ever handled here: a photo is read in
+`nevo.paper_work.photo` and only the lines read from it arrive, marked
+exactly as typed lines are. ADR 0009: nothing here may persist an image.
 """
 
 from __future__ import annotations
@@ -52,7 +52,8 @@ class StepsOutOfOrder(PaperWorkError):
 
 
 def matched(row: PaperWorkEvidence) -> bool:
-    return all(mark["matched"] for mark in row.marks)
+    """Every step matched. A check with no photo has no steps, and is not done."""
+    return bool(row.marks) and all(mark["matched"] for mark in row.marks)
 
 
 async def _record_check_pass(
@@ -115,6 +116,7 @@ async def submit_typed_paper_work(
     question_id: str,
     client_submission_id: UUID | None,
     steps: list[tuple[str, object]],
+    source: str = "typed_no_camera",
 ) -> PaperWorkEvidence:
     """Mark a typed submission against the approved steps, and record it.
 
@@ -123,6 +125,68 @@ async def submit_typed_paper_work(
     `session.refresh()`, exactly as before this was moved.
     """
 
+    found = await _checked_question(
+        session,
+        student,
+        lesson_id=lesson_id,
+        session_id=session_id,
+        segment_id=segment_id,
+        question_id=question_id,
+        client_submission_id=client_submission_id,
+    )
+    if isinstance(found, PaperWorkEvidence):
+        return found
+    sitting, segment, question, expected = found
+    expected_ids = [str(step.get("id")) for step in expected]
+    submitted_ids = [step_id for step_id, _ in steps]
+    if submitted_ids != expected_ids:
+        raise StepsOutOfOrder()
+    # S138: the teacher's read draws each step as the child wrote it, beside
+    # the expected line, so the mark keeps both. Typed text only, like an
+    # online answer; a photo is still never stored (ADR 0009).
+    expected_steps = cast(list[dict[str, Any]], expected)
+    marks = [
+        {
+            "stepId": step_id,
+            "matched": answer_matches(answer, expected_steps[index]) is True,
+            "written": str(answer),
+            "prompt": expected_steps[index].get("prompt"),
+            "expected": str(expected_steps[index].get("answerKey")),
+        }
+        for index, (step_id, answer) in enumerate(steps)
+    ]
+    row = PaperWorkEvidence(
+        student_id=student.id,
+        session_id=sitting.id,
+        lesson_id=lesson_id,
+        segment_id=segment.id,
+        question_id=question_id,
+        client_submission_id=client_submission_id,
+        marks=marks,
+        source=source,
+    )
+    session.add(row)
+    await session.flush()
+    if matched(row) and question is not None:
+        await _record_check_pass(session, student, sitting, segment, question, row)
+    return row
+
+
+async def _checked_question(
+    session: AsyncSession,
+    student: User,
+    *,
+    lesson_id: UUID,
+    session_id: UUID,
+    segment_id: UUID,
+    question_id: str,
+    client_submission_id: UUID | None,
+) -> PaperWorkEvidence | tuple[LessonSession, LessonSegment, dict[str, Any], list[Any]]:
+    """The checks every paper-work route makes before anything is marked.
+
+    Returns the earlier row for a repeated client submission, else the
+    sitting, the segment, the question and its approved steps.
+    """
     sitting = await session.get(LessonSession, session_id)
     segment = await session.get(LessonSegment, segment_id)
     if (
@@ -168,35 +232,39 @@ async def submit_typed_paper_work(
         raise StepsNotApproved()
     if any(step.get("answerKey") is None for step in expected):
         raise StepsUnmarkable()
-    expected_ids = [str(step.get("id")) for step in expected]
-    submitted_ids = [step_id for step_id, _ in steps]
-    if submitted_ids != expected_ids:
-        raise StepsOutOfOrder()
-    # S138: the teacher's read draws each step as the child wrote it, beside
-    # the expected line, so the mark keeps both. Typed text only, like an
-    # online answer; a photo is still never stored (ADR 0009).
-    expected_steps = cast(list[dict[str, Any]], expected)
-    marks = [
-        {
-            "stepId": step_id,
-            "matched": answer_matches(answer, expected_steps[index]) is True,
-            "written": str(answer),
-            "prompt": expected_steps[index].get("prompt"),
-            "expected": str(expected_steps[index].get("answerKey")),
-        }
-        for index, (step_id, answer) in enumerate(steps)
-    ]
+    return sitting, segment, cast(dict[str, Any], question), cast(list[Any], expected)
+
+
+async def photo_steps(
+    session: AsyncSession, student: User, **where: Any
+) -> PaperWorkEvidence | list[dict[str, Any]]:
+    """The approved steps a photo is read against, or the earlier row."""
+    found = await _checked_question(session, student, **where)
+    if isinstance(found, PaperWorkEvidence):
+        return found
+    return cast(list[dict[str, Any]], found[3])
+
+
+async def record_no_photo(session: AsyncSession, student: User, **where: Any) -> PaperWorkEvidence:
+    """Lydia, 21 Dec: "Continue without it" is recorded as not completed.
+
+    The row is a fact, no photo for this check, never a verdict that the
+    child skipped. It has no marks, so it never counts as a pass.
+    """
+    found = await _checked_question(session, student, **where)
+    if isinstance(found, PaperWorkEvidence):
+        return found
+    sitting, segment, _question, _expected = found
     row = PaperWorkEvidence(
         student_id=student.id,
         session_id=sitting.id,
-        lesson_id=lesson_id,
+        lesson_id=where["lesson_id"],
         segment_id=segment.id,
-        question_id=question_id,
-        client_submission_id=client_submission_id,
-        marks=marks,
+        question_id=where["question_id"],
+        client_submission_id=where.get("client_submission_id"),
+        marks=[],
+        source="no_photo",
     )
     session.add(row)
     await session.flush()
-    if matched(row) and question is not None:
-        await _record_check_pass(session, student, sitting, segment, question, row)
     return row

@@ -8,6 +8,10 @@ her ruling and the date, and build it.
 |---|-----|--------------|---------------|-------|
 | 5 | Share feedback, teacher lines | Six messages teachers read end "use Share feedback in the sidebar" (a lesson that could not be prepared, a picture or file held back by the safety check). Under the 19 Dec rule a line names the control and its screen, but in the teacher app Share feedback is on every screen. Should they end "use Share feedback" alone, or name somewhere specific? | Words a teacher reads, and her rule. | 19 Dec |
 | 10 | Handover 9 | Of the failures that reach nobody (error screens, pictures/narration not made, safety holds, Ask Nevo down, card payment failed, notification email undelivered), should any email support so its line may say so? | Which failures we promise to act on. | 19 Dec |
+| 15 | Photo route: what counts as someone in the photo | Drafted: any face, or any part of a body other than a hand or fingers holding the page or the pen. A hand is in nearly every photo of an exercise book, so refusing hands would refuse most photos. Is that the line? | ADR 0009 makes the person rule hers. The route waits on this. | 21 Dec |
+
+| 16 | Photo route: a page Nevo cannot read | Too dark, blurred or cut off. There are no words for this yet. A heading and up to two lines? | Words a child reads. | 21 Dec |
+
 
 ## Answered
 

@@ -51,6 +51,9 @@ class AiGenerationRequest:
     #: the final screen still reads every word delivered. Measured 17 Dec:
     #: three screens of 1.3-1.9s each in a row made a two-line answer 7-8s.
     low_latency_safety: bool = False
+    #: Held for the call only (ADR 0009). The paper-work photo route is the one
+    #: caller; the providers refuse an image to a model that keeps requests.
+    images: tuple["ProviderImage", ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

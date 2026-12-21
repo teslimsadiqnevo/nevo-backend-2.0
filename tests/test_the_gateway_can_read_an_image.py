@@ -111,17 +111,16 @@ def test_the_audit_row_has_nowhere_to_put_an_image() -> None:
     assert "image" not in str(AiCallAudit.__dataclass_fields__.keys()).lower()
 
 
-def test_the_camera_route_does_not_exist_yet() -> None:
-    """Holds the line until Lydia has worded the safety phase.
-
-    If this starts failing, either that phase exists and this test should be
-    updated to match it, or a route that reads a child's photograph shipped
-    without the person check ADR 0009 requires.
-    """
+def test_the_camera_route_holds_the_photo_in_memory_only() -> None:
+    """A FastAPI UploadFile spools anything over a megabyte to a temporary
+    file on disk, which ADR 0009 forbids. The photo is the request body,
+    read into memory and cleared after the read."""
     from nevo.api import paper_work
 
     source = inspect.getsource(paper_work)
-    assert "image" not in source.lower(), "a camera route needs ADR 0009's safety phase first"
+    assert "UploadFile" not in source and "File(" not in source
+    assert "request.stream()" in source
+    assert "held.clear()" in source
 
 
 def _no_call_allowed() -> tuple[httpx.AsyncClient, list[httpx.Request]]:

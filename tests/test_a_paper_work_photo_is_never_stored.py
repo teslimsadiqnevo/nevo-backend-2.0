@@ -23,7 +23,10 @@ import pathlib
 
 import pytest
 
-MODULE = pathlib.Path(__file__).resolve().parents[1] / "src" / "nevo" / "api" / "paper_work.py"
+ROOT = pathlib.Path(__file__).resolve().parents[1] / "src" / "nevo"
+MODULE = ROOT / "api" / "paper_work.py"
+#: Every module a photo passes through (T5, 21 Dec).
+PHOTO_MODULES = (MODULE, ROOT / "paper_work" / "photo.py")
 ADR = (
     pathlib.Path(__file__).resolve().parents[1]
     / "docs"
@@ -59,7 +62,7 @@ IMAGE_INTAKE = ("UploadFile", "File(", "image", "photo", "bytes", "multipart")
 
 
 def _source() -> str:
-    return MODULE.read_text()
+    return "\n".join(module.read_text() for module in PHOTO_MODULES)
 
 
 def _prose() -> str:
@@ -72,12 +75,9 @@ def _prose() -> str:
     return " ".join(" ".join(lines).split())
 
 
-def test_the_module_takes_no_image_yet() -> None:
-    """The current state: typed only, which is why nothing stores anything.
-
-    When the camera route lands this test is expected to change - and the one
-    below it is the one that must not.
-    """
+def test_the_photo_is_never_a_spooled_file() -> None:
+    """The camera route exists (T5). It takes the photo as the request body:
+    an UploadFile would spool it to a temporary file on disk."""
     source = _source()
     assert "typed_no_camera" in source
     assert "UploadFile" not in source

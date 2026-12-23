@@ -8,15 +8,16 @@ her ruling and the date, and build it.
 |---|-----|--------------|---------------|-------|
 | 5 | Share feedback, teacher lines | Six messages teachers read end "use Share feedback in the sidebar" (a lesson that could not be prepared, a picture or file held back by the safety check). Under the 19 Dec rule a line names the control and its screen, but in the teacher app Share feedback is on every screen. Should they end "use Share feedback" alone, or name somewhere specific? | Words a teacher reads, and her rule. | 19 Dec |
 | 10 | Handover 9 | Of the failures that reach nobody (error screens, pictures/narration not made, safety holds, Ask Nevo down, card payment failed, notification email undelivered), should any email support so its line may say so? | Which failures we promise to act on. | 19 Dec |
-| 15 | Photo route: what counts as someone in the photo | Drafted: any face, or any part of a body other than a hand or fingers holding the page or the pen. A hand is in nearly every photo of an exercise book, so refusing hands would refuse most photos. Is that the line? | ADR 0009 makes the person rule hers. The route waits on this. | 21 Dec |
 
-| 16 | Photo route: a page Nevo cannot read | Too dark, blurred or cut off. There are no words for this yet. A heading and up to two lines? | Words a child reads. | 21 Dec |
 
+| 18 | Photo route: the person check happens after the photo is sent | Her 23 Dec answer reads as if a refused photo is never sent out. It is: the AI that reads the page is also what spots a person, so a photo with a face goes to Anthropic once and is not kept. Is that acceptable, or must faces be caught on the child's device first? | Her rule rests on it. | 23 Dec |
 
 ## Answered
 
 | # | Ask | Ruling | Date |
 |---|-----|--------|------|
+| 15 | Photo route: what counts as someone in the photo | A hand or fingers holding the page or the pen is fine. Any face or other body part is refused, and a doubt is refused; an occasional sleeve or forearm refusal is accepted. | 23 Dec |
+| 16 | Photo route: a page Nevo cannot read | "Nevo couldn't read this one." then "The photo might be too dark or blurry, or part of the page might be missing." and "Try another in good light with the whole page showing, or type your working instead." | 23 Dec |
 | 6 | Photo route: someone in the photo | Heading "Let's try that again." with her 12 Nov line unchanged beneath it. | 21 Dec |
 | 7 | Photo route: working needs more doing | Heading "Keep going." then "Nevo has read what you have so far. Finish the rest and take another photo when you are done." Not a failure state: no marking, nothing about what is wrong. | 21 Dec |
 | 8 | Photo route: the save line | "Got it. Nevo has read your working." Full stop, not a dash. Only after the read is confirmed, never on the attempt (D208). | 21 Dec |

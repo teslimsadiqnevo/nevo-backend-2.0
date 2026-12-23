@@ -123,10 +123,16 @@ Continue without it: no marks, never a pass, shown to the teacher as no photo
 for the check and to the child as nothing at all. The child's words are
 Lydia's, 21 December.
 
-What counts as a person in the photo is still hers to word. The prompt's draft
-(migration 0196) is any face, or any part of a body other than a hand or
-fingers holding the page or the pen, and the route waits on its own branch
-until she has said.
+What counts as a person in the photo is Lydia's rule, 23 December: any face, or
+any part of a body other than a hand or fingers holding the page or the pen.
+A doubt is a refusal, and a sleeve or forearm that trips it now and then is
+accepted, because a false refusal costs a retake.
+
+The check is made by the model that reads the page, so a refused photo has
+still been sent to Anthropic once, held for that call and not kept. Refusing
+stops it being read and kept, not being sent. Stopping that would need a check
+on the child's own device or on our server before any call, which does not
+exist.
 
 ## How this is held
 

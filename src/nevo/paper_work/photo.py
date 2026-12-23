@@ -31,6 +31,12 @@ KEEP_GOING_HEADING = "Keep going."
 KEEP_GOING_LINE = (
     "Nevo has read what you have so far. Finish the rest and take another photo when you are done."
 )
+#: Lydia, 23 Dec. Covers all three causes without guessing which one it was.
+UNREADABLE_HEADING = "Nevo couldn't read this one."
+UNREADABLE_LINE = (
+    "The photo might be too dark or blurry, or part of the page might be missing.\n"
+    "Try another in good light with the whole page showing, or type your working instead."
+)
 #: Only once the read is confirmed, never on the attempt (D208).
 READ_LINE = "Got it. Nevo has read your working."
 

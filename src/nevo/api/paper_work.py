@@ -158,8 +158,8 @@ class PhotoPaperWorkResponse(CamelResponse):
     """What Nevo made of one photo. The photo itself is already gone."""
 
     outcome: Literal["person_in_photo", "unreadable", "keep_going", "read"]
-    #: Lydia's words for the child (21 Dec). Null for unreadable, which has
-    #: none of hers yet.
+    #: Lydia's words for the child (21 and 23 Dec). A line break in message
+    #: separates its two lines. heading is null only once the page is read.
     heading: str | None = None
     message: str | None = None
     #: Every outcome but read leaves the typed route and Continue without it
@@ -244,7 +244,9 @@ async def submit_paper_work_photo(
             outcome=read.outcome, heading=photo.KEEP_GOING_HEADING, message=photo.KEEP_GOING_LINE
         )
     if read.outcome == "unreadable":
-        return PhotoPaperWorkResponse(outcome=read.outcome)
+        return PhotoPaperWorkResponse(
+            outcome=read.outcome, heading=photo.UNREADABLE_HEADING, message=photo.UNREADABLE_LINE
+        )
     try:
         row = await paper_work_service.submit_typed_paper_work(
             session,

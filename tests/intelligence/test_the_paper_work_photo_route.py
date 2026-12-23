@@ -156,6 +156,11 @@ def test_a_page_that_cannot_be_read_offers_the_typed_route(runtime):
     ):
         body = _send(runtime, gateway, sitting).json()
         assert body["outcome"] == "unreadable"
+        assert body["heading"] == "Nevo couldn't read this one."
+        assert body["message"].split("\n") == [
+            "The photo might be too dark or blurry, or part of the page might be missing.",
+            "Try another in good light with the whole page showing, or type your working instead.",
+        ]
         assert body["typedRouteAvailable"] is True
     assert _rows(runtime) == []
 

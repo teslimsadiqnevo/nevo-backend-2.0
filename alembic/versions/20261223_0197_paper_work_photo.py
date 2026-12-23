@@ -5,7 +5,7 @@ photo (never the photo itself, ADR 0009), or that there is no photo for the
 check. The prompt reads a child's working, and reads nothing when someone is
 in the picture.
 
-0196, 21 December 2026.
+0197, 23 December 2026.
 """
 
 from collections.abc import Sequence
@@ -14,19 +14,22 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision: str = "20261221_0196"
-down_revision: str | Sequence[str] | None = "20261220_0195"
+revision: str = "20261223_0197"
+down_revision: str | Sequence[str] | None = "20261223_0196"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 NAME = "paper_work_photo.default"
 
-#: The person rule (what counts as someone in the photo) is Lydia's to word,
-#: ADR 0009. Held on its branch until she has.
+#: The person rule is Lydia's, 23 Dec: a hand or fingers holding the page or the
+#: pen is fine, any face or other body part is not, and a doubt is a refusal,
+#: because a retake costs less than a child's face being read.
 SYSTEM = (
     "You read a photo of a school pupil's handwritten working in an exercise book or on "
     "paper. First decide whether a person is in the photo: any face, or any part of a "
-    "body other than a hand or fingers holding the page or the pen. If a person is in it, "
+    "body other than a hand or fingers holding the page or the pen. A person in the "
+    "background, a reflection, or a photograph of a real person counts. A drawing or a "
+    "printed diagram does not. If you are not sure, set person true. If a person is in it, "
     "set person true, read nothing, and return no steps. Otherwise read the working "
     "against the numbered steps given. For each step return its stepId and written, the "
     "line the pupil wrote for that step exactly as written, without correcting it; use "

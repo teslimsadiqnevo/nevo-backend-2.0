@@ -89,7 +89,10 @@ PROGRESS = (
 #:
 #: Listed here rather than in KEPT so the script can say out loud what it left
 #: behind and why, instead of looking like it forgot.
-APPEND_ONLY = ("signal_events",)
+#:
+#: mastery_transition_evidence is the same case: its own trigger refuses any
+#: delete outside a retention purge, and nothing in delivery reads it.
+APPEND_ONLY = ("signal_events", "mastery_transition_evidence")
 
 #: Derived signals about how the child is getting on.
 #:

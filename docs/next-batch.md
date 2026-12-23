@@ -5,11 +5,11 @@ with its commit when it ships.
 
 | Ask | What | Due | Notes |
 |-----|------|-----|-------|
-| Lessons open in the format that works | `nevo.intelligence.format_memory`: start from onboarding (audio after `read_aloud` used, else reading), then move the default to a format whose first-try check results beat the starting one by 15 points, with 8 or more answers in each, over the latest 30 answers per format. Moves back the same way. Recorded per lesson as `openingFormatRead`. | Live | Lydia, 21 Dec (second message). The bar of 8 answers and 15 points is ours, against noise; she may want a say. Sections only open on Listen where they have a recording (ME-K33). |
-| readAloud required | `POST /api/baseline/trials` refuses a reading run with no `readAloud` (422 `read_aloud_required`) | On branch `read-aloud-required`, waiting for Yinka to send the field | Lydia, 21 Dec. Pushing it first would stop onboarding for every learner from Primary 4 up. |
+| Lessons open in the format that works | `nevo.intelligence.format_memory`: start from onboarding (audio after `read_aloud` used, else reading), then move the default to a format whose results beat the starting one, and back the same way. Results are first-try check answers, with a section opened and quit counted as a miss in its format; hints are left out. Starting numbers: 8 pieces of evidence in each format, 15 points better, latest 30 per format, moved without a deploy at `PUT /api/ops/format-thresholds`. Recorded per lesson as `openingFormatRead`. | Live | Lydia, 21 and 23 Dec. Sections only open on Listen where they have a recording (ME-K33). |
 
 ## Done
 
 | Ask | Commit | Date |
 |-----|--------|------|
+| readAloud required on every reading run (422 `read_aloud_required`), after the frontend began sending it (check 92) | the commit adding this row | 23 Dec 2026 |
 | ME-K38: the engine's six routes open to /me | a11e8bd | 18 Dec 2026 |

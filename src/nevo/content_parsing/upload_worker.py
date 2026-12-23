@@ -80,6 +80,7 @@ class UploadParsingWorker:
                     if time.monotonic() >= next_sweep:
                         next_sweep = time.monotonic() + EXTRAS_SWEEP_SECONDS
                         await self.retry_lost_extras()
+                        await self.retry_lost_practice()
                     await asyncio.sleep(1)
             except asyncio.CancelledError:
                 raise
@@ -207,6 +208,7 @@ class UploadParsingWorker:
                 return True
             if not extras_first:
                 self._extras_after_ready(upload_id, parsed, actor_id)
+            self._practice_after_ready(upload_id, parsed, actor_id)
         except asyncio.CancelledError:
             await _stop(work)
             await self._release(upload_id, token)
@@ -459,6 +461,74 @@ class UploadParsingWorker:
         task = asyncio.create_task(write(), name=f"lesson-extras-{upload_id}")
         self.extras.add(task)
         task.add_done_callback(self.extras.discard)
+
+    def _practice_after_ready(self, upload_id: UUID, parsed: object, actor_id: UUID) -> None:
+        """Practice for every section, once the lesson reads ready.
+
+        After ready in a school too: its items carry their own approval, so
+        they cannot lapse a sign-off the way a new check would.
+        """
+
+        async def write() -> None:
+            from nevo.ai_gateway.service import AiGatewayService
+            from nevo.content_parsing.practice import add_practice
+
+            gateway = getattr(self.parser, "_ai_gateway", None)
+            lesson_id = getattr(parsed, "lesson_id", None)
+            if not isinstance(gateway, AiGatewayService) or lesson_id is None:
+                return
+            try:
+                async with asyncio.timeout(10 * 60):
+                    written = await add_practice(self.sessions, gateway, lesson_id, actor_id)
+                logger.info("Practice lesson=%s %s", lesson_id, written)
+                async with self.sessions.begin() as session:
+                    job = await session.get(UploadJob, upload_id, with_for_update=True)
+                    if job is not None and not written["failed"]:
+                        upload_eta.note_stage(job, "practice_done")
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.warning("Practice not added lesson=%s", lesson_id, exc_info=True)
+
+        task = asyncio.create_task(write(), name=f"lesson-practice-{upload_id}")
+        self.extras.add(task)
+        task.add_done_callback(self.extras.discard)
+
+    async def retry_lost_practice(self, *, now: datetime | None = None) -> int:
+        """Practice a restart or a failed call cut short, for either kind of lesson."""
+
+        now = now or datetime.now(UTC)
+        running = {task.get_name() for task in self.extras}
+        picked: list[tuple[UUID, UUID, UUID]] = []
+        async with self.sessions.begin() as session:
+            jobs = await session.scalars(
+                select(UploadJob)
+                .where(
+                    UploadJob.status.in_(("ready", "confirmed")),
+                    UploadJob.completed_at >= now - EXTRAS_WINDOW,
+                    UploadJob.completed_at <= now - EXTRAS_GRACE,
+                )
+                .with_for_update(skip_locked=True)
+            )
+            for job in jobs:
+                times = dict(job.stage_times or {})
+                tries = times.get("practice_retries")
+                tries = tries if isinstance(tries, int) else 0
+                lesson_id = (job.structure or {}).get("lessonId")
+                if (
+                    "practice_done" in times
+                    or "ready_to_assign" not in times
+                    or tries >= EXTRAS_RETRIES
+                    or not lesson_id
+                    or job.requested_by_id is None
+                    or f"lesson-practice-{job.id}" in running
+                ):
+                    continue
+                job.stage_times = {**times, "practice_retries": tries + 1}
+                picked.append((job.id, UUID(str(lesson_id)), job.requested_by_id))
+        for upload_id, lesson_id, actor_id in picked:
+            self._practice_after_ready(upload_id, SimpleNamespace(lesson_id=lesson_id), actor_id)
+        return len(picked)
 
     async def _complete_lesson(self, parsed: object, actor_id: UUID) -> None:
         """What the lesson carries for the engine, before it reads ready. Never its failure.

@@ -8,6 +8,7 @@ her ruling and the date, and build it.
 |---|-----|--------------|---------------|-------|
 | 5 | Share feedback, teacher lines | Six messages teachers read end "use Share feedback in the sidebar" (a lesson that could not be prepared, a picture or file held back by the safety check). Under the 19 Dec rule a line names the control and its screen, but in the teacher app Share feedback is on every screen. Should they end "use Share feedback" alone, or name somewhere specific? | Words a teacher reads, and her rule. | 19 Dec |
 | 10 | Handover 9 | Of the failures that reach nobody (error screens, pictures/narration not made, safety holds, Ask Nevo down, card payment failed, notification email undelivered), should any email support so its line may say so? | Which failures we promise to act on. | 19 Dec |
+| 19 | Practice and the hands-on activities | 41 sections carry an activity from the uploaded material and 32 of those need materials. Her breakdown says nothing may need anything off the screen. Stop offering them, or keep them because the teacher's own material asked for them? | Her rule, against what is live. | 23 Dec |
 
 ## Answered
 

@@ -346,3 +346,56 @@ def test_extras_a_restart_cut_short_are_written_again(me, monkeypatch):
     assert "extras_done" in times and times["extras_retries"] == 1
     assert (upload not in [str(x) for x in written[1:]] and again == 0) or lesson not in written[1:]
     assert soon == 0
+
+
+def test_practice_is_written_after_ready_and_again_if_it_was_cut_short(me, monkeypatch):
+    """Lydia's breakdown, 23 Dec. A failed call is tried again; a finished one is not."""
+
+    from datetime import timedelta
+
+    from nevo.ai_gateway.service import AiGatewayService
+    from nevo.content_parsing import practice
+    from nevo.content_parsing.upload_worker import EXTRAS_GRACE, UploadParsingWorker
+    from nevo.db.models.product import UploadJob
+
+    client, mailer, sessions = me
+    _, auth = _signed_in(client, mailer)
+    upload = _upload(client, auth).json()["uploadId"]
+    lesson = uuid4()
+    calls: list[object] = []
+
+    async def add_practice(sessions, gateway, lesson_id, actor_id):
+        if lesson_id == lesson:
+            calls.append(lesson_id)
+        return {"sections": 1, "items": 1, "failed": 1 if len(calls) == 1 else 0}
+
+    monkeypatch.setattr(practice, "add_practice", add_practice)
+
+    async def scenario():
+        async with sessions.begin() as session:
+            job = await session.get(UploadJob, upload)
+            job.status, job.completed_at = "ready", datetime.now(UTC) - EXTRAS_GRACE * 2
+            job.structure = {**(job.structure or {}), "lessonId": str(lesson)}
+            job.stage_times = {"ready_to_assign": "2026-12-23T10:00:00+00:00"}
+
+        class Parser:
+            _ai_gateway = object.__new__(AiGatewayService)
+
+        worker = UploadParsingWorker(sessions, Parser())
+        marks = []
+        for _ in range(3):
+            await worker.retry_lost_practice()
+            await worker.drain()
+            async with sessions() as session:
+                marks.append("practice_done" in (await session.get(UploadJob, upload)).stage_times)
+        async with sessions.begin() as session:
+            # Too soon after ready: the first run may still be going.
+            job = await session.get(UploadJob, upload)
+            job.completed_at = datetime.now(UTC) - timedelta(minutes=1)
+            job.stage_times = {"ready_to_assign": "2026-12-23T10:00:00+00:00"}
+        await worker.retry_lost_practice()
+        await worker.drain()
+        return marks
+
+    assert asyncio.run(scenario()) == [False, True, True]
+    assert len(calls) == 2

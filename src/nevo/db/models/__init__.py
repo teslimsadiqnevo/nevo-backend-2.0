@@ -76,6 +76,7 @@ from nevo.db.models.out_of_school import OutOfSchoolLearning
 from nevo.db.models.paper_work import PaperWorkEvidence
 from nevo.db.models.partner_inquiry import PartnerInquiry
 from nevo.db.models.permission import Admin, AdminInvitation, AdminScopeAssignment
+from nevo.db.models.practice import PracticeAttempt, PracticeItem
 from nevo.db.models.probe import ProbeItem, ProbeResponse
 from nevo.db.models.product import (
     DpaAcceptance,
@@ -191,6 +192,8 @@ __all__ = [
     "PaymentTransaction",
     "PaymentWebhookEvent",
     "PostLessonProcessing",
+    "PracticeAttempt",
+    "PracticeItem",
     "ProbeItem",
     "ProbeResponse",
     "RosterSyncIssue",

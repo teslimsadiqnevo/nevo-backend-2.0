@@ -76,6 +76,7 @@ from nevo.api.parents import router as parent_router
 from nevo.api.partner_inquiries import router as partner_inquiry_router
 from nevo.api.partner_inquiries import tosse_router
 from nevo.api.permissions import router as permission_router
+from nevo.api.practice import router as practice_router
 from nevo.api.probe import router as probe_router
 from nevo.api.product_admin import router as product_admin_router
 from nevo.api.product_auth import router as product_auth_router
@@ -538,6 +539,7 @@ app.include_router(lesson_review_router)
 app.include_router(onboarding_router)
 app.include_router(out_of_school_router)
 app.include_router(paper_work_router)
+app.include_router(practice_router)
 app.include_router(learning_support_router)
 app.include_router(learning_support_records_router)
 app.include_router(student_entry_router)

@@ -640,6 +640,8 @@ class ContentSafetyGuard:
         "calculation_parts",
         "content_guided_steps_backfill",
         "content_check_help",
+        "practice_items",
+        "practice_check",
         "concept_prerequisites",
         "calculation_support",
     )

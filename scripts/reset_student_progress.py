@@ -57,6 +57,7 @@ PROGRESS = (
     # attempt will be marked afresh. T12.
     "lesson_mark_overrides",
     "paper_work_evidence",
+    "practice_attempts",
     "concept_review_evidence",
     "scaffold_problem_logs",
     "post_lesson_processing",

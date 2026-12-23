@@ -70,6 +70,7 @@ from nevo.db.models.mastery import (
     StudentConceptScaffoldState,
     StudentConceptScheduling,
 )
+from nevo.db.models.mastery_evidence import MasteryTransitionEvidence
 from nevo.db.models.me import MeCheckPrediction, MeContactRequest, MePurchase
 from nevo.db.models.media_usage import media_usage_events  # noqa: F401
 from nevo.db.models.out_of_school import OutOfSchoolLearning
@@ -173,6 +174,7 @@ __all__ = [
     "LessonReviewSignoff",
     "LessonSegment",
     "LessonSession",
+    "MasteryTransitionEvidence",
     "MeCheckPrediction",
     "MeContactRequest",
     "MePurchase",

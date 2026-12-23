@@ -13,6 +13,7 @@ her ruling and the date, and build it.
 
 | # | Ask | Ruling | Date |
 |---|-----|--------|------|
+| 17 | Format read: how much evidence, and what "further" means | Ship 8, 15 points and the last 30, but changeable without a deploy. Add finishing sections: quitting is the strongest sign and answers cannot see it. Leave hints out: asking for help is the support working. The per-lesson record stays as it is, no label, shown to nobody. | 23 Dec |
 | 6 | Photo route: someone in the photo | Heading "Let's try that again." with her 12 Nov line unchanged beneath it. | 21 Dec |
 | 7 | Photo route: working needs more doing | Heading "Keep going." then "Nevo has read what you have so far. Finish the rest and take another photo when you are done." Not a failure state: no marking, nothing about what is wrong. | 21 Dec |
 | 8 | Photo route: the save line | "Got it. Nevo has read your working." Full stop, not a dash. Only after the read is confirmed, never on the attempt (D208). | 21 Dec |

@@ -43,6 +43,7 @@ from nevo.api.docs import (
 from nevo.api.email_confirmation import router as email_confirmation_router
 from nevo.api.exports import router as exports_router
 from nevo.api.exports import student_router as exports_student_router
+from nevo.api.format_ops import router as format_ops_router
 from nevo.api.frontend_unblockers import router as frontend_unblockers_router
 from nevo.api.guardian_consent import router as guardian_consent_router
 from nevo.api.harness_seed import router as harness_seed_router
@@ -549,6 +550,7 @@ app.include_router(support_router)
 app.include_router(sso_router)
 app.include_router(teacher_assignment_router)
 app.include_router(media_ops_router)
+app.include_router(format_ops_router)
 app.include_router(harness_seed_router)
 app.include_router(licences_router)
 app.include_router(deferred_media_router)

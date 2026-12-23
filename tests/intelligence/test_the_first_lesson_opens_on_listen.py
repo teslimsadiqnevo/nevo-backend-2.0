@@ -9,6 +9,7 @@ tally of taps. A section without the format opens as it always did."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -75,8 +76,11 @@ def test_a_read_with_no_sitting_opens_on_reading() -> None:
 # The default, read from results (Lydia, 21 Dec).
 
 from nevo.intelligence.format_memory import (  # noqa: E402
-    MIN_ANSWERS,
+    DEFAULTS,
+    Thresholds,
+    Visit,
     decide,
+    quit_sections,
     section_format,
     starting_format,
 )
@@ -117,7 +121,7 @@ def test_and_moves_back_when_that_stops_being_true() -> None:
 def test_one_switch_because_the_room_was_loud_moves_nothing() -> None:
     answers = _answers("text", 2, 0) + _answers("audio", 6, 4)
     assert decide("audio", answers).default == "audio"
-    assert MIN_ANSWERS > 2
+    assert DEFAULTS.min_answers > 2
 
 
 def test_a_near_tie_leaves_the_default_where_it_is() -> None:
@@ -144,3 +148,66 @@ def test_pace_and_wording_are_never_read() -> None:
 
     code = inspect.getsource(format_memory).split('"""', 2)[2]
     assert "depth" not in code and "slower" not in code
+    # Hints are left out on purpose (Lydia, 23 Dec).
+    assert "hint_count" not in code and "HINT" not in code
+
+
+# Quitting a section (Lydia, 23 Dec).
+
+NOW = datetime(2026, 12, 23, 12, tzinfo=UTC)
+LESSON = uuid4()
+
+
+def _visit(segment="b", order=2, *, days=3, ms=60_000, fmt="audio", exited=True):
+    return Visit(LESSON, segment, order, NOW - timedelta(days=days), ms, fmt, exited)
+
+
+def _quit(*visits, finished=(), passed=(), last=4):
+    return [
+        fmt
+        for _, fmt in quit_sections(
+            visits,
+            last_order={LESSON: last},
+            finished_lessons=set(finished),
+            passed=set(passed),
+            now=NOW,
+        )
+    ]
+
+
+def test_a_section_opened_and_quit_counts_once_against_its_format() -> None:
+    earlier = _visit("a", 1, fmt="text")
+    assert _quit(earlier, _visit()) == ["audio"]
+    # Quitting the same place twice is one section, not two.
+    assert _quit(_visit(days=5), _visit(days=3)) == ["audio"]
+
+
+def test_what_is_not_quitting() -> None:
+    assert _quit(_visit(), finished=[LESSON]) == []
+    assert _quit(_visit(), passed=["b"]) == []
+    # They came back and got past it, in whatever format.
+    assert _quit(_visit(), _visit("c", 3, days=2, exited=False)) == []
+    # The bell went today, a section opened and shut, the lesson still open,
+    # and the last section, where leaving looks the same as being done.
+    assert _quit(_visit(days=0)) == []
+    assert _quit(_visit(ms=2_000)) == []
+    assert _quit(_visit(exited=False)) == []
+    assert _quit(_visit("d", 4)) == []
+
+
+def test_a_learner_who_always_quits_on_audio_moves_without_answering_anything() -> None:
+    evidence = [("audio", False)] * 8 + _answers("text", 6, 2)
+    assert decide("audio", evidence).default == "text"
+
+
+def test_the_numbers_move_the_decision() -> None:
+    evidence = _answers("text", 4, 0) + _answers("audio", 3, 1)
+    assert decide("audio", evidence).default == "audio"
+    moved = decide("audio", evidence, Thresholds(min_answers=4, margin_points=20))
+    assert moved.default == "text"
+    assert moved.record()["thresholds"]["minAnswers"] == 4
+
+
+def test_exactly_the_margin_is_enough() -> None:
+    evidence = _answers("text", 16, 4) + _answers("audio", 13, 7)
+    assert decide("audio", evidence).default == "text"

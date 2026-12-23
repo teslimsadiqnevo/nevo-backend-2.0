@@ -53,6 +53,13 @@ CONCURRENCY = 3
 #: A one-line statement or a bridge between ideas holds nothing to practise.
 MIN_WORDS = 15
 MAX_TEXT = 400
+#: Said beside the stored prompt. An invented "Ada" or "Tunde" is often a real
+#: learner's name at that school, and the safety check then refuses the batch.
+NO_NAMES = (
+    "Never give a person in an item a name, invented or not. Say what they are instead: "
+    "a trader, a farmer, a learner, a bus driver. Keep a name only where the section "
+    "itself teaches about that person or company."
+)
 SOURCE_LIMIT = 24_000
 
 BLANK = re.compile(r"\[\[(\d)\]\]")
@@ -287,6 +294,7 @@ async def _ask(
             timeout_seconds=120,
             json_output=True,
             model=MODEL,
+            system_instruction_suffix=NO_NAMES if prompt == WRITE_PROMPT else "",
         )
     )
     if result.fallback_used or result.stop_reason == "max_tokens":
@@ -387,9 +395,19 @@ async def add_practice(
             try:
                 return await write_items(gateway, lesson, batch, actor_id)
             except Exception as error:  # optional: never the lesson's failure
-                failed += 1
-                logger.warning("Practice skipped lesson=%s: %s", lesson_id, type(error).__name__)
-                return []
+                logger.warning(
+                    "Practice failed lesson=%s sections=%s: %s",
+                    lesson_id,
+                    len(batch),
+                    type(error).__name__,
+                )
+        if len(batch) == 1:
+            failed += 1
+            return []
+        # One section the safety check holds, or one reply too long, must not
+        # cost the others theirs. Every half is screened again in full.
+        half = len(batch) // 2
+        return [*await one(batch[:half]), *await one(batch[half:])]
 
     kept = [pair for found in await asyncio.gather(*map(one, batches)) for pair in found]
     added = await _store(sessions, lesson_id, kept) if kept else 0

@@ -18,12 +18,14 @@ class RecordingSafety:
         self.phases: list[str] = []
         self.block_input = block_input
         self.delay = delay
+        self.done = 0
 
     async def check(self, text, *, phase, **kwargs):
         self.phases.append(phase.split(":")[0])
         await asyncio.sleep(self.delay)
         if self.block_input and phase.startswith("input:"):
             raise SafetyBlocked()
+        self.done += 1
 
 
 class SlowProvider(SequenceProvider):
@@ -31,8 +33,12 @@ class SlowProvider(SequenceProvider):
         super().__init__(responses)
         self.delay = delay
         self.finished = 0
+        self.safety: RecordingSafety | None = None
+        self.screens_done_at_start: int | None = None
 
     async def generate(self, request):
+        if self.safety is not None and self.screens_done_at_start is None:
+            self.screens_done_at_start = self.safety.done
         await asyncio.sleep(self.delay)
         response = await super().generate(request)
         self.finished += 1
@@ -42,6 +48,7 @@ class SlowProvider(SequenceProvider):
 def _gateway(provider, safety):
     service, calls, _ = service_with(provider)
     service._safety = safety
+    provider.safety = safety
     return service, calls
 
 
@@ -51,15 +58,14 @@ async def test_a_plain_answer_is_screened_once_on_the_way_in_and_once_on_the_way
     provider = SlowProvider([provider_response("Plants make food using light.")])
     service, _ = _gateway(provider, safety)
 
-    started = asyncio.get_running_loop().time()
     result = await service.generate(replace(request(), low_latency_safety=True))
-    took = asyncio.get_running_loop().time() - started
 
     assert result.text == "Plants make food using light."
     assert safety.phases == ["input", "final"]
-    # The input screen and the model ran side by side: two 0.05s steps and a
-    # final screen take about 0.10s, not 0.15s.
-    assert took < 0.14
+    # The input screen and the model ran side by side: the model had started
+    # before the input screen finished. Order, not elapsed time, which a busy
+    # machine stretches.
+    assert provider.screens_done_at_start == 0
 
 
 @pytest.mark.asyncio
@@ -71,6 +77,7 @@ async def test_without_it_the_screens_are_as_they_were():
     await service.generate(request())
 
     assert safety.phases == ["input", "output", "final"]
+    assert provider.screens_done_at_start == 1
 
 
 @pytest.mark.asyncio

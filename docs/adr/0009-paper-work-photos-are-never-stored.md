@@ -101,6 +101,9 @@ So the rule has three parts:
    model in it. This is a Console setting the code cannot see, so it is checked
    by hand before the route goes live and whenever the key changes.
 
+Checked on 23 December 2026: Teslim confirmed "Standard data retention" is off
+for that workspace. Check it again if the key or the workspace changes.
+
 What the page leaves open: Anthropic may still keep data where the law
 requires it or to deal with misuse, and the policy can change. If either
 matters later, a zero-retention agreement through Anthropic's sales team is the

@@ -248,3 +248,57 @@ def test_the_shipped_prompts_render() -> None:
         )
         assert "[[1]]" in rendered.system_instruction or "itemId" in rendered.system_instruction
         assert "{moves}" in rendered.user_content
+
+
+async def test_one_refused_section_does_not_cost_the_others(monkeypatch) -> None:
+    from contextlib import asynccontextmanager
+
+    sections = [_segment(f"{_segment().body} Part {number}.") for number in range(6)]
+    refused = sections[4].id
+    seen: list[int] = []
+
+    async def write_items(gateway, lesson, batch, actor_id):
+        seen.append(len(batch))
+        if any(segment.id == refused for segment in batch):
+            raise RuntimeError("refused")
+        return [(segment, {"kind": "scenario"}) for segment in batch]
+
+    stored: list[object] = []
+
+    async def store(sessions, lesson_id, kept):
+        stored.extend(segment.id for segment, _ in kept)
+        return len(kept)
+
+    class Session:
+        async def get(self, *_):
+            return SimpleNamespace(id=uuid4())
+
+        async def scalars(self, statement):
+            return sections if "lesson_segments" in str(statement).split("WHERE")[0] else []
+
+    @asynccontextmanager
+    async def sessions():
+        yield Session()
+
+    monkeypatch.setattr(practice, "write_items", write_items)
+    monkeypatch.setattr(practice, "_store", store)
+    written = await practice.add_practice(sessions, object(), uuid4(), uuid4())
+    assert written == {"sections": 6, "items": 5, "failed": 1}
+    assert set(stored) == {segment.id for segment in sections} - {refused}
+    assert max(seen) == 6 and len(seen) <= 7
+
+
+async def test_the_writer_is_told_to_name_nobody() -> None:
+    asked: list[object] = []
+
+    class Spy(_Gateway):
+        async def generate(self, request):
+            asked.append((request.prompt_name, request.system_instruction_suffix))
+            return await super().generate(request)
+
+    segment = _segment()
+    lesson = SimpleNamespace(
+        id=uuid4(), subject="Science", source_reference={}, source_type=SimpleNamespace(value="pdf")
+    )
+    await practice.write_items(Spy(segment, _judge()), lesson, [segment], uuid4())
+    assert asked == [(practice.WRITE_PROMPT, practice.NO_NAMES), (practice.CHECK_PROMPT, "")]

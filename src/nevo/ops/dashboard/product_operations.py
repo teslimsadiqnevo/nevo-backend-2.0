@@ -1,0 +1,657 @@
+"""Operational evidence, with current state separate from period observations."""
+
+from html import escape
+from typing import Any
+
+from nevo.ops.dashboard.outcomes import ROUTE_NAMES, filters, status, value
+from nevo.ops.dashboard.pages import card, table
+from nevo.ops.dashboard.shell import BASE, Period, page
+
+SOURCES = (
+    ("pipelineAccounts", "Preparation and accounts"),
+    ("economics", "Costs and providers"),
+    ("operationalHealth", "Health and navigation"),
+)
+
+
+def _get(item: dict[str, Any], path: str) -> Any:
+    result: Any = item
+    for key in path.split("."):
+        result = result.get(key) if isinstance(result, dict) else None
+    return result
+
+
+def _routes(data: dict[str, Any], source: str, path: str) -> list[tuple[str, dict[str, Any]]]:
+    return [
+        (ROUTE_NAMES.get(row.get("route"), "Unattributed"), _get(row, path) or {})
+        for row in data.get(source, {}).get("routes", [])
+    ]
+
+
+def _table(headers: list[str], rows: list[list[str]]) -> str:
+    return table(
+        [(label, index > 1) for index, label in enumerate(headers)], rows, "No reportable evidence."
+    )
+
+
+def _matrix(data: dict[str, Any], source: str, path: str, fields: list[tuple[str, str]]) -> str:
+    return _table(
+        ["Product", "Coverage", *[label for _, label in fields]],
+        [
+            [name, status(item), *[value(_get(item, key)) for key, _ in fields]]
+            for name, item in _routes(data, source, path)
+        ],
+    )
+
+
+def _money(amounts: Any) -> str:
+    if not isinstance(amounts, dict) or not amounts:
+        return value(None)
+    return "; ".join(
+        f"{escape(str(currency))} {value(amount)}" for currency, amount in sorted(amounts.items())
+    )
+
+
+def pipeline_sections(data: dict[str, Any]) -> str:
+    source = "pipelineAccounts"
+    daily, reasons = [], []
+    for name, pipeline in _routes(data, source, "pipeline"):
+        for row in pipeline.get("period", {}).get("dailyTotals", []):
+            daily.append(
+                [name, value(row.get("day"))]
+                + [
+                    value(row.get(key))
+                    for key in ("finishedRuns", "readyRuns", "failedRuns", "cancelledRuns")
+                ]
+            )
+        for row in pipeline.get("safety", {}).get("dispositions", []):
+            reasons.append([name, value(row.get("disposition")), value(row.get("count"))])
+    return (
+        card(
+            "Preparation: finished runs and readiness",
+            "These are recorded preparation runs. Ready means ready to assign under the recorded "
+            "pipeline boundary; it does not prove all media and later practice are ready. "
+            "Repeat runs remain separate from first preparation.",
+            _matrix(
+                data,
+                source,
+                "pipeline.period",
+                [
+                    ("finishedRuns", "Finished runs"),
+                    ("readyRuns", "Ready"),
+                    ("failedRuns", "Failed"),
+                    ("cancelledRuns", "Cancelled"),
+                    ("repeatRuns", "Repeat runs"),
+                    ("readySeconds.p50", "Ready p50 seconds"),
+                    ("readySeconds.p90", "Ready p90 seconds"),
+                    ("readySeconds.p95", "Ready p95 seconds"),
+                    ("readyWithin90Seconds", "Ready within 90 seconds"),
+                    ("readyAbove90Seconds", "Ready above 90 seconds"),
+                ],
+            )
+            + "<details><summary>Daily finished runs</summary>"
+            + _table(["Product", "UTC day", "Finished", "Ready", "Failed", "Cancelled"], daily)
+            + "</details>",
+        )
+        + card(
+            "Upload queue now",
+            "Current queue state and oldest wait are snapshots, separate "
+            "from selected-period run history.",
+            _matrix(
+                data,
+                source,
+                "pipeline.queueNow",
+                [
+                    ("waitingUploads", "Waiting uploads"),
+                    ("processingUploads", "Processing uploads"),
+                    ("oldestWaitingSeconds", "Oldest wait seconds"),
+                ],
+            ),
+        )
+        + card(
+            "Safety disposition and paper work",
+            "Recorded safety events are distinct from uploads. Typed paper work and photo handling "
+            "have different coverage; unavailable photo states are not zero submissions.",
+            _matrix(
+                data,
+                source,
+                "pipeline.safety",
+                [
+                    ("recordedEvents", "Recorded events"),
+                    ("heldEvents", "Recorded blocks"),
+                    ("reviewedEvents", "Reviewed"),
+                    ("pendingReview", "Pending review"),
+                ],
+            )
+            + _table(["Product", "Disposition", "Events"], reasons)
+            + _matrix(
+                data,
+                source,
+                "pipeline.paperWork",
+                [
+                    ("typedSubmissions", "Typed submissions"),
+                    ("photoSubmitted", "Photos submitted"),
+                    ("photoRead", "Photos read"),
+                    ("photoRefused", "Photos refused"),
+                    ("photoSkipped", "Photos skipped"),
+                ],
+            ),
+        )
+    )
+
+
+def account_sections(data: dict[str, Any]) -> str:
+    source = "pipelineAccounts"
+    holds = [
+        [name, value(row.get("reason")), value(row.get("count"))]
+        for name, current in _routes(data, source, "accounts.current")
+        for row in current.get("holdReasons", [])
+    ]
+    return (
+        card(
+            "Signup to first retained lesson",
+            "The signup cohort is followed to the observed cutoff. A retained qualifying lesson "
+            "start is evidence of a first lesson, not a reconstructed "
+            "activation or completion event.",
+            _matrix(
+                data,
+                source,
+                "accounts.signupFunnel",
+                [
+                    ("signedUp", "Signed up"),
+                    ("firstLessonObserved", "First lesson observed"),
+                    ("noFirstLessonObserved", "No first lesson observed"),
+                    ("medianSecondsToFirstLesson", "Median signup-to-lesson seconds"),
+                ],
+            ),
+        )
+        + card(
+            "Account state now",
+            "Current account and age-assurance state does not establish earlier hold transitions. "
+            "Identifiable follow-up remains in the existing permission-controlled staff tools.",
+            _matrix(
+                data,
+                source,
+                "accounts.current",
+                [
+                    ("learners", "Learners"),
+                    ("activeAccounts", "Active"),
+                    ("invitedAccounts", "Invited"),
+                    ("deactivatedAccounts", "Deactivated"),
+                    ("ageMismatchHolds", "Age mismatch holds"),
+                ],
+            )
+            + _table(["Product", "Recorded hold reason", "Learners"], holds),
+        )
+        + card(
+            "Consent and guardian waits now",
+            "A sent outbox item proves a recorded send, not inbox delivery or guardian reading. "
+            "Outstanding invitation and guardian waits use retained timestamps.",
+            _matrix(
+                data,
+                source,
+                "accounts.consentInvitationsNow",
+                [
+                    ("livePending", "Live pending invitations"),
+                    ("oldestPendingSeconds", "Oldest pending seconds"),
+                ],
+            )
+            + _matrix(
+                data,
+                source,
+                "accounts.consentOutboxNow",
+                [
+                    ("queued", "Queued"),
+                    ("processing", "Processing"),
+                    ("sent", "Sent"),
+                    ("failed", "Failed"),
+                    ("oldestWaitingSeconds", "Oldest queued seconds"),
+                    ("inboxDelivery", "Inbox delivery"),
+                ],
+            )
+            + _matrix(
+                data,
+                source,
+                "accounts.guardiansNow",
+                [
+                    ("outstanding", "Outstanding"),
+                    ("dormant", "Dormant"),
+                    ("notNominated", "Not nominated"),
+                    ("unknownAge", "Unknown age"),
+                    ("oldestOutstandingSeconds", "Oldest outstanding seconds"),
+                ],
+            ),
+        )
+    )
+
+
+def economics_sections(data: dict[str, Any]) -> str:
+    amounts, units, cache, providers, reasons, credits = [], [], [], [], [], []
+    for name, costs in _routes(data, "economics", "costs"):
+        amounts.append(
+            [
+                name,
+                status(costs),
+                _money(costs.get("mediaEstimatedByCurrency")),
+                value(costs.get("gatewayEstimatedUsd")),
+                value(costs.get("unknownMediaCostCalls")),
+                value(costs.get("duplicateChargesExcluded")),
+                value(costs.get("combinedEstimatedCost")),
+            ]
+        )
+        denominators, unit = costs.get("denominators") or {}, costs.get("unitCosts") or {}
+        for key, label, media_key, gateway_key in (
+            (
+                "preparedLessons",
+                "Text-parse-completed lessons",
+                "mediaPerPreparedLesson",
+                "gatewayUsdPerPreparedLesson",
+            ),
+            (
+                "activeLearners",
+                "Active learners",
+                "mediaPerActiveLearner",
+                "gatewayUsdPerActiveLearner",
+            ),
+            (
+                "activeSchools",
+                "Active schools",
+                "mediaPerActiveSchool",
+                "gatewayUsdPerActiveSchool",
+            ),
+        ):
+            units.append(
+                [
+                    name,
+                    label,
+                    value(denominators.get(key)),
+                    _money(unit.get(media_key)),
+                    value(unit.get(gateway_key)),
+                ]
+            )
+        for row in costs.get("cacheReuse", []):
+            cache.append(
+                [name]
+                + [
+                    value(row.get(key))
+                    for key in ("assetType", "runs", "cacheHits", "hitRate", "eligibleMisses")
+                ]
+            )
+    for name, provider in _routes(data, "economics", "providers"):
+        for kind in ("media", "gateway"):
+            for row in provider.get(kind, []):
+                providers.append(
+                    [
+                        name,
+                        kind,
+                        value(row.get("provider")),
+                        value(row.get("operation")),
+                        value(row.get("calls" if kind == "media" else "logicalRequests")),
+                        *[
+                            value(row.get(key))
+                            for key in (
+                                "accepted",
+                                "failed",
+                                "unfinished",
+                                "retryAttempts",
+                                "polls",
+                                "fallbacks",
+                                "complianceRetries",
+                                "medianLatencyMs",
+                            )
+                        ],
+                    ]
+                )
+                for reason, count in (row.get("failureReasons") or {}).items():
+                    reasons.append(
+                        [name, kind, value(row.get("provider")), value(reason), value(count)]
+                    )
+    for name, credit in _routes(data, "economics", "credits"):
+        credits.append(
+            [name, status(credit)]
+            + [
+                value(credit.get(key))
+                for key in (
+                    "observedChargedCredits",
+                    "terminalObservations",
+                    "observedCreditsPerDay",
+                    "openingBalance",
+                    "topUps",
+                    "currentBalance",
+                    "projectedExhaustion",
+                    "forecastConfidence",
+                )
+            ]
+        )
+    return (
+        card(
+            "Recorded cost estimates",
+            "Media and gateway accounting are shown separately. Their overlap is unresolved, so "
+            "there is no combined total. Currencies remain separate. "
+            "Surviving joins provide current "
+            "route attribution, not an event-time school allocation.",
+            _table(
+                [
+                    "Product",
+                    "Coverage",
+                    "Media estimate by currency",
+                    "Gateway estimate USD",
+                    "Media cost unknown",
+                    "Duplicate charges excluded",
+                    "Combined total",
+                ],
+                amounts,
+            ),
+        )
+        + card(
+            "Unit costs and asset reuse",
+            "Prepared lessons counts distinct retained text-parse completions. "
+            "It does not establish all-media readiness. "
+            "The denominator is explicit. Shared school preparation is not "
+            "charged once per learner. "
+            "Asset reuse differs from prompt-cache tokens; missing eligible "
+            "misses stay unavailable.",
+            _table(
+                [
+                    "Product",
+                    "Denominator",
+                    "Count",
+                    "Media estimate per unit",
+                    "Gateway USD per unit",
+                ],
+                units,
+            )
+            + _table(
+                ["Product", "Asset type", "Runs", "Cache hits", "Hit rate", "Eligible misses"],
+                cache,
+            ),
+        )
+        + card(
+            "Provider requests and failure categories",
+            "Media HTTP observations include polls; gateway rows represent logical requests. "
+            "Retry counts do not establish additional bills. Their latency boundaries differ.",
+            _table(
+                [
+                    "Product",
+                    "Source",
+                    "Provider",
+                    "Operation",
+                    "Requests",
+                    "Accepted",
+                    "Failed",
+                    "Unfinished",
+                    "Retry attempts",
+                    "Polls",
+                    "Fallbacks",
+                    "Compliance retries",
+                    "Median latency ms",
+                ],
+                providers,
+            )
+            + "<details><summary>Recorded failure categories</summary>"
+            + _table(["Product", "Source", "Provider", "Category", "Count"], reasons)
+            + "</details>",
+        )
+        + card(
+            "Credits: observations and balance evidence",
+            "An exact balance and exhaustion forecast require a verified opening balance and "
+            "top-ups. Recorded terminal credits alone cannot establish available credit.",
+            _table(
+                [
+                    "Product",
+                    "Coverage",
+                    "Observed charged credits",
+                    "Terminal observations",
+                    "Observed credits/day",
+                    "Opening balance",
+                    "Top-ups",
+                    "Current balance",
+                    "Projected exhaustion",
+                    "Forecast confidence",
+                ],
+                credits,
+            ),
+        )
+    )
+
+
+def health_sections(data: dict[str, Any]) -> str:
+    source = data.get("operationalHealth") or {}
+    health, navigation = source.get("health") or {}, source.get("navigation") or {}
+    keepalive = health.get("databaseKeepalive") or {}
+    current = keepalive.get("current") or {}
+    jobs = health.get("scheduledJobs") or {}
+    queue = health.get("deferredMedia") or {}
+    rows = []
+    for key, label in (
+        ("endpointServiceLevels", "Endpoint error and latency history"),
+        ("workerHeartbeats", "Per-worker liveness"),
+        ("deploymentCorrelation", "Deployment and log correlations"),
+    ):
+        item = health.get(key) or {}
+        rows.append([label, status(item)])
+    rows.append(["Queue history", value(queue.get("historicalDepth"))])
+    nav = [
+        [label, status(navigation.get(key) or {"status": navigation.get("status", "unavailable")})]
+        for key, label in (
+            ("screenViews", "Screen views"),
+            ("screenSequences", "Screen sequences"),
+            ("repeatScreenUse", "Repeat screen use"),
+            ("exits", "Screen exits"),
+            ("lessonEntryPoints", "Lesson entry points"),
+            ("unreachableScreens", "Unreachable screens"),
+            ("unusedScreens", "Unused screens"),
+            ("clientErrors", "Queryable client error history"),
+        )
+    ]
+    job_rows = [
+        [
+            value(row.get(key))
+            for key in ("job", "state", "lastStartedAt", "lastFinishedAt", "secondsSinceLastFinish")
+        ]
+        for row in jobs.get("jobs", [])
+    ]
+    queue_rows = [
+        [ROUTE_NAMES.get(route.get("route"), "Unattributed")]
+        + [
+            value(row.get(key))
+            for key in (
+                "kind",
+                "state",
+                "jobs",
+                "oldestCreatedAt",
+                "oldestAgeSeconds",
+                "expiredProcessingLeases",
+                "processingWithoutLease",
+            )
+        ]
+        for route in queue.get("routes", [])
+        for row in route.get("groups", [])
+    ]
+    return (
+        card(
+            "Platform database keepalive and scheduled jobs",
+            "These are platform-wide observations regardless of cohort filters. A database write "
+            "does not establish every worker's liveness. A latest mutable "
+            "job row is not run history.",
+            _table(
+                ["Evidence", "Coverage", "Value"],
+                [
+                    [
+                        "Days with a recorded write",
+                        status(keepalive),
+                        value(keepalive.get("daysWithRecordedWrite")),
+                    ],
+                    [
+                        "Days without a recorded write",
+                        status(keepalive),
+                        value(keepalive.get("daysWithoutRecordedWrite")),
+                    ],
+                    [
+                        "Latest recorded database write",
+                        status(current),
+                        value(current.get("lastRecordedAt")),
+                    ],
+                    [
+                        "Latest write age, seconds",
+                        status(current),
+                        value(current.get("ageSeconds")),
+                    ],
+                ],
+            )
+            + _table(
+                [
+                    "Job",
+                    "Current state",
+                    "Last started UTC",
+                    "Last finished UTC",
+                    "Seconds since last finish",
+                ],
+                job_rows,
+            ),
+        )
+        + card(
+            "Deferred media queue now",
+            "Current retained work is grouped by media and state. Expired leases point to work "
+            "that needs investigation. Queue history and class-level attribution are unavailable.",
+            "<p>Coverage: "
+            + status(queue)
+            + "</p>"
+            + _table(
+                [
+                    "Product",
+                    "Media",
+                    "State",
+                    "Jobs",
+                    "Oldest created UTC",
+                    "Oldest age seconds",
+                    "Expired processing leases",
+                    "Processing without lease",
+                ],
+                queue_rows,
+            ),
+        )
+        + card(
+            "System evidence and diagnostic entry points",
+            "Current configuration and existing diagnostics remain on System health. "
+            "Missing history is distinct from healthy service.",
+            f'<p><a href="{BASE}/health">Open System health and current diagnostics</a></p>'
+            + _table(["Evidence", "Coverage"], rows),
+        )
+        + card(
+            "Navigation coverage",
+            "API requests and client errors do not establish actual screen "
+            "use. A missing screen-event "
+            "stream cannot distinguish unreachable screens from screens nobody chose to open.",
+            _table(["Evidence", "Coverage"], nav),
+        )
+    )
+
+
+def _notes(data: dict[str, Any]) -> list[str]:
+    notes = list(data.get("interpretation", []))
+    for key, _ in SOURCES:
+        notes.extend(data.get(key, {}).get("limitations", []))
+    return list(dict.fromkeys(str(note) for note in notes))
+
+
+def render(data: dict[str, Any], period: Period) -> str:
+    cutoffs = [
+        [label, value(data.get(key, {}).get("observedUntil")), value(data.get(key, {}).get("asOf"))]
+        for key, label in SOURCES
+    ]
+    body = filters(data, period, report_path="/api/ops/product-operations")
+    body += card(
+        "Observation windows",
+        "UTC cutoffs; current snapshots are separately dated.",
+        _table(["Evidence", "Observed through", "Current snapshot as of"], cutoffs),
+    )
+    body += (
+        pipeline_sections(data)
+        + account_sections(data)
+        + economics_sections(data)
+        + health_sections(data)
+    )
+    body += card(
+        "Evidence and diagnosis",
+        "",
+        "<ul>" + "".join(f"<li>{escape(note)}</li>" for note in _notes(data)) + "</ul>",
+    )
+    return page(
+        active="Product operations",
+        title="Product operations",
+        lede="Trace preparation, account blockage, consumption and missing operational evidence.",
+        body=body,
+        period=period,
+        show_period=False,
+    )
+
+
+def term_report(data: dict[str, Any]) -> str:
+    lines = [
+        "# Nevo product operations evidence",
+        "",
+        f"Period: {data['period']['from']} to {data['period']['untilExclusive']} (exclusive), UTC.",
+        "",
+    ]
+    for key, label in SOURCES:
+        source = data.get(key) or {}
+        lines.extend(
+            [
+                f"{label} observed through: {source.get('observedUntil') or 'unavailable'}.",
+                f"{label} current snapshot as of: {source.get('asOf') or 'unavailable'}.",
+            ]
+        )
+    for source, path, title, fields in (
+        (
+            "pipelineAccounts",
+            "pipeline.period",
+            "Preparation",
+            [
+                ("finishedRuns", "Finished runs"),
+                ("readyRuns", "Ready"),
+                ("failedRuns", "Failed"),
+                ("readySeconds.p90", "Ready p90 seconds"),
+            ],
+        ),
+        (
+            "pipelineAccounts",
+            "accounts.signupFunnel",
+            "Signup cohort",
+            [("signedUp", "Signed up"), ("firstLessonObserved", "First lesson observed")],
+        ),
+        (
+            "economics",
+            "costs",
+            "Separate cost estimates",
+            [
+                ("mediaEstimatedByCurrency", "Media by currency"),
+                ("gatewayEstimatedUsd", "Gateway USD"),
+                ("combinedEstimatedCost", "Combined total"),
+            ],
+        ),
+        (
+            "economics",
+            "credits",
+            "Credit evidence",
+            [
+                ("observedChargedCredits", "Observed charged credits"),
+                ("openingBalance", "Opening balance"),
+                ("currentBalance", "Current balance"),
+                ("projectedExhaustion", "Projected exhaustion"),
+            ],
+        ),
+    ):
+        lines.extend(["", f"## {title}", ""])
+        for name, item in _routes(data, source, path):
+            lines.append(f"### {name}")
+            if item.get("suppressed") or item.get("status") == "suppressed":
+                lines.append("Too few to report; values withheld.")
+                continue
+            for field, label in fields:
+                raw = _get(item, field)
+                text = "unavailable or withheld" if raw is None else str(raw)
+                lines.append(f"- {label}: {text.replace(chr(10), ' ').replace(chr(13), ' ')}")
+    lines.extend(["", "## Coverage and interpretation", ""])
+    lines.extend(f"- {note}" for note in _notes(data))
+    return "\n".join(lines) + "\n"

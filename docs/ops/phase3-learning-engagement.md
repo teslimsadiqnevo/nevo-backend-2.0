@@ -1,8 +1,16 @@
 # Phase 3: explain learning and engagement
 
 Date: 24 December 2026.
-Status: implemented and validated locally. Not committed or deployed.
+Status: released as `37a26e2` plus boundary fix `e89ff51`; CI and live deployment verified.
 Plan: [dashboard expansion](dashboard-expansion-plan.md).
+
+## Release verification
+
+[CI run 51654132864](https://github.com/teslimsadiqnevo/nevo-backend-2.0/actions/runs/51654132864) passed its test and deployment jobs, including migration rollback/re-upgrade checks. Heroku release **v137** succeeded on 24 December 2026. Direct `/health` verification returned HTTP 200, commit **e89ff51** and schema **up_to_date**; a read-only production database check confirmed **20261224_0201**. Phase 3 adds no migration.
+
+The successful full CI suite reported **4,207 passed, 16 skipped**. Existing dependency deprecation warnings remain.
+
+Authenticated Phase 3 JSON, HTML and Markdown routes returned HTTP 200 with `no-store`; an unauthenticated report request returned 401. The earlier outcomes JSON route also returned HTTP 200. Checks used 23–24 December UTC; no learner records were written. Individual collection remains enabled, while school collection and verified focus timing remain disabled.
 
 ## Implemented surfaces
 
@@ -85,4 +93,6 @@ Validation covers source and cohort scope, synthetic exclusion, privacy/compleme
 
 These reports cannot replace the remaining Phase 1 capture work: durable slow-evidence links, a shared intervention lifecycle, full review opportunities, verified effort boundaries and client delivery/deduplication. They surface those gaps instead of pretending they are zero. School calibration capture, verified school timing and the school-result frontend entry form remain separate product work.
 
-Phase 2 is the deployed `af9d80a`/`0201` release. Phase 3 remains local for review and is not part of that release.
+The first full CI run caught an unsupported marker-category alias. The report now accepts only its documented retained `affect` marker category; the existing device-only prototype architecture guard remains unchanged. The guard plus targeted report/API checks passed (44 tests; one SQL case skipped without an explicitly configured disposable database). Three category-rejection cases were added. No collection or persistence path was introduced by this fix.
+
+Phase 2 was the earlier `af9d80a`/`0201` release. Phase 4 work is kept separate from this verified Phase 3 release.

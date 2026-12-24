@@ -225,12 +225,7 @@ def _affect_observations(decisions: list[Decision], activities: list[Activity]) 
         markers: dict[str, set[UUID]] = defaultdict(set)
         states: set[str] = set()
         for trigger in decision.triggers:
-            if not isinstance(trigger, dict) or trigger.get("category") not in {
-                "affect",
-                "affective",
-                "emotion",
-                "emotional_state",
-            }:
+            if not isinstance(trigger, dict) or trigger.get("category") != "affect":
                 continue
             state = STATE_MARKERS.get(str(trigger.get("name", "")))
             if state:

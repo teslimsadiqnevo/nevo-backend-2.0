@@ -107,6 +107,22 @@ def test_proxy_signals_do_not_become_detected_affect():
     assert "anxiety" not in json.dumps(body)
 
 
+@pytest.mark.parametrize("category", ["affective", "emotion", "emotional_state"])
+def test_uncontracted_categories_do_not_become_retained_engine_evidence(category):
+    rows = [
+        report.Decision(
+            person,
+            "school",
+            uuid4(),
+            SINCE,
+            "simplify",
+            [{"category": category, "name": "frustration"}],
+        )
+        for person in people()
+    ]
+    assert affect(assembled(rows))["status"] == "no_evidence"
+
+
 def test_exact_named_evidence_pairs_only_strictly_later_same_concept_and_route():
     persons, concept = people(), uuid4()
     decisions = decisions_for(persons, concept)

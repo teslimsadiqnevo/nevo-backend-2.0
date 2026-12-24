@@ -89,7 +89,10 @@ PROGRESS = (
 #:
 #: Listed here rather than in KEPT so the script can say out loud what it left
 #: behind and why, instead of looking like it forgot.
-APPEND_ONLY = ("signal_events",)
+# Mastery transitions are historical evidence, independent of the mutable
+# attempts/sessions reset below. Keep them visible as history rather than
+# rewriting what was observed when current delivery progress is reset.
+APPEND_ONLY = ("signal_events", "mastery_transition_evidence")
 
 #: Derived signals about how the child is getting on.
 #:
@@ -311,9 +314,8 @@ async def main() -> None:
                 if held:
                     print(
                         f"  {held} {table} row(s) stay: the table is append-only by "
-                        "policy. Every read of them joins through the child's lesson "
-                        "sessions, so removing those leaves these unreachable from "
-                        "delivery while still on the record."
+                        "policy. Current delivery progress is reset; retained audit "
+                        "history is not rewritten or erased."
                     )
 
             if not args.apply:

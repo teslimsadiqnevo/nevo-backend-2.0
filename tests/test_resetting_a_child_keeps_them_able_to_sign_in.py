@@ -138,6 +138,12 @@ def test_billing_is_not_the_child_s_to_lose(script) -> None:
     assert "ai_gateway_calls" in script.KEPT
 
 
+def test_observed_mastery_history_is_retained_as_append_only_evidence(script) -> None:
+    assert "mastery_transition_evidence" in script.APPEND_ONLY
+    assert "mastery_transition_evidence" not in script.PROGRESS
+    assert "mastery_transition_evidence" not in script.KEPT
+
+
 def test_it_will_not_delete_anything_without_being_told_twice(script) -> None:
     source = SCRIPT.read_text()
     # Dry run by default.

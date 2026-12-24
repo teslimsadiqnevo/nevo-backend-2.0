@@ -143,8 +143,17 @@ Neither check, nor both together, may be described as complete protection, and
 "a photo of your child never leaves the device" is only true of the photos the
 device check catches.
 
-Before merging: practice took migration 0197, so this branch's must be
-renumbered onto the head of main.
+The device check is built (Yinka, 24 December 2026), and the only code in the
+app that can call this route looks for a face first. The route is on the server
+from that date so the app can be checked against it. The app's screens stay off
+until Lydia has worded them and the team has tried it on real phones, so no
+child can reach it before then.
+
+**When Nevo fails, it does not blame the photo.** A reader that errors, times
+out or answers in the wrong shape gives a 503, `photo_reader_unavailable`. The
+photo is still not kept here; the child's own device holds it and offers to
+send it again. The whole read stops at 25 seconds, because Heroku ends a
+request at 30.
 
 ## How this is held
 

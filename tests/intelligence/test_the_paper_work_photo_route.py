@@ -7,6 +7,7 @@ further than the read.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from types import SimpleNamespace
 from uuid import uuid4
@@ -14,10 +15,12 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
+from nevo.ai_gateway.errors import PromptTemplateNotFoundError
+from nevo.ai_gateway.safety import SafetyBlocked, SafetyUnavailable
 from nevo.api.ai_gateway import get_ai_gateway
 from nevo.db.models.paper_work import PaperWorkEvidence
 from nevo.paper_work import photo
-from nevo.paper_work.photo import parse_read
+from nevo.paper_work.photo import PhotoReaderUnavailable, parse_read
 from tests.intelligence.test_learning_runtime_endpoints import run, start
 from tests.intelligence.test_typed_paper_work_counts_as_the_pass import (
     paper_runtime as paper_runtime_fixture,
@@ -35,6 +38,25 @@ class _Gateway:
     async def generate(self, request):
         self.requests.append(request)
         return SimpleNamespace(text=self.answer, fallback_used=self.fallback)
+
+
+class _Failing:
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    async def generate(self, request):
+        raise self.error
+
+
+class _Slow:
+    cancelled = False
+
+    async def generate(self, request):
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            self.cancelled = True
+            raise
 
 
 @pytest.fixture(name="runtime")
@@ -151,8 +173,8 @@ def test_a_page_that_cannot_be_read_offers_the_typed_route(runtime):
     sitting = start(runtime)
     for gateway in (
         _Gateway({"person": False, "readable": False, "steps": []}),
-        _Gateway("not json"),
-        _Gateway({"person": False, "readable": True}, fallback=True),
+        _Gateway({"person": False, "readable": True, "steps": []}),
+        _Failing(SafetyBlocked()),
     ):
         body = _send(runtime, gateway, sitting).json()
         assert body["outcome"] == "unreadable"
@@ -162,6 +184,36 @@ def test_a_page_that_cannot_be_read_offers_the_typed_route(runtime):
             "Try another in good light with the whole page showing, or type your working instead.",
         ]
         assert body["typedRouteAvailable"] is True
+    assert _rows(runtime) == []
+
+
+def test_when_nevo_fails_the_child_is_not_told_it_was_their_photo(runtime):
+    """Yinka, 24 Dec: a 503, so the app keeps the photo and offers to resend it."""
+    sitting = start(runtime)
+    for gateway in (
+        _Gateway({"person": False, "readable": True, "steps": []}, fallback=True),
+        _Gateway("not json"),
+        _Gateway({"readable": True, "steps": [_line("s1", "5")]}),
+        _Failing(SafetyUnavailable()),
+        _Failing(PromptTemplateNotFoundError()),
+    ):
+        response = _send(runtime, gateway, sitting)
+        assert response.status_code == 503, response.text
+        assert response.json()["detail"] == {"code": "photo_reader_unavailable"}
+    assert _rows(runtime) == []
+
+
+def test_a_slow_read_stops_before_heroku_ends_the_request(runtime, monkeypatch):
+    """The cap is on the whole read, not on one silence from the model."""
+    assert photo.MODEL_SECONDS < photo.READ_SECONDS <= 25
+    monkeypatch.setattr(photo, "READ_SECONDS", 0.05)
+    sitting = start(runtime)
+    gateway = _Slow()
+
+    response = _send(runtime, gateway, sitting)
+
+    assert response.status_code == 503, response.text
+    assert gateway.cancelled is True
     assert _rows(runtime) == []
 
 
@@ -203,8 +255,7 @@ def _line(step_id, written):
 @pytest.mark.parametrize(
     ("answer", "outcome"),
     [
-        ({"readable": True, "steps": [{"stepId": "s1", "written": "5"}]}, "person_in_photo"),
-        ({"person": "no", "readable": True}, "person_in_photo"),
+        ({"person": True}, "person_in_photo"),
         ({"person": False, "readable": True, "steps": []}, "unreadable"),
         (
             {"person": False, "readable": True, "steps": [{"stepId": "x", "written": "5"}]},
@@ -218,6 +269,19 @@ def _line(step_id, written):
 )
 def test_anything_short_of_a_clean_read_is_never_a_guess(answer, outcome):
     assert parse_read(json.dumps(answer), ["s1"]).outcome == outcome
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"readable": True, "steps": [{"stepId": "s1", "written": "5"}]},
+        {"person": "no", "readable": True},
+        {"person": False, "readable": "yes", "steps": [{"stepId": "s1", "written": "5"}]},
+    ],
+)
+def test_no_clear_answer_about_a_person_reads_nothing(answer):
+    with pytest.raises(PhotoReaderUnavailable):
+        parse_read(json.dumps(answer), ["s1"])
 
 
 def test_the_words_are_lydias():

@@ -27,6 +27,12 @@ from nevo.domain.mastery.entities import BaselineMasterySeed, MasteryState, Mast
 from nevo.intelligence.learner_scope import concept_reachable, is_individual, learner_concepts
 from nevo.intelligence.scaffolds import ProgressiveScaffoldFadingEngine, initial_scaffold_intensity
 from nevo.mastery.engine import HybridAktMasteryEngine, reading_seed_from_wpm
+from nevo.mastery.evidence import (
+    LevelUpdateEvidence,
+    level_snapshot,
+    record_transition,
+    recorded_attempt,
+)
 from nevo.scheduler.fsrs import initial_schedule
 
 ONBOARDING_MODULES = ("grid_span", "pattern_flanker", "sentence_dot", "domain_probe")
@@ -336,7 +342,7 @@ async def apply_marked_attempt(
     session: AsyncSession, user: User, attempt: LessonQuestionAttempt
 ) -> None:
     """Run once in the answer transaction; retries return the existing attempt."""
-    if attempt.correct is None:
+    if attempt.correct is None or await recorded_attempt(session, attempt):
         return
     if attempt.correct and await session.scalar(
         select(LessonQuestionAttempt.id)
@@ -355,7 +361,7 @@ async def apply_marked_attempt(
     if not concept_id:
         return
     concept = await session.get(Concept, UUID(str(concept_id)))
-    if not await concept_reachable(session, user, concept):
+    if concept is None or not await concept_reachable(session, user, concept):
         return
     row = await session.scalar(
         select(StudentConceptMastery)
@@ -380,6 +386,7 @@ async def apply_marked_attempt(
             )
         )
     }
+    started_from_seed = row is None
     if row is None:
         profile: dict[str, Any] = user.baseline_profile or {}
         placements: dict[str, Any] = profile.get("subject_placements") or {}
@@ -440,8 +447,19 @@ async def apply_marked_attempt(
     else:
         for name, value in values.items():
             setattr(row, name, value)
-    await apply_level_mastery(
+    level_evidence = await _apply_level_mastery(
         session, user, concept, attempt, state=state, effective_hints=effective_hints
+    )
+    await record_transition(
+        session,
+        user,
+        concept,
+        attempt,
+        before=state,
+        after=result.state,
+        started_from_seed=started_from_seed,
+        level=level_evidence,
+        effective_hints=effective_hints,
     )
     trusted = (
         attempt.response_time_ms is not None
@@ -527,9 +545,27 @@ async def apply_level_mastery(
     effective_hints: int,
     at: datetime | None = None,
 ) -> bool:
+    """Compatibility entry point for historical replays; not a live observation."""
+    return (
+        await _apply_level_mastery(
+            session, user, concept, attempt, state=state, effective_hints=effective_hints, at=at
+        )
+    ).collected
+
+
+async def _apply_level_mastery(
+    session: AsyncSession,
+    user: User,
+    concept: Concept,
+    attempt: LessonQuestionAttempt,
+    *,
+    state: MasteryState,
+    effective_hints: int,
+    at: datetime | None = None,
+) -> LevelUpdateEvidence:
     """Update the per-level mastery one marked answer earns, if it earns any.
 
-    Returns whether it counted. ``at`` dates a level strengthened by this
+    Returns its eligibility and before/after evidence. ``at`` dates a level strengthened by this
     answer; a replay of an earlier answer passes when it was given.
     """
     question = attempt.question_snapshot
@@ -537,76 +573,80 @@ async def apply_level_mastery(
     from nevo.core.config import get_settings
 
     level = question.get("masteryLevel")
-    collect_level = (
-        get_settings().collects_level_mastery_for(individual=is_individual(user))
-        and attempt.source in {"checkpoint", "assessment"}
-        and level in {"knowledge", "application", "analysis"}
-        and question.get("teacherReviewed") is True
-        and attempt.response_time_ms is not None
-    )
-    if collect_level:
-        from nevo.api.lesson_review import approved_level_ids
+    if not get_settings().collects_level_mastery_for(individual=is_individual(user)):
+        return LevelUpdateEvidence("collection_disabled")
+    if attempt.source not in {"checkpoint", "assessment"}:
+        return LevelUpdateEvidence("unsupported_source")
+    if level not in {"knowledge", "application", "analysis"}:
+        return LevelUpdateEvidence("unlevelled")
+    if question.get("teacherReviewed") is not True:
+        return LevelUpdateEvidence("unreviewed")
+    if attempt.response_time_ms is None:
+        return LevelUpdateEvidence("missing_timing")
+    from nevo.api.lesson_review import approved_level_ids
 
-        level_scope = (
-            str(attempt.lesson_id) if attempt.source == "assessment" else str(attempt.segment_id)
+    level_scope = (
+        str(attempt.lesson_id) if attempt.source == "assessment" else str(attempt.segment_id)
+    )
+    collect_level = (level_scope, attempt.question_id) in await approved_level_ids(
+        session, attempt.lesson_id
+    )
+    if not collect_level:
+        return LevelUpdateEvidence("unapproved")
+    level_row = await session.scalar(
+        select(StudentConceptLevelMastery)
+        .where(
+            StudentConceptLevelMastery.student_id == user.id,
+            StudentConceptLevelMastery.concept_id == concept.id,
+            StudentConceptLevelMastery.mastery_level == level,
         )
-        collect_level = (level_scope, attempt.question_id) in await approved_level_ids(
-            session, attempt.lesson_id
+        .with_for_update()
+    )
+    prior = level_row.mastery_probability if level_row is not None else 0.15
+    before = level_snapshot(level_row)
+    count = level_row.practice_count if level_row is not None else 0
+    level_result = engine.update(
+        state=replace(state, mastery_probability_concept=prior, practice_count=count),
+        interaction=MasteryUpdate(
+            student_id=user.id,
+            concept_id=concept.id,
+            response_correct=attempt.correct,
+            item_text_density=float(question.get("textDensity") or 0.8),
+            response_time_ms=attempt.response_time_ms,
+            minimum_response_time_ms=minimum_reading_time(question),
+            hint_count=effective_hints,
+        ),
+        related_mastery={},
+    )
+    supported = bool(effective_hints or question.get("supportStatus") == "supported")
+    if level_row is None:
+        level_row = StudentConceptLevelMastery(
+            student_id=user.id,
+            concept_id=concept.id,
+            mastery_level=level,
+            mastery_probability=prior,
+            practice_count=0,
+            supported_pass_count=0,
+            independent_pass_count=0,
         )
-    if collect_level:
-        level_row = await session.scalar(
-            select(StudentConceptLevelMastery)
-            .where(
-                StudentConceptLevelMastery.student_id == user.id,
-                StudentConceptLevelMastery.concept_id == concept.id,
-                StudentConceptLevelMastery.mastery_level == level,
-            )
-            .with_for_update()
-        )
-        prior = level_row.mastery_probability if level_row is not None else 0.15
-        count = level_row.practice_count if level_row is not None else 0
-        level_result = engine.update(
-            state=replace(state, mastery_probability_concept=prior, practice_count=count),
-            interaction=MasteryUpdate(
-                student_id=user.id,
-                concept_id=concept.id,
-                response_correct=attempt.correct,
-                item_text_density=float(question.get("textDensity") or 0.8),
-                response_time_ms=attempt.response_time_ms,
-                minimum_response_time_ms=minimum_reading_time(question),
-                hint_count=effective_hints,
-            ),
-            related_mastery={},
-        )
-        supported = bool(effective_hints or question.get("supportStatus") == "supported")
-        if level_row is None:
-            level_row = StudentConceptLevelMastery(
-                student_id=user.id,
-                concept_id=concept.id,
-                mastery_level=level,
-                mastery_probability=prior,
-                practice_count=0,
-                supported_pass_count=0,
-                independent_pass_count=0,
-            )
-            session.add(level_row)
-        level_row.mastery_probability = level_result.state.mastery_probability_concept
-        level_row.practice_count = level_result.state.practice_count
-        level_row.supported_pass_count += int(attempt.correct and supported)
-        level_row.independent_pass_count += int(
-            attempt.correct
-            and not supported
-            and attempt.response_time_ms is not None
-            and attempt.response_time_ms >= minimum_reading_time(question)
-        )
-        if (
-            level_row.strengthened_at is None
-            and level_row.mastery_probability >= MASTERY_THRESHOLD
-            and level_row.independent_pass_count >= 2
-        ):
-            level_row.strengthened_at = at or datetime.now(UTC)
-        level_row.last_response_correct = attempt.correct
-    return collect_level
+        session.add(level_row)
+    level_row.mastery_probability = level_result.state.mastery_probability_concept
+    level_row.practice_count = level_result.state.practice_count
+    level_row.supported_pass_count += int(attempt.correct and supported)
+    level_row.independent_pass_count += int(
+        attempt.correct
+        and not supported
+        and attempt.response_time_ms is not None
+        and attempt.response_time_ms >= minimum_reading_time(question)
+    )
+    if (
+        level_row.strengthened_at is None
+        and level_row.mastery_probability >= MASTERY_THRESHOLD
+        and level_row.independent_pass_count >= 2
+    ):
+        level_row.strengthened_at = at or datetime.now(UTC)
+    level_row.last_response_correct = attempt.correct
+    return LevelUpdateEvidence("collected", before=before, after=level_snapshot(level_row))
 
 
 async def _scaffold_attempt(session: AsyncSession, user, concept_id: UUID, attempt):

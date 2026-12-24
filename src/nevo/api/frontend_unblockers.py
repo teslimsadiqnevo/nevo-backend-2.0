@@ -1643,6 +1643,11 @@ async def lesson_detail(
         else None
     )
     recommendations = (sitting.delivery_state or {}).get("recommendations", {}) if sitting else {}
+    from nevo.intelligence.format_memory import opening_source
+
+    opening = (
+        await opening_source(session, actor, sitting) if actor.role == UserRole.STUDENT else None
+    )
     from nevo.api.lesson_review import _review_result, approved_check_ids, approved_level_ids
     from nevo.api.product_learning import _unapproved_counts, assessment_with_concepts
 
@@ -1707,7 +1712,7 @@ async def lesson_detail(
                 ),
                 availableFormats=student_modalities(item),
                 primaryModality=segment_choice(sitting, item).get("modality")
-                or opening_format(sitting, item),
+                or opening_format(opening, item),
                 deliveryPreference=segment_choice(sitting, item) or None,
                 recommendedFormat=recommendations.get(str(item.id))
                 if recommendations.get(str(item.id)) in student_modalities(item)

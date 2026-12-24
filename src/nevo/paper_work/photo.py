@@ -10,10 +10,15 @@ One call does both jobs: a photo with someone in it is not read at all, and
 otherwise each step is read as written. The wording a child sees is Lydia's
 (21 Dec), and the rule against a failure state is hers too: an unfinished page
 is "Keep going." with nothing about what is wrong.
+
+When it is Nevo that failed, and not the photo, nothing here says otherwise:
+PhotoReaderUnavailable, so the app keeps the photo and offers to send it again
+(Yinka, 24 Dec).
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -40,6 +45,13 @@ UNREADABLE_LINE = (
 #: Only once the read is confirmed, never on the attempt (D208).
 READ_LINE = "Got it. Nevo has read your working."
 
+#: Heroku ends a request at 30 seconds, counted from when the photo has arrived. The
+#: whole read stops here, its safety checks and any second try included, which
+#: leaves time to mark the work and answer.
+READ_SECONDS = 25
+#: The model's own share, so a slow one is recorded as a failed call first.
+MODEL_SECONDS = 20
+
 Outcome = Literal["person_in_photo", "unreadable", "keep_going", "read"]
 
 
@@ -48,6 +60,10 @@ class PhotoRead:
     outcome: Outcome
     #: stepId to the line as written. Empty unless the page was read.
     written: dict[str, str] = field(default_factory=dict)
+
+
+class PhotoReaderUnavailable(Exception):
+    """The reader failed, timed out or answered nonsense. Not the photo's fault."""
 
 
 def _json(text: str) -> dict[str, Any]:
@@ -63,17 +79,22 @@ def _json(text: str) -> dict[str, Any]:
 def parse_read(text: str, step_ids: list[str]) -> PhotoRead:
     """What the model said, held to what the route may do with it.
 
-    Anything that cannot be read cleanly is unreadable, never a guess: a
-    wrong read would mark a child against working they did not write.
+    Never a guess: a wrong read would mark a child against working they did
+    not write. A page the model could not read is unreadable. An answer that is
+    not in the shape asked for says nothing about the photo, so it is the
+    reader that failed.
     """
     try:
         payload = _json(text)
-    except ValueError:
-        return PhotoRead("unreadable")
-    if payload.get("person") is not False:
-        # Absent or anything but an explicit no is treated as someone there.
+    except ValueError as error:
+        raise PhotoReaderUnavailable from error
+    person, readable = payload.get("person"), payload.get("readable")
+    if person is True:
         return PhotoRead("person_in_photo")
-    if payload.get("readable") is not True:
+    if person is not False or not isinstance(readable, bool):
+        # No clear answer on whether someone is there: nothing is read.
+        raise PhotoReaderUnavailable
+    if not readable:
         return PhotoRead("unreadable")
     lines: dict[str, str] = {}
     for row in payload.get("steps") or []:
@@ -99,26 +120,34 @@ async def read_photo(
 ) -> PhotoRead:
     """Ask the model what the page says. The image goes no further than this call."""
     from nevo.ai_gateway.config import AiGatewaySettings
+    from nevo.ai_gateway.errors import AiGatewayError
+    from nevo.ai_gateway.safety import SafetyBlocked
     from nevo.domain.ai_gateway.entities import AiGenerationRequest
     from nevo.domain.ai_gateway.vocabulary import AiService
 
     step_ids = [str(step.get("id")) for step in steps]
     work = [{"stepId": str(step.get("id")), "prompt": step.get("prompt")} for step in steps]
-    result = await gateway.generate(
-        AiGenerationRequest(
-            requester_user_id=student_id,
-            student_id=student_id,
-            service=AiService.ADAPTATION,
-            prompt_name=PROMPT_NAME,
-            variables={"steps": json.dumps(work, ensure_ascii=False)},
-            max_output_tokens=1024,
-            timeout_seconds=40,
-            model=AiGatewaySettings().anthropic_sonnet_model,
-            cache_prompt=False,
-            json_output=True,
-            images=(image,),
-        )
+    request = AiGenerationRequest(
+        requester_user_id=student_id,
+        student_id=student_id,
+        service=AiService.ADAPTATION,
+        prompt_name=PROMPT_NAME,
+        variables={"steps": json.dumps(work, ensure_ascii=False)},
+        max_output_tokens=1024,
+        timeout_seconds=MODEL_SECONDS,
+        model=AiGatewaySettings().anthropic_sonnet_model,
+        cache_prompt=False,
+        json_output=True,
+        images=(image,),
     )
-    if result.fallback_used:
+    try:
+        async with asyncio.timeout(READ_SECONDS):
+            result = await gateway.generate(request)
+    except SafetyBlocked:
+        # The same photo would be stopped again, so it is not one to resend.
         return PhotoRead("unreadable")
+    except (TimeoutError, AiGatewayError) as error:
+        raise PhotoReaderUnavailable from error
+    if result.fallback_used:
+        raise PhotoReaderUnavailable
     return parse_read(result.text, step_ids)

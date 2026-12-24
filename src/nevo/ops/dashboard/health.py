@@ -408,6 +408,8 @@ def render(details: dict[str, str], period: Period, evidence: dict[str, Any]) ->
         f'<div class="snapshot-bar"><span>Snapshot · {now:%d %b %Y, %H:%M:%S UTC}</span>'
         f'<a class="refresh" href="{escape(BASE + "/health" + period.query())}">'
         "Refresh checks</a></div>"
+        f'<p><a href="{escape(BASE + "/product-operations" + period.query())}">'
+        "Open preparation, account waits, costs and recorded job evidence</a></p>"
         f'<nav class="section-nav" aria-label="Health sections">{jump_links}</nav>'
         '<div class="tiles">'
         + tile("System assessment", headline, "Based on the evidence available", warn=bool(alerts))

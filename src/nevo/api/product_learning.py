@@ -1278,6 +1278,9 @@ async def lesson_detail(
         )
     )
     recommendations = (sitting.delivery_state or {}).get("recommendations", {}) if sitting else {}
+    from nevo.intelligence.format_memory import opening_source
+
+    opening = None if for_teacher else await opening_source(session, actor, sitting)
     from nevo.api.lesson_review import approved_check_ids, approved_level_ids
 
     reviewed_checks = await approved_check_ids(session, lesson.id)
@@ -1332,7 +1335,7 @@ async def lesson_detail(
                 else student_modalities(item),
                 "availableFormats": student_modalities(item),
                 "primaryModality": segment_choice(sitting, item).get("modality")
-                or opening_format(sitting, item),
+                or opening_format(opening, item),
                 "deliveryPreference": segment_choice(sitting, item) or None,
                 "recommendedFormat": recommendations.get(str(item.id))
                 if recommendations.get(str(item.id)) in student_modalities(item)
@@ -4602,6 +4605,13 @@ async def _offline_package_payload(
         else None
     )
     recommendations = (sitting.delivery_state or {}).get("recommendations", {}) if sitting else {}
+    from nevo.intelligence.format_memory import opening_source
+
+    opening = (
+        await opening_source(session, actor, sitting)
+        if actor and actor.role == UserRole.STUDENT
+        else None
+    )
     lesson = await session.get(Lesson, lesson_id)
     modules = list(
         await session.scalars(
@@ -4676,7 +4686,7 @@ async def _offline_package_payload(
                 if recommendations.get(str(item.id)) in student_modalities(item)
                 else None,
                 "primaryModality": segment_choice(sitting, item).get("modality")
-                or opening_format(sitting, item),
+                or opening_format(opening, item),
                 "deliveryPreference": segment_choice(sitting, item) or None,
                 "modalityVariants": {
                     "text": item.text_variant,

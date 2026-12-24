@@ -70,12 +70,14 @@ from nevo.db.models.mastery import (
     StudentConceptScaffoldState,
     StudentConceptScheduling,
 )
+from nevo.db.models.mastery_evidence import MasteryTransitionEvidence
 from nevo.db.models.me import MeCheckPrediction, MeContactRequest, MePurchase
 from nevo.db.models.media_usage import media_usage_events  # noqa: F401
 from nevo.db.models.out_of_school import OutOfSchoolLearning
 from nevo.db.models.paper_work import PaperWorkEvidence
 from nevo.db.models.partner_inquiry import PartnerInquiry
 from nevo.db.models.permission import Admin, AdminInvitation, AdminScopeAssignment
+from nevo.db.models.practice import PracticeAttempt, PracticeItem
 from nevo.db.models.probe import ProbeItem, ProbeResponse
 from nevo.db.models.product import (
     DpaAcceptance,
@@ -100,6 +102,11 @@ from nevo.db.models.review_evidence import ConceptReviewEvidence
 from nevo.db.models.safety import ContentSafetyEvent, SafetyReviewAccess
 from nevo.db.models.scheduled_job import ScheduledJobRun
 from nevo.db.models.school_logo import SchoolLogo
+from nevo.db.models.school_results import (
+    SchoolAssessment,
+    SchoolAssessmentResult,
+    SchoolAssessmentResultRevision,
+)
 from nevo.db.models.signal_event import LessonSession, SignalEvent
 from nevo.db.models.sso import (
     RosterSyncIssue,
@@ -172,6 +179,7 @@ __all__ = [
     "LessonReviewSignoff",
     "LessonSegment",
     "LessonSession",
+    "MasteryTransitionEvidence",
     "MeCheckPrediction",
     "MeContactRequest",
     "MePurchase",
@@ -191,6 +199,8 @@ __all__ = [
     "PaymentTransaction",
     "PaymentWebhookEvent",
     "PostLessonProcessing",
+    "PracticeAttempt",
+    "PracticeItem",
     "ProbeItem",
     "ProbeResponse",
     "RosterSyncIssue",
@@ -200,6 +210,9 @@ __all__ = [
     "ScheduledClassMove",
     "ScheduledJobRun",
     "School",
+    "SchoolAssessment",
+    "SchoolAssessmentResult",
+    "SchoolAssessmentResultRevision",
     "SchoolInvitation",
     "SchoolInvitationClass",
     "SchoolLogo",

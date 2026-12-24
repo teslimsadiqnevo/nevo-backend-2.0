@@ -175,6 +175,9 @@ PHOTO_KINDS = ("image/jpeg", "image/png", "image/webp")
 @router.post(
     "/students/me/lessons/{lesson_id}/paper-work/photo",
     response_model=PhotoPaperWorkResponse,
+    responses={
+        503: {"description": "photo_reader_unavailable: Nevo failed, not the photo; send it again"}
+    },
 )
 async def submit_paper_work_photo(
     lesson_id: UUID,
@@ -233,6 +236,8 @@ async def submit_paper_work_photo(
             image=ProviderImage(data=bytes(held), media_type=kind),
             steps=steps,
         )
+    except photo.PhotoReaderUnavailable as error:
+        raise HTTPException(503, detail={"code": "photo_reader_unavailable"}) from error
     finally:
         held.clear()
     if read.outcome == "person_in_photo":

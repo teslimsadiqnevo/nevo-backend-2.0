@@ -8,6 +8,7 @@ her ruling and the date, and build it.
 |---|-----|--------------|---------------|-------|
 | 5 | Share feedback, teacher lines | Six messages teachers read end "use Share feedback in the sidebar" (a lesson that could not be prepared, a picture or file held back by the safety check). Under the 19 Dec rule a line names the control and its screen, but in the teacher app Share feedback is on every screen. Should they end "use Share feedback" alone, or name somewhere specific? | Words a teacher reads, and her rule. | 19 Dec |
 | 10 | Handover 9 | Of the failures that reach nobody (error screens, pictures/narration not made, safety holds, Ask Nevo down, card payment failed, notification email undelivered), should any email support so its line may say so? | Which failures we promise to act on. | 19 Dec |
+| 20 | Waitlist, opening day (S187) | What should the email say to everyone on the waitlist when /me opens, and on what day should it go? | Words a learner reads, and her launch date. | 24 Dec |
 
 
 
@@ -15,6 +16,7 @@ her ruling and the date, and build it.
 
 | # | Ask | Ruling | Date |
 |---|-----|--------|------|
+| 19 | Practice and the hands-on activities | Activities needing materials stay in the lesson, visible, and never become Practice. A teacher's content is never removed; the on-screen rule governs what Practice is, not what a lesson contains. A section whose only candidate activity needs materials gets no Practice item. Same on both routes, school included. | 24 Dec |
 | 18 | Photo route: the person check happens after the photo is sent | Not acceptable. Build a check on the device and hold the photo route behind it, so Nevo can say a refused photo never leaves the device. Keep the server check as the second pass: a cheap phone will miss some. Nobody may describe the device check as complete protection. | 24 Dec |
 | 15 | Photo route: what counts as someone in the photo | A hand or fingers holding the page or the pen is fine. Any face or other body part is refused, and a doubt is refused; an occasional sleeve or forearm refusal is accepted. | 23 Dec |
 | 16 | Photo route: a page Nevo cannot read | "Nevo couldn't read this one." then "The photo might be too dark or blurry, or part of the page might be missing." and "Try another in good light with the whole page showing, or type your working instead." | 23 Dec |

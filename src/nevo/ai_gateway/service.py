@@ -155,6 +155,8 @@ class AiGatewayService:
                 "content_transfer.default": frozenset({"source_text", "concept_name"}),
                 "content_guided_steps_backfill.default": frozenset({"source_text", "questions"}),
                 "content_check_help.default": frozenset({"source_text", "questions"}),
+                "practice_items.default": frozenset({"source_text"}),
+                "practice_check.default": frozenset({"source_text", "items"}),
                 "concept_prerequisites.default": frozenset({"new_ideas", "earlier_ideas"}),
                 "calculation_support.default": frozenset({"source_text", "steps_json"}),
             }.get(request.prompt_name, frozenset())

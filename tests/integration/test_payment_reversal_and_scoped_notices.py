@@ -145,6 +145,64 @@ def test_a_reversed_payment_reopens_the_invoice_with_fourteen_days(me):
     assert [(e.kind, e.email) for e in emails] == [("reversed", "bursar@nevolearning-tests.com")]
 
 
+def test_a_school_in_setup_is_told_its_bank_transfer_cleared(me):
+    """S186: only a card payment said so. A repeat confirmation says it once."""
+    from nevo.db.models.billing import Invoice
+    from nevo.db.models.frontend_support import Notification
+    from nevo.db.models.onboarding import SchoolOnboarding
+    from nevo.domain.billing.vocabulary import PricingCurrency
+    from nevo.payments.repositories import SqlAlchemyPaymentRepository
+
+    _, _, sessions = me
+
+    async def run():
+        async with sessions.begin() as session:
+            school, admins = await _school_with_admins(session, billing_holder=True)
+            session.add(SchoolOnboarding(school_id=school.id))
+            invoice = Invoice(
+                invoice_number=f"NEVO-TRF-{uuid.uuid4().hex[:6]}",
+                school_id=school.id,
+                issued_at=date.today(),
+                amount=Decimal("1000.00"),
+                status="pending",
+                due_at=date.today() + timedelta(days=14),
+                pdf_url="invoices/x.pdf",
+            )
+            session.add(invoice)
+            await session.flush()
+            ids = school.id, invoice.id, admins[0].id, admins[1].id
+            number = invoice.invoice_number
+        school_id, invoice_id, bursar, head = ids
+        paid = [
+            (
+                await SqlAlchemyPaymentRepository(sessions).record_manual_settlement(
+                    school_id=school_id,
+                    invoice_id=invoice_id,
+                    reference=f"nevo-trf-{uuid.uuid4().hex[:10]}",
+                    bank_reference=f"GTB/{invoice_id}",
+                    amount=Decimal("1000.00"),
+                    currency=PricingCurrency.NGN,
+                    confirmed_by_user_id=bursar,
+                    confirmed_at=datetime.now(UTC),
+                )
+            )[1]
+            for _ in range(2)
+        ]
+        async with sessions() as session:
+            notices = list(
+                await session.scalars(
+                    select(Notification).where(Notification.recipient_id.in_([bursar, head]))
+                )
+            )
+        return paid, notices, bursar, number
+
+    paid, notices, bursar, number = asyncio.run(run())
+    assert paid == [True, False]
+    (notice,) = notices
+    assert notice.recipient_id == bursar and notice.type == "payment_cleared"
+    assert notice.title == "Payment received" and number in notice.description
+
+
 def test_a_scoped_notice_goes_to_everyone_when_nobody_holds_the_scope(me):
     from nevo.domain.accounts.vocabulary import NotificationCategory, NotificationType
     from nevo.notifications.admin_recipients import admin_receives, admin_recipients

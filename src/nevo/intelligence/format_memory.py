@@ -34,6 +34,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
@@ -302,3 +303,17 @@ async def format_read(session: AsyncSession, student: Any) -> FormatRead:
         [(fmt, bool(carried)) for _, fmt, carried in evidence],
         await current_thresholds(session),
     )
+
+
+async def opening_source(session: AsyncSession, student: Any, sitting: Any) -> Any:
+    """What a lesson read takes its opening format from.
+
+    The sitting, which froze it when the lesson started. Before the first start
+    there is none, so the same read is made here (S180): otherwise the app draws
+    the lesson in one format and changes it once the session begins.
+    """
+    if sitting is not None:
+        return sitting
+    read = await format_read(session, student)
+    opening = {"openingFormat": read.default} if read.default != "text" else {}
+    return SimpleNamespace(delivery_state=opening)

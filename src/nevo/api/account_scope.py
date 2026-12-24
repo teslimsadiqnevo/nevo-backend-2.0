@@ -134,6 +134,9 @@ SHARED_ROUTES: frozenset[tuple[str, str]] = frozenset(
         #    lesson's checks stand approved by its own learner.
         ("POST", f"{API_PREFIX}/students/me/lessons/{{lesson_id}}/paper-work/typed"),
         ("GET", f"{API_PREFIX}/students/me/lessons/{{lesson_id}}/paper-work"),
+        # Practice, on their own lesson (_lesson_for_actor).
+        ("GET", f"{API_PREFIX}/students/me/lessons/{{lesson_id}}/practice"),
+        ("POST", f"{API_PREFIX}/students/me/lessons/{{lesson_id}}/practice/{{item_id}}/answer"),
         # 6. The notification bell and its switches: every one of these reads
         #    by recipient, never by school.
         ("GET", "/api/notifications"),

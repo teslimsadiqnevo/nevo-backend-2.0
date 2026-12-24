@@ -5,7 +5,7 @@ photo (never the photo itself, ADR 0009), or that there is no photo for the
 check. The prompt reads a child's working, and reads nothing when someone is
 in the picture.
 
-0197, 23 December 2026.
+0202, 24 December 2026.
 """
 
 from collections.abc import Sequence
@@ -14,8 +14,8 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision: str = "20261223_0197"
-down_revision: str | Sequence[str] | None = "20261223_0196"
+revision: str = "20261224_0202"
+down_revision: str | Sequence[str] | None = "20261224_0201"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

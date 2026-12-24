@@ -201,19 +201,7 @@ class SqlAlchemyPaymentRepository:
                     invoice.paid_at = record.paid_at
                     await _activate_paid_students(session, invoice)
                     invoice_paid = True
-                    recipients = await admin_recipients(
-                        session, record.school_id, NotificationType.PAYMENT_CLEARED
-                    )
-                    await notify_each(
-                        session,
-                        recipients=recipients,
-                        notification_type=NotificationType.PAYMENT_CLEARED,
-                        title="Payment received",
-                        description=(
-                            f"Payment for invoice {invoice.invoice_number} has been confirmed."
-                        ),
-                        navigates_to="/admin/billing",
-                    )
+                    await _announce_cleared(session, invoice)
 
             # Nothing is stored from the authorization, ever.
             #
@@ -423,7 +411,24 @@ class SqlAlchemyPaymentRepository:
                 invoice.paid_at = confirmed_at
                 await _activate_paid_students(session, invoice)
                 invoice_paid = True
+                # S186: a transfer is confirmed days after it was sent, with
+                # nobody from the school watching the page.
+                await _announce_cleared(session, invoice)
             return transaction_id, invoice_paid
+
+
+async def _announce_cleared(session: AsyncSession, invoice: Invoice) -> None:
+    """Tell the school its invoice is paid, by card or by bank transfer."""
+    await notify_each(
+        session,
+        recipients=await admin_recipients(
+            session, invoice.school_id, NotificationType.PAYMENT_CLEARED
+        ),
+        notification_type=NotificationType.PAYMENT_CLEARED,
+        title="Payment received",
+        description=f"Payment for invoice {invoice.invoice_number} has been confirmed.",
+        navigates_to="/admin/billing",
+    )
 
 
 async def _activate_paid_students(session: AsyncSession, invoice: Invoice) -> None:

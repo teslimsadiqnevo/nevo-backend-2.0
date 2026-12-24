@@ -69,6 +69,11 @@ PAGES: tuple[tuple[str, str, str], ...] = (
         '<rect x="14" y="13.5" width="7" height="7" rx="1.6"/>',
     ),
     (
+        "Learning and engagement",
+        "/learning-experience",
+        '<path d="M4 19V5h16v14zM8 15l3-5 3 3 3-6"/>',
+    ),
+    (
         "Images",
         "/images",
         '<rect x="3" y="4" width="18" height="16" rx="2.2"/><circle cx="9" cy="10" r="1.8"/>'

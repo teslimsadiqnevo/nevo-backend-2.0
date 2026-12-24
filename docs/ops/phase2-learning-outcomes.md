@@ -1,8 +1,16 @@
 # Phase 2: learning outcomes and school results
 
 Date: 24 December 2026.
-Status: implementation and local validation complete; release through CI with migration `0201`.
+Status: released as `af9d80a`, migration `0201`; CI and direct live verification passed.
 Plan: [dashboard expansion](dashboard-expansion-plan.md).
+
+## Release verification
+
+[CI run 51588785753](https://github.com/teslimsadiqnevo/nevo-backend-2.0/actions/runs/51588785753) passed the full test and deployment jobs. Direct checks on 24 December 2026 confirmed Heroku release **v136** succeeded, `/health` returned **af9d80a** with schema **up_to_date**, and the production database revision is **20261224_0201**.
+
+The authenticated outcomes JSON, HTML and Markdown-download routes each returned HTTP 200 with `no-store`. An unauthenticated school assessment request returned 401. The school-result revision audit trigger is present and enabled. All three new assessment/result/history tables were empty at inspection; no synthetic marks or learner-write probes were inserted into production.
+
+Individual per-level collection remains enabled. School collection and verified focus timing remain disabled. These checks establish release readiness, not mature school outcome data or a frontend marks-entry form.
 
 ## What is implemented
 
@@ -124,6 +132,6 @@ Broader validation completed on an isolated local PostgreSQL 16 server:
 - The eight new source modules passed targeted strict type checks. The repository's mypy gate remains at 1,470 existing errors; this is not a claim of a type-error-free repository.
 - Existing dependency deprecation warnings remain. Temporary test databases/server were removed after validation; the shared test schema changed by another local checkout was not downgraded or stamped.
 
-Phase 2 release verification follows the normal CI deployment and direct live checks. The earlier verified Phase 1 release is documented in [the release notes](mastery-transition-evidence.md).
+The earlier verified Phase 1 release is documented in [the release notes](mastery-transition-evidence.md). Phase 3 reporting is a separate local change described in [its implementation notes](phase3-learning-engagement.md).
 
 The remaining Phase 1 intervention lifecycle, review-opportunity, navigation/deduplication and slow-evidence work still matters. The reporting surfaces are ready to consume better evidence; they cannot reconstruct actions never recorded. School per-level collection remains disabled pending its existing prerequisites. A complete grant evaluation still needs mature term data, school baseline/end-term results, defined cohorts/windows and a defensible evaluation design.

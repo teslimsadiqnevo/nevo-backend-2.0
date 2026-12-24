@@ -35,7 +35,9 @@ def status(item: dict[str, Any]) -> str:
     return escape(str(item.get("status", "unavailable")).replace("_", " ").capitalize())
 
 
-def filters(data: dict[str, Any], period: Period) -> str:
+def filters(
+    data: dict[str, Any], period: Period, *, report_path: str = "/api/ops/learning-outcomes"
+) -> str:
     selected = data["filters"]
     options = "".join(
         f'<option value="{route}"{" selected" if selected["route"] == route else ""}>'
@@ -61,9 +63,9 @@ def filters(data: dict[str, Any], period: Period) -> str:
         f'<label>Class <input name="classId" value="{escape(selected.get("classId") or "")}" '
         'placeholder="Optional class reference"></label>'
         '<button type="submit">Show evidence</button></form></div>'
-        f'<p><a href="/api/ops/learning-outcomes/report.md{escape(query)}">'
+        f'<p><a href="{escape(report_path)}/report.md{escape(query)}">'
         "Download term report</a> · "
-        f'<a href="/api/ops/learning-outcomes{escape(query)}">View aggregate JSON</a></p>'
+        f'<a href="{escape(report_path)}{escape(query)}">View aggregate JSON</a></p>'
     )
 
 

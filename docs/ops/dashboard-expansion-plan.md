@@ -1,7 +1,7 @@
 # Ops dashboard expansion plan
 
 Date: 23 December 2026
-Status: Phase 0 inventory delivered. Phase 1 mastery evidence is live on `10a2d6e`, migration `0198`, with CI/deployment verified. Phase 2 reporting and school-result API code is implemented locally; remaining telemetry and frontend dependencies are explicit.
+Status: Phase 2 is live on `af9d80a`, migration `0201`, with CI/deployment verified. Phase 3 learning/engagement reports are implemented and validated locally. Remaining telemetry and frontend dependencies are explicit.
 Reference: “The ops dashboard, built once”, 23 December 2026, supplied by Teslim. Section numbers below refer to that specification.
 
 ## Goal
@@ -28,8 +28,8 @@ This document is an implementation plan, not confirmation that the figures or ru
 | --- | --- | --- | --- |
 | 0 | Coverage inventory, metric definitions, evidence gaps | All sections | [Inventory delivered](dashboard-evidence-inventory.md); runtime evidence and open definitions explicitly qualified |
 | 1 | Missing evidence capture and reporting foundations | Shared requirements | First slice [deployed and verified](mastery-transition-evidence.md): `10a2d6e`, migration `0198`; remaining telemetry pending |
-| 2 | Core learning outcomes and school results | 1, 2, 3, 6, 18 | [Reporting and school-result API implemented locally](phase2-learning-outcomes.md); release/data/frontend limitations documented |
-| 3 | Explanation of learning and engagement | 4, 5, 7, 8, 9 | Pending |
+| 2 | Core learning outcomes and school results | 1, 2, 3, 6, 18 | [Deployed and verified](phase2-learning-outcomes.md): `af9d80a`, migration `0201`; data/frontend limitations documented |
+| 3 | Explanation of learning and engagement | 4, 5, 7, 8, 9 | [Implemented and validated locally](phase3-learning-engagement.md); missing source evidence stays explicit |
 | 4 | Expanded operational diagnosis and economics | 10, 11, 12, 13, 16, 17 | Pending |
 | 5 | Financial and obligation workflows | 14, 15 | Pending |
 | 6 | Integrated term report and release verification | All sections | Pending |

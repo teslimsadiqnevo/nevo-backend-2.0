@@ -161,8 +161,11 @@ def student_modalities(segment):
         and segment.visual_variant.get("imageUrl")
     ):
         available.append("visual")
-    activity = student_activity(segment)
-    if segment.calculation_variant or (activity or {}).get("steps"):
+    # An activity is part of the lesson, never Practice (Lydia, 24 Dec):
+    # Practice is what a learner can finish on the screen in front of them, and
+    # these ask for beakers, paper or a partner. The teacher's own words stay
+    # in the section's text, and interactiveVariant is still sent.
+    if segment.calculation_variant:
         available.append("interactive")
     declared = [value for value in (segment.available_modalities or []) if value in available]
     ordered = list(dict.fromkeys([*declared, *available]))

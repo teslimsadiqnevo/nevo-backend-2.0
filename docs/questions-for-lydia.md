@@ -8,12 +8,12 @@ her ruling and the date, and build it.
 |---|-----|--------------|---------------|-------|
 | 5 | Share feedback, teacher lines | Six messages teachers read end "use Share feedback in the sidebar" (a lesson that could not be prepared, a picture or file held back by the safety check). Under the 19 Dec rule a line names the control and its screen, but in the teacher app Share feedback is on every screen. Should they end "use Share feedback" alone, or name somewhere specific? | Words a teacher reads, and her rule. | 19 Dec |
 | 10 | Handover 9 | Of the failures that reach nobody (error screens, pictures/narration not made, safety holds, Ask Nevo down, card payment failed, notification email undelivered), should any email support so its line may say so? | Which failures we promise to act on. | 19 Dec |
-| 19 | Practice and the hands-on activities | 41 sections carry an activity from the uploaded material and 32 of those need materials. Her breakdown says nothing may need anything off the screen. Stop offering them, or keep them because the teacher's own material asked for them? | Her rule, against what is live. | 23 Dec |
 
 ## Answered
 
 | # | Ask | Ruling | Date |
 |---|-----|--------|------|
+| 19 | Practice and the hands-on activities | Activities needing materials stay in the lesson, visible, and never become Practice. A teacher's content is never removed; the on-screen rule governs what Practice is, not what a lesson contains. A section whose only candidate activity needs materials gets no Practice item. Same on both routes, school included. | 24 Dec |
 | 17 | Format read: how much evidence, and what "further" means | Ship 8, 15 points and the last 30, but changeable without a deploy. Add finishing sections: quitting is the strongest sign and answers cannot see it. Leave hints out: asking for help is the support working. The per-lesson record stays as it is, no label, shown to nobody. | 23 Dec |
 | 6 | Photo route: someone in the photo | Heading "Let's try that again." with her 12 Nov line unchanged beneath it. | 21 Dec |
 | 7 | Photo route: working needs more doing | Heading "Keep going." then "Nevo has read what you have so far. Finish the rest and take another photo when you are done." Not a failure state: no marking, nothing about what is wrong. | 21 Dec |

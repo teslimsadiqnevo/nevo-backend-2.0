@@ -1,7 +1,7 @@
 # Ops dashboard expansion plan
 
 Date: 23 December 2026
-Status: Phase 0 inventory delivered. Phase 1 deployment verified and the first mastery-evidence slice implemented and validated locally; not deployed.
+Status: Phase 0 inventory delivered. Phase 1 mastery evidence is live on `10a2d6e`, migration `0198`, with CI/deployment verified. Phase 2 reporting and school-result API code is implemented locally; remaining telemetry and frontend dependencies are explicit.
 Reference: “The ops dashboard, built once”, 23 December 2026, supplied by Teslim. Section numbers below refer to that specification.
 
 ## Goal
@@ -27,8 +27,8 @@ This document is an implementation plan, not confirmation that the figures or ru
 | Phase | Deliverable | Spec coverage | Status |
 | --- | --- | --- | --- |
 | 0 | Coverage inventory, metric definitions, evidence gaps | All sections | [Inventory delivered](dashboard-evidence-inventory.md); runtime evidence and open definitions explicitly qualified |
-| 1 | Missing evidence capture and reporting foundations | Shared requirements | In progress: [deployment verified and mastery-transition capture](mastery-transition-evidence.md); remaining telemetry pending |
-| 2 | Core learning outcomes and school results | 1, 2, 3, 6, 18 | Pending |
+| 1 | Missing evidence capture and reporting foundations | Shared requirements | First slice [deployed and verified](mastery-transition-evidence.md): `10a2d6e`, migration `0198`; remaining telemetry pending |
+| 2 | Core learning outcomes and school results | 1, 2, 3, 6, 18 | [Reporting and school-result API implemented locally](phase2-learning-outcomes.md); release/data/frontend limitations documented |
 | 3 | Explanation of learning and engagement | 4, 5, 7, 8, 9 | Pending |
 | 4 | Expanded operational diagnosis and economics | 10, 11, 12, 13, 16, 17 | Pending |
 | 5 | Financial and obligation workflows | 14, 15 | Pending |
@@ -190,6 +190,8 @@ Build the specification's first-priority group:
 
 ## Immediate next step
 
-Phase 0 produced [the evidence inventory](dashboard-evidence-inventory.md), covering all 18 sections, the preservation baseline, historical limits, measurement definitions, and prioritized gaps. The locally configured database is stale relative to this checkout, so current production collection and the specification's provider/cache figures remain unverified.
+Phase 0 produced [the evidence inventory](dashboard-evidence-inventory.md), covering all 18 sections, the preservation baseline, historical limits, measurement definitions, and prioritized gaps. Phase 1 subsequently identified the current production database and collection flags; the specification's provider/cache figures remain unverified.
 
 Phase 1 verified the current deployment/database and route-specific flags and adds transactional mastery-transition evidence as its first slice; see [the implementation and rollout notes](mastery-transition-evidence.md). Individual collection is enabled in production, while school collection and verified focus timing remain disabled. The inventory lists the next intervention/evidence lifecycle work, open product definitions and client dependencies. This first slice does not complete the whole phase or enable school collection.
+
+Phase 2 adds the [learning outcomes view, reports and school results workflow](phase2-learning-outcomes.md). It retains all existing ops pages and makes missing lifecycle/history explicit. School result entry is currently a named-staff API rather than a frontend form. Before publishing its reports, validate real cohort/term evidence and complete the remaining capture prerequisites; implementation does not make unrecorded history available.

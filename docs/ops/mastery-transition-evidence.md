@@ -3,6 +3,21 @@
 Date: 23 December 2026.
 Scope: first implementation slice of [Phase 1](dashboard-expansion-plan.md). Other Phase 1 instrumentation remains pending.
 
+## Release verified — 24 December 2026
+
+Committed and pushed as `6e2abb9`, followed by reset-classification fix `10a2d6e`. The first CI run correctly blocked deployment because the reset registry had not classified the new ledger. The fix preserves it as append-only audit history and adds a regression guard.
+
+[CI run 51580233926](https://github.com/teslimsadiqnevo/nevo-backend-2.0/actions/runs/51580233926) passed the full test job, downgrade check, deployment and smoke check. Direct verification confirmed:
+
+- Heroku release **v134**, succeeded, deploying `10a2d6ef`.
+- Canonical `/health`: HTTP 200, commit **10a2d6e**, schema **up_to_date**.
+- Production database revision **20261223_0198**.
+- `mastery_evidence_immutable` trigger present and enabled.
+- Authenticated system-health page: HTTP 200 with `no-store`.
+- Individual collection remains enabled; school collection and verified focus timing remain disabled.
+
+The ledger had zero rows at inspection. Deployment/schema readiness is verified; end-to-end capture through new normal learner activity has not yet been observed. No learner-write probe or paid generation was performed. The implementation-time notes below describe the pre-release checks, not an assertion that the code is still undeployed.
+
 ## Verified deployment
 
 The canonical `https://api.nevolearning.com/health` returned HTTP 200, commit `5f480a0`, and schema `up_to_date`. The deployment workflow targets Heroku app `nevo-backend-eu`; Heroku reported web release v133 running. Read its configuration directly, without printing credentials, and used that app's configured database for aggregate checks inside a read-only transaction.
@@ -64,7 +79,7 @@ Every eligible per-level state uses the existing shared `level_state` rule. The 
 4. Check new rows by route, level status, timestamps and synthetic status; compare source attempts with updates under the documented exclusions. Rows marked `collection_disabled` are expected for school updates while its flag remains off.
 5. Confirm client retries produce no additional source-attempt rows and that the answer path has no new latency/error regression. The new work is database-only, but adds an evidence lookup and a school-enrollment lookup for school updates.
 
-The new capture code is prepared locally; it is not deployed by this task. Existing production answers do not yet write this ledger. The release must run migration `0198` before capture can begin.
+At initial implementation, capture was local and required migration `0198` before release. That release has now been verified above; subsequent qualifying production answers can write the ledger.
 
 Rollback: reverting application code leaves the additive ledger intact. Dropping the migration discards captured evidence and is a destructive data decision; an application rollback is preferable. Current mastery is not rewound by either operation.
 

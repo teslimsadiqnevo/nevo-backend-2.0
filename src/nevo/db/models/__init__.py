@@ -102,6 +102,11 @@ from nevo.db.models.review_evidence import ConceptReviewEvidence
 from nevo.db.models.safety import ContentSafetyEvent, SafetyReviewAccess
 from nevo.db.models.scheduled_job import ScheduledJobRun
 from nevo.db.models.school_logo import SchoolLogo
+from nevo.db.models.school_results import (
+    SchoolAssessment,
+    SchoolAssessmentResult,
+    SchoolAssessmentResultRevision,
+)
 from nevo.db.models.signal_event import LessonSession, SignalEvent
 from nevo.db.models.sso import (
     RosterSyncIssue,
@@ -205,6 +210,9 @@ __all__ = [
     "ScheduledClassMove",
     "ScheduledJobRun",
     "School",
+    "SchoolAssessment",
+    "SchoolAssessmentResult",
+    "SchoolAssessmentResultRevision",
     "SchoolInvitation",
     "SchoolInvitationClass",
     "SchoolLogo",

@@ -57,6 +57,11 @@ class Period:
 # label, path, icon (24px stroke paths, lucide-style)
 PAGES: tuple[tuple[str, str, str], ...] = (
     (
+        "Learning outcomes",
+        "/learning-outcomes",
+        '<path d="M4 20V5M4 20h16M8 15l4-5 4 2 4-7"/>',
+    ),
+    (
         "Overview",
         "",
         '<rect x="3" y="3.5" width="7" height="7" rx="1.6"/><rect x="14" y="3.5" width="7" '
@@ -303,11 +308,11 @@ def page(
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>{escape(title)} · Nevo media</title><style>{STYLE}</style></head>
-<body><div class="frame"><aside class="rail" aria-label="Media dashboard">
+<title>{escape(title)} · Nevo ops</title><style>{STYLE}</style></head>
+<body><div class="frame"><aside class="rail" aria-label="Operations dashboard">
 <div class="brand"><img src="{LOGO_ROUTE}" alt="Nevo" width="69" height="22">
 <span class="badge">Ops</span></div>
 <nav>{"".join(links)}</nav>
-<footer><div>Media usage</div>{since}<div>Times in UTC. Costs are estimates.</div></footer>
+<footer><div>Operations</div>{since}<div>Times in UTC. Costs shown are estimates.</div></footer>
 </aside><main><header class="page"><div><h1>{escape(title)}</h1>
 <p class="lede">{lede}</p></div>{bar}</header>{body}</main></div></body></html>"""

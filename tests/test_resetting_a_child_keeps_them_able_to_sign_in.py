@@ -144,6 +144,12 @@ def test_observed_mastery_history_is_retained_as_append_only_evidence(script) ->
     assert "mastery_transition_evidence" not in script.KEPT
 
 
+def test_external_school_marks_and_correction_history_survive_progress_reset(script) -> None:
+    assert "school_assessment_results" in script.KEPT
+    assert "school_assessment_result_revisions" in script.APPEND_ONLY
+    assert "school_assessment_results" not in script.PROGRESS
+
+
 def test_it_will_not_delete_anything_without_being_told_twice(script) -> None:
     source = SCRIPT.read_text()
     # Dry run by default.

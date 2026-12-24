@@ -92,7 +92,11 @@ PROGRESS = (
 # Mastery transitions are historical evidence, independent of the mutable
 # attempts/sessions reset below. Keep them visible as history rather than
 # rewriting what was observed when current delivery progress is reset.
-APPEND_ONLY = ("signal_events", "mastery_transition_evidence")
+APPEND_ONLY = (
+    "signal_events",
+    "mastery_transition_evidence",
+    "school_assessment_result_revisions",
+)
 
 #: Derived signals about how the child is getting on.
 #:
@@ -136,6 +140,9 @@ SUPPORT = (
 #: learner_purge_receipts   - audit; the point of an audit trail is that
 #:                            routine operations do not edit it
 KEPT = (
+    # School-entered external marks belong to the school's assessment record,
+    # not the learner's mutable in-product practice progress.
+    "school_assessment_results",
     "consent_records",
     "consent_invitations",
     "learner_profiles",

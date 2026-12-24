@@ -10,12 +10,12 @@ her ruling and the date, and build it.
 | 10 | Handover 9 | Of the failures that reach nobody (error screens, pictures/narration not made, safety holds, Ask Nevo down, card payment failed, notification email undelivered), should any email support so its line may say so? | Which failures we promise to act on. | 19 Dec |
 
 
-| 18 | Photo route: the person check happens after the photo is sent | Her 23 Dec answer reads as if a refused photo is never sent out. It is: the AI that reads the page is also what spots a person, so a photo with a face goes to Anthropic once and is not kept. Is that acceptable, or must faces be caught on the child's device first? | Her rule rests on it. | 23 Dec |
 
 ## Answered
 
 | # | Ask | Ruling | Date |
 |---|-----|--------|------|
+| 18 | Photo route: the person check happens after the photo is sent | Not acceptable. Build a check on the device and hold the photo route behind it, so Nevo can say a refused photo never leaves the device. Keep the server check as the second pass: a cheap phone will miss some. Nobody may describe the device check as complete protection. | 24 Dec |
 | 15 | Photo route: what counts as someone in the photo | A hand or fingers holding the page or the pen is fine. Any face or other body part is refused, and a doubt is refused; an occasional sleeve or forearm refusal is accepted. | 23 Dec |
 | 16 | Photo route: a page Nevo cannot read | "Nevo couldn't read this one." then "The photo might be too dark or blurry, or part of the page might be missing." and "Try another in good light with the whole page showing, or type your working instead." | 23 Dec |
 | 17 | Format read: how much evidence, and what "further" means | Ship 8, 15 points and the last 30, but changeable without a deploy. Add finishing sections: quitting is the strongest sign and answers cannot see it. Leave hints out: asking for help is the support working. The per-lesson record stays as it is, no label, shown to nobody. | 23 Dec |

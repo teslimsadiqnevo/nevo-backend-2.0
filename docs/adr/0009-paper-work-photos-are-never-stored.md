@@ -131,11 +131,20 @@ any part of a body other than a hand or fingers holding the page or the pen.
 A doubt is a refusal, and a sleeve or forearm that trips it now and then is
 accepted, because a false refusal costs a retake.
 
-The check is made by the model that reads the page, so a refused photo has
-still been sent to Anthropic once, held for that call and not kept. Refusing
-stops it being read and kept, not being sent. Stopping that would need a check
-on the child's own device or on our server before any call, which does not
-exist.
+**Held behind a check on the device (Lydia, 24 December 2026).** The server's
+check is made by the model that reads the page, so a photo it refuses has
+already been sent to Anthropic once. That is the gap a parent would care about,
+so this route does not go live until the app looks for a face on the device and
+refuses the photo there, before any upload.
+
+The server check stays behind it. On-device detection on a cheap Android in a
+classroom will miss some, so it is a first pass that removes the obvious cases.
+Neither check, nor both together, may be described as complete protection, and
+"a photo of your child never leaves the device" is only true of the photos the
+device check catches.
+
+Before merging: practice took migration 0197, so this branch's must be
+renumbered onto the head of main.
 
 ## How this is held
 

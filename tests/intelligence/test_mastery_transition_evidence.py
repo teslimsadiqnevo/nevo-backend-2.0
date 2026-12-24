@@ -348,3 +348,44 @@ def test_immutable_except_for_due_receipted_learner_purge(runtime, monkeypatch):
 
     run(scenario())
     assert observations(runtime) == []
+
+
+def test_a_test_learners_evidence_can_be_deleted_but_not_changed(runtime, monkeypatch):
+    """So a seeded scenario can be reset (Teslim, 24 Dec)."""
+    configure(runtime, monkeypatch)
+
+    async def made_up(value):
+        async with runtime.sessions.begin() as session:
+            (await session.get(User, runtime.ids["student"])).synthetic = value
+
+    run(made_up(True))
+    assert answer(runtime, start(runtime), 5).status_code == 201
+    (event,) = observations(runtime)
+    assert event.synthetic is True
+    own = MasteryTransitionEvidence.id == event.id
+
+    async def attempt(statement):
+        async with runtime.sessions.begin() as session:
+            await session.execute(statement)
+
+    with pytest.raises(DBAPIError, match="immutable"):
+        run(attempt(update(MasteryTransitionEvidence).where(own).values(synthetic=False)))
+    run(attempt(delete(MasteryTransitionEvidence).where(own)))
+    assert observations(runtime) == []
+
+
+def test_calling_a_real_learner_made_up_later_does_not_free_their_evidence(runtime, monkeypatch):
+    configure(runtime, monkeypatch)
+    assert answer(runtime, start(runtime), 5).status_code == 201
+    (event,) = observations(runtime)
+    own = MasteryTransitionEvidence.id == event.id
+
+    async def attempt():
+        async with runtime.sessions.begin() as session:
+            (await session.get(User, runtime.ids["student"])).synthetic = True
+            await session.flush()
+            await session.execute(delete(MasteryTransitionEvidence).where(own))
+
+    with pytest.raises(DBAPIError, match="immutable"):
+        run(attempt())
+    assert len(observations(runtime)) == 1

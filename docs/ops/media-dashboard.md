@@ -3,7 +3,22 @@
 The staff dashboard opens at `/ops/dashboard`, which redirects to
 `/api/ops/media-usage/view`. It requires the ops
 key via Basic authentication (`ops`) or `X-Nevo-Ops-Key`. It serves no learner
-identities, uses no JavaScript, and never embeds the key in the page.
+identities and never embeds the key in the page. A small self-hosted script adds
+section tabs and local table controls; reports remain readable without JavaScript.
+No report data is sent by these controls.
+
+## Finding information
+
+Start with the summary cards, then choose a section for the question you are
+investigating. Charts compare the existing reportable aggregates; unavailable or
+withheld evidence stays unknown. Expand the detailed evidence when you need the
+underlying tables, definitions, or observation windows.
+
+Tables with more than eight loaded rows include search, category filters where
+useful, sortable columns, column visibility, and pagination. These controls work
+on the rows already loaded; they do not change report totals or exports. Use
+**Change filters** to change the server report period or cohort. Captured term
+JSON and Markdown always preserve the complete original capture.
 
 ## Read System health in this order
 
@@ -13,11 +28,11 @@ identities, uses no JavaScript, and never embeds the key in the page.
 2. **Services:** distinguish API/schema observations from configuration checks.
    Configured means settings exist; it does not mean the service accepted a call.
    Paystack test mode is explicit. No money is moved by this dashboard.
-3. **Media activity:** the shared database ledger includes runs completed by
+3. **Providers & media — latest observations:** the shared database ledger includes runs completed by
    workers. Read both the timestamp and the outcome. Evidence older than 24 hours
    is stale. Cache reuse can succeed without contacting a generation provider.
    Local process observations are the fallback when shared observations are absent.
-4. **Provider failures:** the last 24 hours, grouped by provider, medium, and step.
+4. **Providers & media — provider failures:** the last 24 hours, grouped by provider, medium, and step.
    A step flags at least 10 calls and at least 25% unexpected failures. YarnGPT
    HTTP 402 is an expected free-tier limit, excluded from unexpected failures.
    HTTP 401, HTTP 422, rate limits, and transport errors remain visible.

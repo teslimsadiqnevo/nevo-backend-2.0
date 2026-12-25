@@ -3,6 +3,7 @@
 from html import escape
 from typing import Any
 
+from nevo.ops.dashboard import presentation as ui
 from nevo.ops.dashboard.pages import card, table
 from nevo.ops.dashboard.shell import Period, page
 
@@ -50,22 +51,35 @@ def filters(
         if selected.get(key):
             params[key] = selected[key]
     query = period.query(**params)
-    # Cohort IDs are optional diagnostic filters; access is aggregate-only.
+    scope = ROUTE_NAMES.get(selected["route"], "All routes")
+    cohort = "".join(
+        f'<span class="filter-chip">{label}: {escape(str(selected[key])[:8])}</span>'
+        for key, label in (("schoolId", "School"), ("classId", "Class"))
+        if selected.get(key)
+    )
     return (
-        '<div class="period"><form method="get">'
-        f'<label>From <input type="date" name="from" value="{period.first.isoformat()}" '
-        "required></label>"
-        f'<label>to <input type="date" name="until" value="{period.last.isoformat()}" '
-        "required></label>"
-        f'<label>Product <select name="route">{options}</select></label>'
-        f'<label>School <input name="schoolId" value="{escape(selected.get("schoolId") or "")}" '
+        '<section class="report-filter-bar" aria-label="Report filters">'
+        f'<div class="filter-context"><strong>{escape(period.label())} · UTC</strong>'
+        f'<span class="filter-chip">{escape(scope)}</span>{cohort}</div>'
+        '<div class="filter-actions"><details class="filter-'
+        'drawer"><summary>Change filters</summary>'
+        '<form method="get">'
+        '<label>From<input type="date" name="from" '
+        f'value="{period.first.isoformat()}" required></label>'
+        '<label>Until<input type="date" name="until" '
+        f'value="{period.last.isoformat()}" required></label>'
+        f'<label>Product<select name="route">{options}</select></label>'
+        '<label>School<input name="schoolId" '
+        f'value="{escape(selected.get("schoolId") or "")}" '
         'placeholder="Optional school reference"></label>'
-        f'<label>Class <input name="classId" value="{escape(selected.get("classId") or "")}" '
+        '<label>Class<input name="classId" '
+        f'value="{escape(selected.get("classId") or "")}" '
         'placeholder="Optional class reference"></label>'
-        '<button type="submit">Show evidence</button></form></div>'
-        f'<p><a href="{escape(report_path)}/report.md{escape(query)}">'
-        "Download term report</a> · "
-        f'<a href="{escape(report_path)}{escape(query)}">View aggregate JSON</a></p>'
+        '<button type="submit">Show evidence</button></form></details>'
+        '<details class="export-menu"><summary>Export</summary><div class="export-links">'
+        f'<a href="{escape(report_path)}/report.md{escape(query)}">Download term report</a>'
+        f'<a href="{escape(report_path)}{escape(query)}">View aggregate JSON</a>'
+        "</div></details></div></section>"
     )
 
 
@@ -379,24 +393,74 @@ def render(data: dict[str, Any], period: Period) -> str:
         if isinstance(item, str):
             limitations.append(f"{key}: {item}")
     body = filters(data, period)
+    mastery = data.get("mastery") or {}
+    summary = ui.metrics(
+        [
+            ui.metric("Learners with retained evidence", ui.route_values(mastery, "learnerCount")),
+            ui.metric(
+                "Reached transitions",
+                ui.route_values(mastery, "movement.newlyReached"),
+                "Recorded in the selected period",
+            ),
+            ui.metric("Regressions", ui.route_values(mastery, "movement.regressions")),
+            ui.metric("Recorded level updates", ui.route_values(mastery, "movement.updates")),
+        ]
+    )
+    movement = (
+        '<div class="chart-grid">'
+        + ui.bars(
+            "Reached transitions by product",
+            ui.route_values(mastery, "movement.newlyReached"),
+            note="Recorded transitions, including re-attainment.",
+        )
+        + ui.bars("Regressions by product", ui.route_values(mastery, "movement.regressions"))
+        + "</div>"
+    )
     collection_rows = [
         [ROUTE_NAMES.get(route, escape(route)), "Enabled" if enabled else "Disabled"]
         for route, enabled in (coverage.get("levelCollection") or {}).items()
     ]
-    if collection_rows:
-        body += card(
-            "Evidence collection now",
-            "Current settings describe collection eligibility, not proof of complete history. "
-            "Disabled collection does not mean learners made no progress.",
-            table(
-                [("Product", False), ("Per-level collection", False)], collection_rows, "Unknown"
-            ),
+    collection = table(
+        [("Product", False), ("Per-level collection", False)], collection_rows, "Unknown"
+    )
+    overview = (
+        summary
+        + movement
+        + ui.observation_note(
+            "— means unavailable or withheld. Product populations are shown "
+            "separately; counts are not combined."
         )
-    body += mastery_sections(data) + follow_up_sections(data) + school_sections(data)
-    body += card(
-        "How to read this evidence",
-        "",
-        "<ul>" + "".join(f"<li>{escape(str(item))}</li>" for item in limitations) + "</ul>",
+    )
+    body += ui.workspace(
+        [
+            ("overview", "Overview", "A quick read of recorded learning evidence.", overview),
+            (
+                "mastery",
+                "Mastery & steps",
+                "Current mastery, period movement and steps needing investigation.",
+                mastery_sections(data),
+            ),
+            (
+                "reviews",
+                "Support & reviews",
+                "Recorded responses and subsequent evidence, without causal claims.",
+                follow_up_sections(data),
+            ),
+            (
+                "school-results",
+                "School results",
+                "External assessments and aligned comparisons where evidence is available.",
+                school_sections(data),
+            ),
+        ]
+    )
+    body += ui.disclosure(
+        "Definitions, collection settings & evidence limits",
+        collection
+        + "<p>Disabled collection does not mean learners made no progress.</p>"
+        + "<ul>"
+        + "".join(f"<li>{escape(str(item))}</li>" for item in limitations)
+        + "</ul>",
     )
     return page(
         active="Learning outcomes",

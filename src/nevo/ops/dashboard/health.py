@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from html import escape
 from typing import Any
 
+from nevo.ops.dashboard import presentation as ui
 from nevo.ops.dashboard.pages import (
     NONE,
     OPERATIONS,
@@ -150,7 +151,7 @@ def render(details: dict[str, str], period: Period, evidence: dict[str, Any]) ->
         "Media worker placement",
         "Workers",
         "Local process placement, not remote worker liveness.",
-        "Check worker dyno status and logs, then inspect queue age and expired leases below.",
+        "Check worker dyno status and logs, then open Work queue for age and expired leases.",
     )
     for prefix, label in (("lessonImages", "Lesson images"), ("lessonAudio", "Lesson audio")):
         check(
@@ -204,7 +205,7 @@ def render(details: dict[str, str], period: Period, evidence: dict[str, Any]) ->
         if state in {"unknown", "stale"}:
             media_gaps += 1
         action = (
-            "Inspect the last 24 hours of provider responses below, "
+            "Open Providers & media for the last 24 hours of provider responses, "
             "then open the media detail page."
         )
         # A generation error alone cannot identify quota exhaustion. Never infer billing from it.
@@ -434,6 +435,16 @@ def render(details: dict[str, str], period: Period, evidence: dict[str, Any]) ->
         + "".join(sections)
         + "</div>"
         + '<div id="media">'
+        + ui.bars(
+            "Unexpected provider failures · last 24 hours",
+            [
+                (f"{provider} · {medium} · {operation}", group["failed"])
+                for (medium, provider, operation), group in sorted(
+                    recent.items(), key=lambda item: item[1]["failed"], reverse=True
+                )[:8]
+            ],
+            note="Top eight observed steps. Expected YarnGPT 402 limits are excluded.",
+        )
         + card(
             "Lesson media · latest observed outcome",
             "Shared ledger observations include worker activity. After 24 hours they become stale. "

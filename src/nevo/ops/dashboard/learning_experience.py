@@ -3,6 +3,7 @@
 from html import escape
 from typing import Any
 
+from nevo.ops.dashboard import presentation as ui
 from nevo.ops.dashboard.outcomes import ROUTE_NAMES, filters, status, value
 from nevo.ops.dashboard.pages import card, table
 from nevo.ops.dashboard.shell import Period, page
@@ -527,13 +528,85 @@ def engagement_sections(data: dict[str, Any]) -> str:
 
 def render(data: dict[str, Any], period: Period) -> str:
     body = filters(data, period, report_path="/api/ops/learning-experience")
+    engagement = data.get("engagement") or {}
+    summary = ui.metrics(
+        [
+            ui.metric("Sessions started", ui.route_values(engagement, "sessions.started")),
+            ui.metric(
+                "Verified complete", ui.route_values(engagement, "sessions.verifiedCompleted")
+            ),
+            ui.metric(
+                "Sessions without an end",
+                ui.route_values(engagement, "sessions.missingEnd"),
+                "Missing ends are not confirmed abandonment",
+            ),
+            ui.metric(
+                "Median closed-session time",
+                ui.route_values(engagement, "sessions.wallClockSeconds.median"),
+                "Wall time, not verified active effort",
+                seconds=True,
+            ),
+        ]
+    )
+    charts = (
+        '<div class="chart-grid">'
+        + ui.bars("Session starts by product", ui.route_values(engagement, "sessions.started"))
+        + ui.bars(
+            "Verified completions by product",
+            ui.route_values(engagement, "sessions.verifiedCompleted"),
+            note="Server verification is separate from declared completion.",
+        )
+        + "</div>"
+    )
+    calibration = data.get("calibrationReading") or {}
+    calibration_chart = ui.bars(
+        "Average prediction gap",
+        ui.route_values(calibration, "calibration.meanAbsoluteGap"),
+        unit="levels",
+        note=(
+            "Available individual checks only; a prediction gap is separate from sustained mastery."
+        ),
+    )
+    body += ui.workspace(
+        [
+            (
+                "engagement",
+                "Engagement",
+                "Session activity and recorded duration at a glance.",
+                summary
+                + charts
+                + ui.disclosure("Session, timing and journey details", engagement_sections(data)),
+            ),
+            (
+                "support",
+                "Support & response",
+                "Recorded states, support changes and subsequent evidence.",
+                affect_sections(data) + scaffold_sections(data),
+            ),
+            (
+                "calibration",
+                "Prediction checks",
+                "Compare expected and answered levels without treating "
+                "pending marking as a result.",
+                calibration_chart
+                + ui.disclosure(
+                    "Prediction and weekly comparison tables", calibration_sections(data)
+                ),
+            ),
+            (
+                "reading",
+                "Reading",
+                "Reading evidence is shown separately from concept mastery.",
+                reading_sections(data),
+            ),
+        ]
+    )
     cutoffs = []
-    labels = (
+    for key, label in (
         ("affectScaffolds", "Affect and support"),
         ("calibrationReading", "Calibration and reading"),
         ("engagement", "Engagement"),
-    )
-    for key, label in labels:
+    ):
         source = data.get(key) or {}
         coverage = source.get("coverage") or {}
         cutoffs.append(
@@ -543,22 +616,15 @@ def render(data: dict[str, Any], period: Period) -> str:
                 value(source.get("snapshotAsOf") or source.get("asOf")),
             ]
         )
-    body += card(
-        "Observation windows",
-        "The selected period is the requested window. Only elapsed time can contain observations; "
-        "current-state snapshots are separately dated. All timestamps are in UTC.",
-        _table(["Evidence", "Observed through", "Current snapshot as of"], cutoffs),
-    )
-    body += affect_sections(data) + scaffold_sections(data) + calibration_sections(data)
-    body += reading_sections(data) + engagement_sections(data)
     notes = list(data.get("interpretation", []))
     for key in ("affectScaffolds", "calibrationReading", "engagement"):
         notes.extend(data.get(key, {}).get("limitations", []))
-    notes = list(dict.fromkeys(str(note) for note in notes))
-    body += card(
-        "Evidence and interpretation",
-        "",
-        "<ul>" + "".join(f"<li>{escape(note)}</li>" for note in notes) + "</ul>",
+    body += ui.disclosure(
+        "Observation windows & evidence limits",
+        _table(["Evidence", "Observed through", "Snapshot as of"], cutoffs)
+        + "<ul>"
+        + "".join(f"<li>{escape(str(note))}</li>" for note in dict.fromkeys(notes))
+        + "</ul>",
     )
     return page(
         active="Learning and engagement",

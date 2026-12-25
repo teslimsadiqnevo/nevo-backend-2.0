@@ -3,6 +3,7 @@
 from html import escape
 from typing import Any
 
+from nevo.ops.dashboard import presentation as ui
 from nevo.ops.dashboard.outcomes import ROUTE_NAMES, filters, status, value
 from nevo.ops.dashboard.pages import card, table
 from nevo.ops.dashboard.shell import BASE, Period, page
@@ -225,7 +226,7 @@ def account_sections(data: dict[str, Any]) -> str:
     )
 
 
-def economics_sections(data: dict[str, Any]) -> str:
+def economics_sections(data: dict[str, Any], part: str = "all") -> str:
     amounts, units, cache, providers, reasons, credits = [], [], [], [], [], []
     for name, costs in _routes(data, "economics", "costs"):
         amounts.append(
@@ -323,96 +324,110 @@ def economics_sections(data: dict[str, Any]) -> str:
                 )
             ]
         )
-    return (
-        card(
-            "Recorded cost estimates",
-            "Media and gateway accounting are shown separately. Their overlap is unresolved, so "
-            "there is no combined total. Currencies remain separate. "
-            "Surviving joins provide current "
-            "route attribution, not an event-time school allocation.",
-            _table(
-                [
-                    "Product",
-                    "Coverage",
-                    "Media estimate by currency",
-                    "Gateway estimate USD",
-                    "Media cost unknown",
-                    "Duplicate charges excluded",
-                    "Combined total",
-                ],
-                amounts,
+    parts = [
+        (
+            "costs",
+            card(
+                "Recorded cost estimates",
+                "Media and gateway accounting are shown separately. Their "
+                "overlap is unresolved, so "
+                "there is no combined total. Currencies remain separate. "
+                "Surviving joins provide current "
+                "route attribution, not an event-time school allocation.",
+                _table(
+                    [
+                        "Product",
+                        "Coverage",
+                        "Media estimate by currency",
+                        "Gateway estimate USD",
+                        "Media cost unknown",
+                        "Duplicate charges excluded",
+                        "Combined total",
+                    ],
+                    amounts,
+                ),
             ),
-        )
-        + card(
-            "Unit costs and asset reuse",
-            "Prepared lessons counts distinct retained text-parse completions. "
-            "It does not establish all-media readiness. "
-            "The denominator is explicit. Shared school preparation is not "
-            "charged once per learner. "
-            "Asset reuse differs from prompt-cache tokens; missing eligible "
-            "misses stay unavailable.",
-            _table(
-                [
-                    "Product",
-                    "Denominator",
-                    "Count",
-                    "Media estimate per unit",
-                    "Gateway USD per unit",
-                ],
-                units,
-            )
-            + _table(
-                ["Product", "Asset type", "Runs", "Cache hits", "Hit rate", "Eligible misses"],
-                cache,
+        ),
+        (
+            "costs",
+            card(
+                "Unit costs and asset reuse",
+                "Prepared lessons counts distinct retained text-parse completions. "
+                "It does not establish all-media readiness. "
+                "The denominator is explicit. Shared school preparation is not "
+                "charged once per learner. "
+                "Asset reuse differs from prompt-cache tokens; missing eligible "
+                "misses stay unavailable.",
+                _table(
+                    [
+                        "Product",
+                        "Denominator",
+                        "Count",
+                        "Media estimate per unit",
+                        "Gateway USD per unit",
+                    ],
+                    units,
+                )
+                + _table(
+                    ["Product", "Asset type", "Runs", "Cache hits", "Hit rate", "Eligible misses"],
+                    cache,
+                ),
             ),
-        )
-        + card(
-            "Provider requests and failure categories",
-            "Media HTTP observations include polls; gateway rows represent logical requests. "
-            "Retry counts do not establish additional bills. Their latency boundaries differ.",
-            _table(
-                [
-                    "Product",
-                    "Source",
-                    "Provider",
-                    "Operation",
-                    "Requests",
-                    "Accepted",
-                    "Failed",
-                    "Unfinished",
-                    "Retry attempts",
-                    "Polls",
-                    "Fallbacks",
-                    "Compliance retries",
-                    "Median latency ms",
-                ],
-                providers,
-            )
-            + "<details><summary>Recorded failure categories</summary>"
-            + _table(["Product", "Source", "Provider", "Category", "Count"], reasons)
-            + "</details>",
-        )
-        + card(
-            "Credits: observations and balance evidence",
-            "An exact balance and exhaustion forecast require a verified opening balance and "
-            "top-ups. Recorded terminal credits alone cannot establish available credit.",
-            _table(
-                [
-                    "Product",
-                    "Coverage",
-                    "Observed charged credits",
-                    "Terminal observations",
-                    "Observed credits/day",
-                    "Opening balance",
-                    "Top-ups",
-                    "Current balance",
-                    "Projected exhaustion",
-                    "Forecast confidence",
-                ],
-                credits,
+        ),
+        (
+            "providers",
+            card(
+                "Provider requests and failure categories",
+                "Media HTTP observations include polls; gateway rows represent logical requests. "
+                "Retry counts do not establish additional bills. Their latency boundaries differ.",
+                _table(
+                    [
+                        "Product",
+                        "Source",
+                        "Provider",
+                        "Operation",
+                        "Requests",
+                        "Accepted",
+                        "Failed",
+                        "Unfinished",
+                        "Retry attempts",
+                        "Polls",
+                        "Fallbacks",
+                        "Compliance retries",
+                        "Median latency ms",
+                    ],
+                    providers,
+                )
+                + "<details><summary>Recorded failure categories</summary>"
+                + _table(["Product", "Source", "Provider", "Category", "Count"], reasons)
+                + "</details>",
             ),
-        )
-    )
+        ),
+        (
+            "credits",
+            card(
+                "Credits: observations and balance evidence",
+                "An exact balance and exhaustion forecast require a verified opening balance and "
+                "top-ups. Recorded terminal credits alone cannot establish available credit.",
+                _table(
+                    [
+                        "Product",
+                        "Coverage",
+                        "Observed charged credits",
+                        "Terminal observations",
+                        "Observed credits/day",
+                        "Opening balance",
+                        "Top-ups",
+                        "Current balance",
+                        "Projected exhaustion",
+                        "Forecast confidence",
+                    ],
+                    credits,
+                ),
+            ),
+        ),
+    ]
+    return "".join(html for key, html in parts if part == "all" or key == part)
 
 
 def health_sections(data: dict[str, Any]) -> str:
@@ -556,26 +571,181 @@ def _notes(data: dict[str, Any]) -> list[str]:
 
 
 def render(data: dict[str, Any], period: Period) -> str:
+    body = filters(data, period, report_path="/api/ops/product-operations")
+    pipeline = data.get("pipelineAccounts") or {}
+    economics = data.get("economics") or {}
+    preparation = ui.metrics(
+        [
+            ui.metric(
+                "Finished preparation runs",
+                ui.route_values(pipeline, "pipeline.period.finishedRuns"),
+            ),
+            ui.metric("Ready runs", ui.route_values(pipeline, "pipeline.period.readyRuns")),
+            ui.metric("Failed runs", ui.route_values(pipeline, "pipeline.period.failedRuns")),
+            ui.metric(
+                "Ready time · p90",
+                ui.route_values(pipeline, "pipeline.period.readySeconds.p90"),
+                "Recorded run start to ready",
+                seconds=True,
+            ),
+        ]
+    )
+    routes = pipeline.get("routes") or []
+    days = sorted(
+        {
+            row["day"]
+            for route in routes
+            for row in (ui.get(route, "pipeline.period.dailyTotals") or [])
+        }
+    )
+    series = []
+    for route in routes:
+        points = {
+            row["day"]: row.get("readyRuns")
+            for row in (ui.get(route, "pipeline.period.dailyTotals") or [])
+        }
+        series.append(
+            (ROUTE_NAMES.get(route.get("route"), "Unattributed"), [points.get(day) for day in days])
+        )
+    prep_chart = ui.trend(
+        "Ready preparation runs",
+        days,
+        series,
+        "Recorded dates only. Run readiness is separate from all-media readiness.",
+    )
+    queue = ui.metrics(
+        [
+            ui.metric(
+                "Waiting uploads now", ui.route_values(pipeline, "pipeline.queueNow.waitingUploads")
+            ),
+            ui.metric(
+                "Processing now", ui.route_values(pipeline, "pipeline.queueNow.processingUploads")
+            ),
+            ui.metric(
+                "Oldest upload wait",
+                ui.route_values(pipeline, "pipeline.queueNow.oldestWaitingSeconds"),
+                seconds=True,
+            ),
+            ui.metric(
+                "Pending safety review", ui.route_values(pipeline, "pipeline.safety.pendingReview")
+            ),
+        ]
+    )
+    accounts = ui.metrics(
+        [
+            ui.metric("Learners now", ui.route_values(pipeline, "accounts.current.learners")),
+            ui.metric(
+                "First lesson observed",
+                ui.route_values(pipeline, "accounts.signupFunnel.firstLessonObserved"),
+                "Selected signup cohort",
+            ),
+            ui.metric(
+                "Consent invitations waiting",
+                ui.route_values(pipeline, "accounts.consentInvitationsNow.livePending"),
+            ),
+            ui.metric(
+                "Age mismatch holds", ui.route_values(pipeline, "accounts.current.ageMismatchHolds")
+            ),
+        ]
+    )
+    costs = ui.metrics(
+        [
+            ui.amounts(
+                "Recorded media estimate",
+                ui.route_values(economics, "costs.mediaEstimatedByCurrency"),
+            ),
+            ui.amounts(
+                "Gateway estimate · USD",
+                ui.route_values(economics, "costs.gatewayEstimatedUsd"),
+                currency="USD",
+            ),
+            ui.metric(
+                "Observed charged credits",
+                ui.route_values(economics, "credits.observedChargedCredits"),
+                "Retained terminal observations only",
+            ),
+            ui.metric(
+                "Unknown-price media calls",
+                ui.route_values(economics, "costs.unknownMediaCostCalls"),
+            ),
+        ]
+    )
+    failures = [
+        (
+            f"{ROUTE_NAMES.get(route.get('route'), 'Unattributed')} · "
+            f"{row.get('provider', 'Provider')} · {row.get('operation', 'logical request')}",
+            row.get("failed"),
+        )
+        for route in (economics.get("routes") or [])
+        for kind in ("media", "gateway")
+        for row in ((route.get("providers") or {}).get(kind) or [])
+    ]
+    failures = sorted(failures, key=lambda pair: ui.number(pair[1]) or 0, reverse=True)[:8]
+    body += ui.workspace(
+        [
+            (
+                "preparation",
+                "Preparation",
+                "Follow preparation throughput, readiness and failures.",
+                preparation
+                + prep_chart
+                + ui.disclosure(
+                    "Preparation, safety and paper-work tables", pipeline_sections(data)
+                ),
+            ),
+            (
+                "accounts",
+                "Accounts & consent",
+                "Find registration, access and consent waits.",
+                accounts
+                + ui.disclosure(
+                    "Account funnel, holds and guardian details", account_sections(data)
+                ),
+            ),
+            (
+                "costs",
+                "Costs & credits",
+                "Source-separated estimates; currencies and unverified balances stay separate.",
+                costs
+                + ui.disclosure(
+                    "Cost, unit-cost and cache tables", economics_sections(data, "costs")
+                )
+                + ui.disclosure(
+                    "Credit evidence and balance gaps", economics_sections(data, "credits")
+                ),
+            ),
+            (
+                "providers",
+                "Providers",
+                "Inspect recorded provider failures and request boundaries.",
+                ui.bars(
+                    "Recorded provider failures",
+                    failures,
+                    note=(
+                        "Up to eight largest groups. Logical calls and HTTP observations "
+                        "have different boundaries."
+                    ),
+                )
+                + economics_sections(data, "providers"),
+            ),
+            (
+                "queues",
+                "Queues & system",
+                "Current work and operational evidence, separately from period trends.",
+                queue + ui.disclosure("Queue, job and system evidence", health_sections(data)),
+            ),
+        ]
+    )
     cutoffs = [
         [label, value(data.get(key, {}).get("observedUntil")), value(data.get(key, {}).get("asOf"))]
         for key, label in SOURCES
     ]
-    body = filters(data, period, report_path="/api/ops/product-operations")
-    body += card(
-        "Observation windows",
-        "UTC cutoffs; current snapshots are separately dated.",
-        _table(["Evidence", "Observed through", "Current snapshot as of"], cutoffs),
-    )
-    body += (
-        pipeline_sections(data)
-        + account_sections(data)
-        + economics_sections(data)
-        + health_sections(data)
-    )
-    body += card(
-        "Evidence and diagnosis",
-        "",
-        "<ul>" + "".join(f"<li>{escape(note)}</li>" for note in _notes(data)) + "</ul>",
+    body += ui.disclosure(
+        "Observation windows & evidence limits",
+        _table(["Evidence", "Observed through", "Snapshot as of"], cutoffs)
+        + "<ul>"
+        + "".join(f"<li>{escape(note)}</li>" for note in _notes(data))
+        + "</ul>",
     )
     return page(
         active="Product operations",

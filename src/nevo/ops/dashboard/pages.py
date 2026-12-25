@@ -6,6 +6,7 @@ from decimal import Decimal
 from html import escape
 from typing import Any
 
+from nevo.ops.dashboard import presentation as ui
 from nevo.ops.dashboard.charts import Series, daily_values, money_in, stacked_bars
 from nevo.ops.dashboard.shell import (
     BASE,
@@ -121,9 +122,10 @@ def table(head: list[tuple[str, bool]], rows: list[list[str]], empty: str) -> st
             for row in rows
         )
     return (
-        '<div class="scroll" tabindex="0" role="region" aria-label="Scrollable data table">'
+        '<div class="data-table" data-table><div class="scroll" tabindex="0" '
+        'role="region" aria-label="Scrollable data table">'
         f"<table><thead><tr>{cols}</tr></thead>"
-        f"<tbody>{rows_html}</tbody></table></div>"
+        f"<tbody>{rows_html}</tbody></table></div></div>"
     )
 
 
@@ -395,22 +397,40 @@ def overview(data: Row, period: Period, sort: str, direction: str) -> str:
         )
         for c in currencies_in(groups)
     )
-    body = (
-        f'<div class="tiles">{"".join(tiles)}</div>'
-        + comparison(data, period)
-        + export_links(period)
-        + spend_note(groups)
-        + charts
-        + (f'<div class="grid2">{spend_cards}</div>' if spend_cards else "")
-        + card(
-            "Failures by step",
-            "Worst first. YarnGPT runs on the free tier, so running out of credit (402) "
-            "is expected.",
-            failure_table(groups),
-        )
-        + card(
-            "Every record", "Click a column to sort.", all_records(groups, period, sort, direction)
-        )
+    body = export_links(period) + ui.workspace(
+        [
+            (
+                "overview",
+                "Overview",
+                "Spend, provider activity and cache reuse.",
+                f'<div class="tiles">{"".join(tiles)}</div>'
+                + comparison(data, period)
+                + spend_note(groups)
+                + charts
+                + (f'<div class="grid2">{spend_cards}</div>' if spend_cards else ""),
+            ),
+            (
+                "failures",
+                "Failures",
+                "Inspect the steps that need attention.",
+                card(
+                    "Failures by step",
+                    "Worst first. YarnGPT runs on the free tier, so running out of "
+                    "credit (402) is expected.",
+                    failure_table(groups),
+                ),
+            ),
+            (
+                "records",
+                "Detailed records",
+                "Search and inspect the loaded usage groups.",
+                card(
+                    "Every record",
+                    "Click a column to sort.",
+                    all_records(groups, period, sort, direction),
+                ),
+            ),
+        ]
     )
     return page(
         active="Overview",

@@ -3,11 +3,13 @@
 from dataclasses import dataclass
 from datetime import date, timedelta
 from html import escape
+from pathlib import Path
 from urllib.parse import urlencode
 
 BASE = "/api/ops/media-usage/view"
 FONT_ROUTE = f"{BASE}/assets/inter-latin.woff2"
 LOGO_ROUTE = "/email-assets/nevo-logo.png"
+SCRIPT_ROUTE = f"{BASE}/assets/dashboard.js"
 
 # The frontend's brand tokens (nevo-frontend-2.0 src/app/globals.css).
 NAVY = "#3b3f6e"
@@ -23,7 +25,8 @@ FAILURE = "#c2703d"
 FAILURE_TEXT = "#9a4f22"
 
 CONTENT_SECURITY_POLICY = (
-    "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; "
+    "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; "
+    "img-src 'self'; font-src 'self'; "
     "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 )
 
@@ -322,6 +325,9 @@ main{{padding:0}}.card{{box-shadow:none}}}}
 """
 
 
+STYLE += (Path(__file__).parent / "assets" / "dashboard.css").read_text(encoding="utf-8")
+
+
 def icon(paths: str) -> str:
     return f'<svg viewBox="0 0 24 24" aria-hidden="true">{paths}</svg>'
 
@@ -378,7 +384,8 @@ def page(
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>{escape(title)} · Nevo ops</title><style>{STYLE}</style></head>
+<title>{escape(title)} · Nevo ops</title><style>{STYLE}</style>
+<script defer src="{SCRIPT_ROUTE}"></script></head>
 <body><a class="skip-link" href="#main-content">Skip to report</a>
 <div class="frame"><aside class="rail" aria-label="Operations dashboard">
 <div class="brand"><img src="{LOGO_ROUTE}" alt="Nevo" width="69" height="22">

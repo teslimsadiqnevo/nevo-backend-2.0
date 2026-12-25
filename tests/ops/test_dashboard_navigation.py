@@ -121,7 +121,7 @@ def test_skip_navigation_reaches_the_report_without_javascript():
     console = Console(rendered())
     assert console.skip["href"] == "#" + console.main["id"]
     assert console.main["tabindex"] == "-1"
-    assert console.scripts == 0
+    assert console.scripts == 1
 
 
 def test_snapshots_keep_navigation_dates_without_adding_an_unwanted_period_form():

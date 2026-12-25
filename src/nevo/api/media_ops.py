@@ -205,6 +205,7 @@ HTML_HEADERS = {
     "Vary": "Authorization, X-Nevo-Ops-Key",
 }
 FONT_PATH = Path(dashboard.__file__).parent / "assets" / "inter-latin.woff2"
+SCRIPT_PATH = Path(dashboard.__file__).parent / "assets" / "dashboard.js"
 
 
 def html(body: str) -> HTMLResponse:
@@ -284,6 +285,18 @@ async def media_health_view(request: Request, period: ViewPeriod) -> HTMLRespons
 
     engine = getattr(request.app.state, "db_engine", None)
     return html(pages.health(await _health_detail(request), period, await snapshot(engine)))
+
+
+@router.get("/view/assets/dashboard.js", include_in_schema=False)
+async def dashboard_script() -> FileResponse:
+    return FileResponse(
+        SCRIPT_PATH,
+        media_type="application/javascript",
+        headers={
+            "Cache-Control": "public, max-age=0, must-revalidate",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.get("/view/assets/inter-latin.woff2", include_in_schema=False)

@@ -3,9 +3,10 @@
 from html import escape
 from typing import Any
 
+from nevo.ops.dashboard import presentation as ui
 from nevo.ops.dashboard.outcomes import ROUTE_NAMES, filters, status, value
 from nevo.ops.dashboard.pages import card, table
-from nevo.ops.dashboard.shell import BASE, Period, page
+from nevo.ops.dashboard.shell import Period, page
 
 SOURCES = (
     ("schoolFinance", "School finance"),
@@ -495,26 +496,149 @@ def _notes(data: dict[str, Any]) -> list[str]:
 
 def render(data: dict[str, Any], period: Period) -> str:
     body = filters(data, period, report_path="/api/ops/money-obligations")
+    school = data.get("schoolFinance") or {}
+    individual = data.get("individualFinance") or {}
+    configuration = data.get("currentPaymentConfiguration") or {}
+    body += ui.observation_note(
+        f"Current payment configuration: {configuration.get('mode') or 'unknown'}. "
+        "Historical school payment mode is separate; test purchases are not revenue."
+    )
+    summary = ui.metrics(
+        [
+            ui.metric(
+                "School invoices issued",
+                [("Selected period", ui.get(school, "invoices.period.raisedInvoices"))],
+            ),
+            ui.metric(
+                "Outstanding school invoices",
+                [("Current snapshot", ui.get(school, "invoices.current.outstandingInvoices"))],
+            ),
+            ui.metric(
+                "Active paid-period learners",
+                [("Individual · current", ui.get(individual, "entitlements.activePaidLearners"))],
+            ),
+            ui.metric(
+                "Lapsed paid-period learners",
+                [("Individual · current", ui.get(individual, "entitlements.lapsedPaidLearners"))],
+            ),
+        ]
+    )
+    overview_charts = (
+        '<div class="chart-grid">'
+        + ui.bars(
+            "School invoice state now",
+            [
+                ("Paid", ui.get(school, "invoices.current.paidInvoices")),
+                ("Outstanding", ui.get(school, "invoices.current.outstandingInvoices")),
+            ],
+            note="Current invoice categories; payment settlement is separate.",
+        )
+        + ui.bars(
+            "Individual entitlement now",
+            [
+                ("Active", ui.get(individual, "entitlements.activePaidLearners")),
+                ("Lapsed", ui.get(individual, "entitlements.lapsedPaidLearners")),
+                ("Queued only", ui.get(individual, "entitlements.queuedOnlyLearners")),
+            ],
+            note="Entitlement follows runtime period rules, including stored test purchases.",
+        )
+        + "</div>"
+    )
+    invoice_amounts = ui.metrics(
+        [
+            ui.amounts(
+                "Invoices issued · face value",
+                [("School · period", ui.get(school, "invoices.period.raisedByCurrency"))],
+            ),
+            ui.amounts(
+                "Outstanding · face value",
+                [("School · current", ui.get(school, "invoices.current.outstandingByCurrency"))],
+            ),
+            ui.amounts(
+                "Recorded payment flow",
+                [("School · period", ui.get(school, "payments.period.netFlowByCurrency"))],
+            ),
+        ]
+    )
+    individual_summary = ui.metrics(
+        [
+            ui.metric(
+                "Checkouts created",
+                [
+                    (
+                        "Individual · period",
+                        ui.get(individual, "purchases.checkoutsCreatedInPeriod.started"),
+                    )
+                ],
+            ),
+            ui.metric(
+                "Successful purchase records",
+                [
+                    (
+                        "Individual · current",
+                        ui.get(individual, "reconciliation.successfulPurchases"),
+                    )
+                ],
+            ),
+            ui.metric(
+                "Recorded double-payment flags",
+                [("Individual · current", ui.get(individual, "reconciliation.doublePaidFlags"))],
+            ),
+        ]
+    )
+    payments = ui.get(individual, "purchases.paymentsInPeriod.byMode") or []
+    mode_chart = ui.bars(
+        "Paid purchase records by stored mode",
+        [(str(row.get("mode", "Unknown")), row.get("paidMonths")) for row in payments],
+        note="Test and live records remain separate. This is a record count, not revenue.",
+    )
+    body += ui.workspace(
+        [
+            (
+                "overview",
+                "Overview",
+                "Money records and entitlement are separate measures.",
+                summary + overview_charts,
+            ),
+            (
+                "school",
+                "School billing",
+                "Face values and recorded payment flow by currency.",
+                invoice_amounts
+                + ui.disclosure(
+                    "Invoice, payment and reconciliation tables", school_sections(data)
+                ),
+            ),
+            (
+                "individual",
+                "Individual plans",
+                "Checkouts, recorded paid periods and effective entitlement.",
+                individual_summary
+                + mode_chart
+                + ui.disclosure(
+                    "Purchase, entitlement and mode details", individual_sections(data)
+                ),
+            ),
+            (
+                "obligations",
+                "Rights & retention",
+                "Recorded erasure, requests and consent evidence; unknown "
+                "completion stays unknown.",
+                obligation_sections(data),
+            ),
+        ]
+    )
     windows = [
         [label, value(data.get(key, {}).get("observedUntil")), value(data.get(key, {}).get("asOf"))]
         for key, label in SOURCES
     ]
-    body += card(
-        "Observation windows and payment configuration",
-        "All dates are UTC. Today's configured payment mode is not historical transaction "
-        "mode or a successful provider probe.",
-        _table(["Evidence", "Observed through", "Current snapshot as of"], windows)
+    body += ui.disclosure(
+        "Observation windows, payment setup & evidence limits",
+        _table(["Evidence", "Observed through", "Snapshot as of"], windows)
         + _metrics(
-            data.get("currentPaymentConfiguration") or {},
+            configuration,
             [("mode", "Current configured mode"), ("asOf", "Configuration observed UTC")],
-        ),
-    )
-    body += school_sections(data) + individual_sections(data) + obligation_sections(data)
-    body += card(
-        "Reconciliation and evidence limits",
-        "",
-        f'<p><a href="{BASE}/reconcile">Provider invoice comparison</a> · '
-        f'<a href="{BASE}/health">System health</a></p>'
+        )
         + "<ul>"
         + "".join(f"<li>{escape(note)}</li>" for note in _notes(data))
         + "</ul>",

@@ -203,7 +203,9 @@ def test_every_dashboard_page_is_branded_strict_and_links_the_rest(client, path)
     assert response.status_code == 200, response.text
     page = response.text
     assert '<img src="/email-assets/nevo-logo.png" alt="Nevo"' in page
-    assert "<script" not in page and KEY not in page
+    assert page.count("<script") == 1
+    assert '<script defer src="/api/ops/media-usage/view/assets/dashboard.js"></script>' in page
+    assert KEY not in page
     for other in VIEWS:
         # The sidebar keeps the chosen period on every link.
         assert (
@@ -211,7 +213,9 @@ def test_every_dashboard_page_is_branded_strict_and_links_the_rest(client, path)
         )
     assert page.count('aria-current="page"') == 1
     policy = response.headers["content-security-policy"]
-    assert "default-src 'none'" in policy and "script-src" not in policy
+    assert "default-src 'none'" in policy and "script-src 'self'" in policy
+    assert "unsafe-eval" not in policy
+    assert "script-src 'unsafe-inline'" not in policy
     assert response.headers["cache-control"] == "no-store"
 
 
@@ -362,3 +366,15 @@ def test_invoice_comparison_keeps_provider_and_currency_separate(client):
             ).status_code
             == 422
         )
+
+
+def test_dashboard_controls_are_public_static_and_do_not_access_report_data(client):
+    response = client.http.get("/api/ops/media-usage/view/assets/dashboard.js")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/javascript")
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert "must-revalidate" in response.headers["cache-control"]
+    assert KEY not in response.text
+    for operation in ("fetch(", "XMLHttpRequest", "sendBeacon", "localStorage", "innerHTML"):
+        assert operation not in response.text
+    client.report.assert_not_awaited()

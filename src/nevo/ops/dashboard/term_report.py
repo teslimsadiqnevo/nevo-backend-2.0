@@ -7,6 +7,7 @@ from html import escape
 from typing import Any
 
 from nevo.ops.dashboard import learning_experience, money_obligations, outcomes, product_operations
+from nevo.ops.dashboard import presentation as ui
 from nevo.ops.dashboard.pages import card, table
 from nevo.ops.dashboard.shell import BASE, Period, page
 
@@ -185,43 +186,107 @@ def render(data: dict[str, Any], period: Period) -> str:
                 outcomes.value(source.get("errorCode")),
             ]
         )
-    body += card(
-        "Capture and source availability",
-        "These are sequential observations, not one atomic historical snapshot. "
-        "Current state can change. Saving this capture preserves the values shown; "
-        "loading every source does not complete missing measurement requirements.",
-        f"<p><strong>{assessment}</strong></p>"
-        f'<p>Capture <span style="overflow-wrap:anywhere">{escape(capture_id)}</span>'
-        f" · {_timestamp(data.get('generatedAt'))}</p>"
-        + table(
-            [
-                ("Source", False),
-                ("Availability", False),
-                ("Started UTC", False),
-                ("Finished UTC", False),
-                ("Reason", False),
-            ],
-            source_rows,
-            "No sources loaded.",
-        ),
-    )
     artifact = json.dumps(data, ensure_ascii=False, sort_keys=True, indent=2)
-    body += card(
-        "Save this exact capture",
-        "These downloads use the values already captured on this page. Fresh report links "
-        "above create a new capture. JSON includes the complete aggregate artifact and manifest.",
-        "<p>"
-        + _download(
+    body += (
+        '<div class="capture-toolbar"><span>Captured '
+        + _timestamp(data.get("generatedAt"))
+        + '</span><div class="capture-actions">'
+    )
+    body += (
+        _download(
             artifact, "application/json", f"nevo-term-{capture_id}.json", "Save captured JSON"
         )
         + " · "
-        + _download(
+    )
+    body += (
+        _download(
             markdown_report(data),
             "text/markdown",
             f"nevo-term-{capture_id}.md",
             "Save captured Markdown",
         )
-        + "</p>",
+        + "</div></div>"
+    )
+    sources = {source["key"]: source for source in data.get("sources", [])}
+
+    def payload(key: str) -> dict[str, Any]:
+        return sources.get(key, {}).get("data") or {}
+
+    summary = ui.metrics(
+        [
+            ui.metric(
+                "Reached transitions",
+                ui.route_values(payload("outcomes").get("mastery") or {}, "movement.newlyReached"),
+            ),
+            ui.metric(
+                "Sessions started",
+                ui.route_values(
+                    payload("learningExperience").get("engagement") or {}, "sessions.started"
+                ),
+            ),
+            ui.metric(
+                "Ready preparation runs",
+                ui.route_values(
+                    payload("productOperations").get("pipelineAccounts") or {},
+                    "pipeline.period.readyRuns",
+                ),
+            ),
+            ui.metric(
+                "Active paid-period learners",
+                [
+                    (
+                        "Individual · current",
+                        ui.get(
+                            payload("moneyObligations"),
+                            "individualFinance.entitlements.activePaidLearners",
+                        ),
+                    )
+                ],
+            ),
+        ]
+    )
+    cards = []
+    descriptions = {
+        "outcomes": "Mastery, movement, review follow-up and school assessments.",
+        "learningExperience": "Engagement, support, prediction checks and reading evidence.",
+        "productOperations": "Preparation, account waits, costs, providers and queues.",
+        "moneyObligations": "School billing, individual plans, rights and retention.",
+    }
+    for key, source in sources.items():
+        loaded = source.get("status") == "available"
+        cards.append(
+            '<article class="source-card"><span class="source-state'
+            + ("" if loaded else " unavailable")
+            + '">'
+            + ("Loaded" if loaded else "Unavailable")
+            + "</span><h2>"
+            + escape(str(source.get("label", "Source")))
+            + "</h2><p>"
+            + escape(descriptions.get(key, "Captured aggregate evidence."))
+            + '</p><a href="#capture-'
+            + escape(key)
+            + '">Explore captured evidence →</a></article>'
+        )
+    overview = (
+        '<div class="report-summary">'
+        + assessment
+        + ". Missing and withheld values remain unknown; "
+        "this is not a complete historical snapshot.</div>"
+        + summary
+        + '<div class="source-card-grid">'
+        + "".join(cards)
+        + "</div>"
+    )
+    availability = table(
+        [
+            ("Source", False),
+            ("Availability", False),
+            ("Started UTC", False),
+            ("Finished UTC", False),
+            ("Reason", False),
+        ],
+        source_rows,
+        "No sources loaded.",
     )
     coverage_rows = []
     for item in data.get("coverage", []):
@@ -234,10 +299,9 @@ def render(data: dict[str, Any], period: Period) -> str:
                 '<div class="w">' + _list(item.get("dependencies", [])) + "</div>",
             ]
         )
-    body += card(
-        "All 18 specification sections",
-        "Partial and missing requirements remain visible. "
-        "Unavailable evidence is not zero activity.",
+    coverage = card(
+        "Evidence coverage",
+        "All 18 requested areas, with open dependencies kept explicit.",
         table(
             [
                 (label, False)
@@ -253,12 +317,15 @@ def render(data: dict[str, Any], period: Period) -> str:
             "No coverage inventory.",
         ),
     )
+    views = [("overview", "Overview", "A concise summary of this captured report.", overview)]
     for source in data.get("sources", []):
-        label = escape(str(source.get("label", "Source")))
+        label = str(source.get("label", "Source"))
         link = SOURCE_PATHS.get(source.get("key"))
         source_data = source.get("data")
         if source.get("status") == "available" and isinstance(source_data, dict):
-            content = _source_html(source["key"], source_data)
+            content = ui.disclosure(
+                "Detailed captured tables", _source_html(source["key"], source_data)
+            )
             if link:
                 cohort = {
                     key: str(item)
@@ -266,24 +333,46 @@ def render(data: dict[str, Any], period: Period) -> str:
                     if item is not None
                 }
                 target = escape(BASE + link + period.query(**cohort))
-                content = f'<p><a href="{target}">Open a fresh {label} view</a></p>' + content
+                content = (
+                    '<p class="observation-note">This tab contains the captured values. <a href="'
+                    + target
+                    + '">Open a fresh '
+                    + escape(label)
+                    + " view</a>.</p>"
+                    + content
+                )
         else:
             content = (
-                "<p>Evidence unavailable: "
+                '<div class="report-summary">Evidence unavailable: '
                 + outcomes.value(source.get("errorCode"))
-                + ". Counts are not filled with zero.</p>"
+                + ". Counts are not filled with zero.</div>"
             )
-        body += f'<details class="table term-source"><summary>{label}</summary>{content}</details>'
+        views.append(
+            (
+                "capture-" + source["key"],
+                label,
+                descriptions.get(source["key"], "Captured aggregate evidence."),
+                content,
+            )
+        )
+    views.append(
+        (
+            "coverage",
+            "Coverage & methods",
+            "Definitions, source availability and unresolved dependencies.",
+            coverage + ui.disclosure("Capture and source availability", availability),
+        )
+    )
+    body += ui.workspace(views)
     definitions = [
         [outcomes.value(item.get("label")), outcomes.value(item.get("definition"))]
         for item in data.get("definitions", [])
     ]
-    body += card(
+    body += ui.disclosure(
         "Measurement definitions",
-        "",
         table([("Measure", False), ("Definition", False)], definitions, "No definitions."),
     )
-    body += card("Interpretation and archive limits", "", _list(data.get("limitations", [])))
+    body += ui.disclosure("Interpretation and archive limits", _list(data.get("limitations", [])))
     return page(
         active="Term report",
         title="Integrated term report",

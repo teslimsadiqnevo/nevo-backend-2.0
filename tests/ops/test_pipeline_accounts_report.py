@@ -166,13 +166,22 @@ def test_safety_disposition_is_current_review_state_and_never_raw_text():
 
 
 def test_typed_work_is_not_promoted_to_photo_capture_and_uses_its_own_floor():
-    body = pipeline(paper=people(4))["paperWork"]
+    body = pipeline(paper=[{**row, "source": "typed_no_camera"} for row in people(4)])["paperWork"]
     assert body["status"] == "suppressed" and body["typedSubmissions"] is None
-    body = pipeline(paper=people())["paperWork"]
+    body = pipeline(paper=[{**row, "source": "typed_no_camera"} for row in people()])["paperWork"]
     assert body["typedSubmissions"] == 5
     assert all(
         body[key] is None for key in ("photoSubmitted", "photoRead", "photoRefused", "photoSkipped")
     )
+
+
+def test_photo_and_continue_without_photo_records_are_not_counted_as_typed_submissions():
+    rows = [
+        {**row, "source": source}
+        for source in ("typed_no_camera", "photo", "no_photo")
+        for row in people()
+    ]
+    assert pipeline(paper=rows)["paperWork"]["typedSubmissions"] == 5
 
 
 def test_signup_funnel_uses_signup_cohort_and_first_observed_lesson():

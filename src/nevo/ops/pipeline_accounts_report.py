@@ -189,7 +189,9 @@ def _pipeline(
             "is not a retained hold lifecycle"
         ),
     }
-    typed = _family({"typedSubmissions": paper})
+    typed = _family(
+        {"typedSubmissions": [row for row in paper if row.get("source") == "typed_no_camera"]}
+    )
     if awaiting:
         typed["status"] = "awaiting_period"
     typed.update(photoSubmitted=None, photoRead=None, photoRefused=None, photoSkipped=None)
@@ -461,7 +463,7 @@ async def build_pipeline_accounts_report(
     )
     paper = await _rows(
         session,
-        select(people_scope.c.student, people_scope.c.route)
+        select(people_scope.c.student, people_scope.c.route, PaperWorkEvidence.source)
         .join(PaperWorkEvidence, PaperWorkEvidence.student_id == people_scope.c.student)
         .where(PaperWorkEvidence.created_at >= since, PaperWorkEvidence.created_at < cutoff),
     )
@@ -658,8 +660,8 @@ async def build_pipeline_accounts_report(
                 "events, not a historical hold-release lifecycle."
             ),
             (
-                "Paper-work evidence is typed submission history; no photo "
-                "submission/read/refusal/skip workflow is recorded."
+                "Only typed_no_camera paper-work records count as typed submissions. "
+                "Photo lifecycle totals remain unavailable in this report."
             ),
             (
                 "Signup funnel is observed registration to first retained lesson "

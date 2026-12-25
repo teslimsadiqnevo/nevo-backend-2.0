@@ -57,6 +57,11 @@ class Period:
 # label, path, icon (24px stroke paths, lucide-style)
 PAGES: tuple[tuple[str, str, str], ...] = (
     (
+        "Term report",
+        "/term-report",
+        '<path d="M5 3h14v18H5zM8 7h8M8 11h8M8 15h5"/>',
+    ),
+    (
         "Learning outcomes",
         "/learning-outcomes",
         '<path d="M4 20V5M4 20h16M8 15l4-5 4 2 4-7"/>',
@@ -116,6 +121,20 @@ PAGES: tuple[tuple[str, str, str], ...] = (
     ),
 )
 
+# A page has one home in navigation even when its report spans two subjects.
+# Keep PAGES' labels and paths stable: existing views use their label as the
+# active-page key and existing bookmarks use these paths.
+NAV_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Learning outcomes", ("Term report", "Learning outcomes")),
+    ("Teaching effectiveness", ("Learning and engagement",)),
+    ("Product operations", ("Product operations", "Overview", "Images", "Audio", "Assets")),
+    (
+        "Costs and revenue",
+        ("Money and obligations", "Lesson costs", "Invoice comparison", "Narration rate"),
+    ),
+    ("System health and obligations", ("System health",)),
+)
+
 STYLE = f"""
 @font-face{{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;
 src:url("{FONT_ROUTE}") format("woff2")}}
@@ -133,8 +152,13 @@ padding:22px 14px}}
 .badge{{border-radius:5px;background:rgba(59,63,110,.1);padding:3px 7px;font-size:10.5px;
 font-weight:600;letter-spacing:.04em;color:{NAVY};text-transform:uppercase}}
 .rail nav{{margin-top:28px;display:flex;flex-direction:column;gap:2px;overflow-y:auto}}
-.rail nav a{{position:relative;display:flex;align-items:center;gap:13px;height:44px;
-padding:0 12px;border-radius:10px;text-decoration:none;font-size:14.5px;font-weight:500;
+.rail nav{{flex:1;min-height:0;overscroll-behavior:contain}}
+.nav-group{{margin:0 0 12px}}
+.nav-group:last-child{{margin-bottom:0}}
+.nav-group h2{{font-size:10.5px;font-weight:650;line-height:1.5;letter-spacing:.06em;
+text-transform:uppercase;color:{VIOLET_TEXT};margin:0;padding:10px 12px 5px}}
+.rail nav a{{position:relative;display:flex;align-items:center;gap:13px;min-height:44px;
+padding:9px 12px;border-radius:10px;text-decoration:none;font-size:14.5px;font-weight:500;
 color:rgba(43,43,47,.76);letter-spacing:-.005em;transition:background-color 130ms ease-out}}
 .rail nav a:hover{{background:rgba(59,63,110,.05)}}
 .rail nav a[aria-current=page]{{background:rgba(59,63,110,.08);font-weight:600;color:{NEAR_BLACK}}}
@@ -143,8 +167,12 @@ bottom:9px;width:3px;border-radius:99px;background:{VIOLET}}}
 .rail nav svg{{width:22px;height:22px;flex-shrink:0;fill:none;stroke:currentColor;
 stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}}
 .rail nav a[aria-current=page] svg{{color:{NAVY}}}
-.rail footer{{margin-top:auto;padding:14px 12px 0;border-top:1px solid rgba(43,43,47,.08);
+.rail footer{{margin-top:auto;flex-shrink:0;padding:14px 12px 0;
+border-top:1px solid rgba(43,43,47,.08);
 font-size:12.5px;color:{VIOLET_TEXT}}}
+.skip-link{{position:fixed;top:8px;left:8px;z-index:10;padding:8px 12px;border-radius:8px;
+background:#fff;color:{NAVY};transform:translateY(-180%);font-weight:600}}
+.skip-link:focus{{transform:translateY(0)}}
 main{{flex:1;min-width:0;padding:32px 40px 64px;max-width:1280px}}
 header.page{{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:flex-end;
 justify-content:space-between;margin-bottom:28px}}
@@ -175,7 +203,7 @@ margin-top:4px}}
 .tile .d{{font-size:12.5px;color:rgba(43,43,47,.72);margin-top:2px}}
 .tile.warn .v{{color:{FAILURE_TEXT}}}
 .card{{background:#fff;border:1px solid rgba(43,43,47,.06);border-radius:14px;
-padding:20px 22px;margin-bottom:22px;box-shadow:0 2px 8px rgba(0,0,0,.04)}}
+padding:20px 22px;margin-bottom:22px;min-width:0;box-shadow:0 2px 8px rgba(0,0,0,.04)}}
 .grid2{{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:22px}}
 .grid2 .card{{margin-bottom:0}}
 .grid2+.card,.grid2+.grid2{{margin-top:22px}}
@@ -208,6 +236,8 @@ background:{CREAM_INSET};color:{NEAR_BLACK}}}
 .pill.bad{{background:rgba(194,112,61,.16);color:{FAILURE_TEXT}}}
 .muted{{color:rgba(43,43,47,.6)}}
 details.table summary{{cursor:pointer;font-weight:600;color:{NAVY}}}
+summary{{cursor:pointer;font-weight:600;color:{NAVY};padding:5px 0}}
+details[open]>summary{{margin-bottom:10px}}
 dl.kv{{display:grid;grid-template-columns:minmax(180px,max-content) 1fr;gap:0;margin:0}}
 dl.kv dt,dl.kv dd{{margin:0;padding:9px 0;border-bottom:1px solid rgba(43,43,47,.07)}}
 dl.kv dt{{color:{VIOLET_TEXT};padding-right:24px}}
@@ -261,20 +291,34 @@ border-bottom:1px solid rgba(59,63,110,.1)}}
 .attention-list li:last-child{{border:0}}
 .attention-list .status{{min-width:112px;justify-content:center}}
 .attention-list p{{margin:4px 0 0;color:{VIOLET_TEXT};font-size:13px}}
-a:focus-visible,button:focus-visible,summary:focus-visible,
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible,
 .scroll:focus-visible{{outline:3px solid {NAVY};
 outline-offset:3px}}
 [id]{{scroll-margin-top:20px}}
 @media (max-width:900px){{
 .frame{{flex-direction:column}}
+.skip-link{{position:static;display:inline-block;transform:none;margin:12px 14px 0}}
 .rail{{position:static;height:auto;width:auto;padding:14px}}
 .rail nav{{flex-direction:row;flex-wrap:wrap;margin-top:12px}}
-.rail nav a{{height:38px}}
+.nav-group{{flex:1 1 190px;min-width:0;margin-bottom:6px}}
+.nav-group h2{{padding-top:8px}}
+.rail nav a{{height:auto;min-height:44px;padding:8px 12px}}
+.rail nav a span{{overflow-wrap:anywhere}}
 .rail footer{{display:none}}
 main{{padding:22px 18px 48px}}
 .grid2{{grid-template-columns:1fr}}
+.period form{{flex-wrap:wrap}}
+input,select{{max-width:100%}}
 }}
-@media print{{.rail,.period{{display:none}}main{{padding:0}}.card{{box-shadow:none}}}}
+@media (max-width:480px){{
+.rail nav{{display:grid;grid-template-columns:minmax(0,1fr)}}
+.nav-group{{margin:0}}
+.nav-group h2{{padding-top:12px}}
+.nav-group a{{font-size:14px}}
+.card{{padding:16px}}
+}}
+@media print{{.skip-link,.rail,.period{{display:none}}
+main{{padding:0}}.card{{box-shadow:none}}}}
 """
 
 
@@ -312,11 +356,22 @@ def page(
     tracking_since: str | None = None,
     show_period: bool = True,
 ) -> str:
-    links = []
-    for label, path, paths in PAGES:
-        href = BASE + path + (period.query() if period else "")
-        current = ' aria-current="page"' if label == active else ""
-        links.append(f'<a href="{escape(href)}"{current}>{icon(paths)}<span>{label}</span></a>')
+    pages = {label: (path, paths) for label, path, paths in PAGES}
+    groups = []
+    for index, (heading, labels) in enumerate(NAV_GROUPS):
+        links = []
+        for label in labels:
+            path, paths = pages[label]
+            href = BASE + path + (period.query() if period else "")
+            current = ' aria-current="page"' if label == active else ""
+            links.append(
+                f'<a href="{escape(href)}"{current}>{icon(paths)}<span>{escape(label)}</span></a>'
+            )
+        heading_id = f"nav-group-{index}"
+        groups.append(
+            f'<section class="nav-group" aria-labelledby="{heading_id}">'
+            f'<h2 id="{heading_id}">{escape(heading)}</h2>{"".join(links)}</section>'
+        )
     path = next(path for label, path, _ in PAGES if label == active)
     bar = period_bar(period, path) if period and show_period else ""
     since = f"<div>Tracking since {escape(tracking_since)}</div>" if tracking_since else ""
@@ -324,10 +379,11 @@ def page(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>{escape(title)} · Nevo ops</title><style>{STYLE}</style></head>
-<body><div class="frame"><aside class="rail" aria-label="Operations dashboard">
+<body><a class="skip-link" href="#main-content">Skip to report</a>
+<div class="frame"><aside class="rail" aria-label="Operations dashboard">
 <div class="brand"><img src="{LOGO_ROUTE}" alt="Nevo" width="69" height="22">
 <span class="badge">Ops</span></div>
-<nav>{"".join(links)}</nav>
+<nav aria-label="Report navigation">{"".join(groups)}</nav>
 <footer><div>Operations</div>{since}<div>Times in UTC. Costs shown are estimates.</div></footer>
-</aside><main><header class="page"><div><h1>{escape(title)}</h1>
+</aside><main id="main-content" tabindex="-1"><header class="page"><div><h1>{escape(title)}</h1>
 <p class="lede">{lede}</p></div>{bar}</header>{body}</main></div></body></html>"""

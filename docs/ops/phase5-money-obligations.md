@@ -1,8 +1,14 @@
 # Phase 5: money and obligations
 
 Date: 25 December 2026 (Africa/Lagos).
-Status: read-only reporting slice implemented and validated locally; not committed or deployed. Incident writes, missing obligation lifecycle evidence and individual refund policy remain dependencies.
+Status: released as `97e6e0f`, v141/schema `0202`; CI and live deployment verified. Incident writes, missing obligation lifecycle evidence and individual refund policy remain dependencies.
 Plan: [dashboard expansion](dashboard-expansion-plan.md).
+
+## Release verification
+
+[CI run 51755901569](https://github.com/teslimsadiqnevo/nevo-backend-2.0/actions/runs/51755901569) passed **4,418 tests, 16 skipped**, migration rollback checks and deployment. Heroku release **v141** succeeded on 25 December 2026. Direct health verification returned HTTP 200, commit **97e6e0f**, schema **up_to_date**; a read-only database check confirmed **20261224_0202**. Phase 5 adds no migration.
+
+Authenticated Phase 5 JSON, HTML and Markdown routes returned HTTP 200 with `no-store`; unauthenticated access returned 401. Product operations and System health remained available. Individual collection remains enabled; school collection and verified focus timing remain disabled. No production learner/payment records were written.
 
 ## Implemented surfaces
 
@@ -63,4 +69,4 @@ Before implementing incident creation/update, define the authorized named operat
 
 Phase 4 was pushed as `e88c468` and passed CI/deployment as release v138. Upstream subsequently deployed `b656124` with paper-work evidence source tagging, migration `0202`, and payment-reversal corrections. This checkout was fast-forwarded to preserve that work. The typed-work source compatibility fix was released separately as `cc4e5c0`, v140, with CI/live checks passed. It excludes photo and `no_photo` records from typed submission counts and does not claim a complete photo lifecycle.
 
-Phase 5 remains local. Remaining dependencies include authoritative individual refunds/adjustments, historical school payment mode, settlement reconciliation, complete request/transfer lifecycle evidence and controlled incident records. Missing evidence does not silently count as completed Phase 5 work.
+Phase 6 work remains local and separate from this release. Remaining dependencies include authoritative individual refunds/adjustments, historical school payment mode, settlement reconciliation, complete request/transfer lifecycle evidence and controlled incident records. Missing evidence does not silently count as completed Phase 5 work.

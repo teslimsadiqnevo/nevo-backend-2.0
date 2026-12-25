@@ -1,7 +1,7 @@
 # Ops dashboard expansion plan
 
 Date: 23 December 2026
-Status: Phase 4 is live as `cc4e5c0` (including `e88c468` and upstream `b656124`), release v140/schema `0202`, with CI/live verification passed. Phase 5 money/obligation reports are implemented and validated locally; remaining workflow and evidence dependencies are explicit.
+Status: Phases 2–5 have recorded CI/live verification. Phase 6 integration is implemented and validated for release through CI; confirm the current deployment through the workflow and health endpoint. Production capacity and remaining workflow/evidence dependencies are explicit in [remaining work](remaining-work.md).
 Reference: “The ops dashboard, built once”, 23 December 2026, supplied by Teslim. Section numbers below refer to that specification.
 
 ## Goal
@@ -31,8 +31,8 @@ This document is an implementation plan, not confirmation that the figures or ru
 | 2 | Core learning outcomes and school results | 1, 2, 3, 6, 18 | [Deployed and verified](phase2-learning-outcomes.md): `af9d80a`, migration `0201`; data/frontend limitations documented |
 | 3 | Explanation of learning and engagement | 4, 5, 7, 8, 9 | [Deployed and verified](phase3-learning-engagement.md): `e89ff51`, release v137/schema `0201` |
 | 4 | Expanded operational diagnosis and economics | 10, 11, 12, 13, 16, 17 | [Deployed and verified](phase4-product-operations.md): `cc4e5c0`, release v140/schema `0202`; remaining source dependencies documented |
-| 5 | Financial and obligation workflows | 14, 15 | [Read-only reports implemented and validated locally](phase5-money-obligations.md); incident authorization/lifecycle, missing request/transfer evidence and refund policy remain dependencies |
-| 6 | Integrated term report and release verification | All sections | Pending |
+| 5 | Financial and obligation workflows | 14, 15 | [Deployed and verified](phase5-money-obligations.md): `97e6e0f`, v141/schema `0202`; incident, lifecycle and refund dependencies remain explicit |
+| 6 | Integrated term report and release verification | All sections | [Integration implemented and validated](phase6-integrated-report.md); release via CI, with production capacity and missing original evidence/workflows still open |
 
 ## Existing features we must preserve
 

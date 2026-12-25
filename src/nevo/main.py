@@ -71,6 +71,7 @@ from nevo.api.ops_learning_experience import router as ops_learning_experience_r
 from nevo.api.ops_money_obligations import router as ops_money_obligations_router
 from nevo.api.ops_outcomes import router as ops_outcomes_router
 from nevo.api.ops_product_operations import router as ops_product_operations_router
+from nevo.api.ops_term_report import router as ops_term_report_router
 from nevo.api.out_of_school import router as out_of_school_router
 from nevo.api.pagination import EXPOSED_HEADERS
 from nevo.api.paper_work import router as paper_work_router
@@ -561,6 +562,7 @@ app.include_router(ops_outcomes_router)
 app.include_router(ops_learning_experience_router)
 app.include_router(ops_product_operations_router)
 app.include_router(ops_money_obligations_router)
+app.include_router(ops_term_report_router)
 app.include_router(school_results_router)
 app.include_router(format_ops_router)
 app.include_router(harness_seed_router)

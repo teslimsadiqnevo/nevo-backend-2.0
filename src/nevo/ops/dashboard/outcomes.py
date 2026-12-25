@@ -8,7 +8,7 @@ from nevo.ops.dashboard.pages import card, table
 from nevo.ops.dashboard.shell import Period, page
 
 ROUTE_NAMES = {
-    "all": "All routes",
+    "all": "All products",
     "individual": "Individual",
     "school": "School",
     "unknown": "Unattributed",
@@ -51,7 +51,7 @@ def filters(
         if selected.get(key):
             params[key] = selected[key]
     query = period.query(**params)
-    scope = ROUTE_NAMES.get(selected["route"], "All routes")
+    scope = ROUTE_NAMES.get(selected["route"], "All products")
     cohort = "".join(
         f'<span class="filter-chip">{label}: {escape(str(selected[key])[:8])}</span>'
         for key, label in (("schoolId", "School"), ("classId", "Class"))
@@ -75,7 +75,7 @@ def filters(
         '<label>Class<input name="classId" '
         f'value="{escape(selected.get("classId") or "")}" '
         'placeholder="Optional class reference"></label>'
-        '<button type="submit">Show evidence</button></form></details>'
+        '<button type="submit">Apply filters</button></form></details>'
         '<details class="export-menu"><summary>Export</summary><div class="export-links">'
         f'<a href="{escape(report_path)}/report.md{escape(query)}">Download term report</a>'
         f'<a href="{escape(report_path)}{escape(query)}">View aggregate JSON</a>'

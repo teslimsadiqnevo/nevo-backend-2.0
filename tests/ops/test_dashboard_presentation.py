@@ -46,5 +46,5 @@ def test_labels_are_escaped_and_all_panels_remain_available_without_javascript()
 
 def test_a_single_observed_day_uses_a_comparison_instead_of_a_line():
     chart = ui.trend("Ready", ["2026-12-25"], [("Individual", [12])], "Recorded dates only")
-    assert "<svg" not in chart and "2026-12-25" in chart
+    assert "<svg" not in chart and "25 Dec 2026" in chart
     assert 'class="bar-row"' in chart and "Recorded dates only" in chart

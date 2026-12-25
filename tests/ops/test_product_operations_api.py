@@ -173,7 +173,7 @@ def test_html_json_and_export_preserve_the_same_suppression(client):
     body = client.http.get(PATHS[2], headers=headers).text
     assert "Too few to report" in body
     assert "Learning outcomes" in body and "Narration rate" in body
-    assert "System health" in body and "Learning and engagement" in body
+    assert "System health" in body and "Learning experience" in body
     assert "Current balance" in body and "Combined total" in body
     assert "API requests and client errors" in body
     assert 'href="/api/ops/product-operations/report.md?' in body

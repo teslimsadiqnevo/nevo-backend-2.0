@@ -11,7 +11,7 @@ def test_the_short_address_opens_the_dashboard_and_its_login(monkeypatch):
 
     redirect = client.get("/ops/dashboard", follow_redirects=False)
     assert redirect.status_code == 307
-    assert redirect.headers["location"] == "/api/ops/media-usage/view"
+    assert redirect.headers["location"] == "/api/ops/media-usage/view/operations-overview"
 
     signed_out = client.get("/ops/dashboard")
     assert signed_out.status_code == 401

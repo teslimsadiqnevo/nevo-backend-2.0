@@ -1,11 +1,17 @@
 # Operating the media dashboard
 
 The staff dashboard opens at `/ops/dashboard`, which redirects to
-`/api/ops/media-usage/view`. It requires the ops
+`/api/ops/media-usage/view/operations-overview`. The original media usage report
+remains at `/api/ops/media-usage/view`, labelled **Media usage** in navigation.
+The dashboard requires the ops
 key via Basic authentication (`ops`) or `X-Nevo-Ops-Key`. It serves no learner
 identities and never embeds the key in the page. A small self-hosted script adds
 section tabs and local table controls; reports remain readable without JavaScript.
-No report data is sent by these controls.
+No report data is sent by these controls. Filter buttons open a side drawer,
+Export opens a dialog, and column selection opens a table-specific dialog.
+Escape or Close dismisses the active surface and returns focus to its button.
+Methods and source-cutoff information use a supporting drawer; detailed evidence
+tables expand within their report.
 
 ## Finding information
 

@@ -2,6 +2,7 @@
 
 import math
 from collections.abc import Sequence
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from html import escape
 from typing import Any
@@ -141,6 +142,13 @@ def bars(title: str, rows: Sequence[tuple[str, Any]], *, unit: str = "", note: s
     )
 
 
+def _day_label(raw: str, *, year: bool = False) -> str:
+    try:
+        return date.fromisoformat(raw).strftime("%-d %b %Y" if year else "%-d %b")
+    except ValueError:
+        return raw
+
+
 def trend(
     title: str, labels: Sequence[str], series: Sequence[tuple[str, Sequence[Any]]], note: str
 ) -> str:
@@ -149,7 +157,7 @@ def trend(
         return bars(title, [], note=note)
     if len(labels) == 1:
         return bars(
-            f"{title} · {labels[0]}",
+            f"{title} on {_day_label(labels[0], year=True)}",
             [(name, points[0] if points else None) for name, points in series],
             note=note,
         )
@@ -195,12 +203,14 @@ def trend(
                 f'<polyline points="{" ".join(path)}" fill="none" '
                 f'stroke="{colour}" stroke-width="2.5"/>'
             )
-    every = max(1, math.ceil(len(labels) / 6))
+    intervals = min(5, len(labels) - 1)
+    ticks = {round(i * (len(labels) - 1) / intervals) for i in range(intervals + 1)}
     for i, label in enumerate(labels):
-        if i % every == 0 or i == len(labels) - 1:
+        if i in ticks:
             x = left + plot_w * i / max(len(labels) - 1, 1)
             parts.append(
-                f'<text x="{x:.1f}" y="{height - 8}" text-anchor="middle">{escape(label)}</text>'
+                f'<text x="{x:.1f}" y="{height - 8}" text-anchor="middle">'
+                f"{escape(_day_label(label))}</text>"
             )
     parts.append("</svg>")
     return (
@@ -209,7 +219,10 @@ def trend(
         + '</h2><div class="chart-legend">'
         + "".join(legend)
         + "</div>"
+        + '<div class="chart-viewport" tabindex="0" role="region" '
+        'aria-label="Time series chart; scroll horizontally on small screens">'
         + "".join(parts)
+        + "</div>"
         + f'<p class="chart-caption">{escape(note)}</p></section>'
     )
 

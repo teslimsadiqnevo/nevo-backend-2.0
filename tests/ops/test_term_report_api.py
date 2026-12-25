@@ -203,3 +203,41 @@ def test_scalar_coverage_description_is_one_observation_not_character_rows():
     body = render(data, Period(date(2026, 12, 1), date(2026, 12, 25)))
     assert "<li>Recorded cohort evidence</li>" in body
     assert "- Available: Recorded cohort evidence" in markdown_report(data)
+
+
+OVERVIEW_PATH = "/api/ops/media-usage/view/operations-overview"
+
+
+def test_operations_overview_requires_ops_access_before_any_capture(client):
+    response = client.http.get(OVERVIEW_PATH)
+    assert response.status_code == 401
+    client.reporter.assert_not_awaited()
+
+
+def test_operations_overview_reuses_the_capture_and_private_response_policy(client):
+    response = client.http.get(OVERVIEW_PATH, headers={"X-Nevo-Ops-Key": KEY})
+    assert response.status_code == 200
+    assert "Operations overview" in response.text
+    assert KEY not in response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert "script-src 'self'" in response.headers["content-security-policy"]
+    client.reporter.assert_awaited_once()
+
+
+def test_operations_overview_marks_total_source_failure_as_unavailable(client):
+    client.data["status"] = "unavailable"
+    for source in client.data["sources"]:
+        source.update(status="unavailable", data=None)
+    response = client.http.get(OVERVIEW_PATH, headers={"X-Nevo-Ops-Key": KEY})
+    assert response.status_code == 503
+    assert "0 of 4 report sources loaded" in response.text
+
+
+def test_operations_overview_rejects_an_invalid_individual_cohort(client):
+    response = client.http.get(
+        OVERVIEW_PATH,
+        params={"route": "individual", "schoolId": str(uuid4())},
+        headers={"X-Nevo-Ops-Key": KEY},
+    )
+    assert response.status_code == 422
+    client.reporter.assert_not_awaited()

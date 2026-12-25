@@ -681,7 +681,7 @@ async def redoc() -> HTMLResponse:
 @app.get("/ops/dashboard", include_in_schema=False)
 async def ops_dashboard() -> RedirectResponse:
     """The ops dashboard's short address. The dashboard asks for the ops key."""
-    return RedirectResponse(app.url_path_for("media_usage_view"), status_code=307)
+    return RedirectResponse(app.url_path_for("operations_overview"), status_code=307)
 
 
 @app.get("/health/details", tags=["system"], dependencies=[Depends(ops_access)])

@@ -60,6 +60,12 @@ class Period:
 # label, path, icon (24px stroke paths, lucide-style)
 PAGES: tuple[tuple[str, str, str], ...] = (
     (
+        "Operations overview",
+        "/operations-overview",
+        '<rect x="3" y="3" width="7" height="7" rx="1.5"/>'
+        '<path d="M14 4h7M14 8h7M3 15h18M3 20h18"/>',
+    ),
+    (
         "Term report",
         "/term-report",
         '<path d="M5 3h14v18H5zM8 7h8M8 11h8M8 15h5"/>',
@@ -128,15 +134,28 @@ PAGES: tuple[tuple[str, str, str], ...] = (
 # Keep PAGES' labels and paths stable: existing views use their label as the
 # active-page key and existing bookmarks use these paths.
 NAV_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("Learning outcomes", ("Term report", "Learning outcomes")),
-    ("Teaching effectiveness", ("Learning and engagement",)),
-    ("Product operations", ("Product operations", "Overview", "Images", "Audio", "Assets")),
+    ("Monitor", ("Operations overview", "System health")),
+    ("Learning", ("Learning outcomes", "Learning and engagement")),
+    ("Delivery", ("Product operations", "Images", "Audio", "Assets")),
     (
-        "Costs and revenue",
-        ("Money and obligations", "Lesson costs", "Invoice comparison", "Narration rate"),
+        "Finance",
+        (
+            "Money and obligations",
+            "Overview",
+            "Lesson costs",
+            "Invoice comparison",
+            "Narration rate",
+        ),
     ),
-    ("System health and obligations", ("System health",)),
+    ("Reporting", ("Term report",)),
 )
+NAV_LABELS = {
+    "Operations overview": "Overview",
+    "Overview": "Media usage",
+    "Product operations": "Lesson delivery",
+    "Learning and engagement": "Learning experience",
+    "Money and obligations": "Billing & obligations",
+}
 
 STYLE = f"""
 @font-face{{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;
@@ -371,7 +390,8 @@ def page(
             href = BASE + path + (period.query() if period else "")
             current = ' aria-current="page"' if label == active else ""
             links.append(
-                f'<a href="{escape(href)}"{current}>{icon(paths)}<span>{escape(label)}</span></a>'
+                f'<a href="{escape(href)}"{current}>{icon(paths)}<span>'
+                f"{escape(NAV_LABELS.get(label, label))}</span></a>"
             )
         heading_id = f"nav-group-{index}"
         groups.append(
@@ -389,7 +409,7 @@ def page(
 <body><a class="skip-link" href="#main-content">Skip to report</a>
 <div class="frame"><aside class="rail" aria-label="Operations dashboard">
 <div class="brand"><img src="{LOGO_ROUTE}" alt="Nevo" width="69" height="22">
-<span class="badge">Ops</span></div>
+<span class="badge">Operations</span></div>
 <nav aria-label="Report navigation">{"".join(groups)}</nav>
 <footer><div>Operations</div>{since}<div>Times in UTC. Costs shown are estimates.</div></footer>
 </aside><main id="main-content" tabindex="-1"><header class="page"><div><h1>{escape(title)}</h1>

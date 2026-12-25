@@ -116,7 +116,12 @@ def stacked_bars(
                 f"{escape(labels[i])}</text>"
             )
     parts.append("</svg>")
-    return legend(series) + "".join(parts)
+    return (
+        legend(series) + '<div class="chart-viewport" tabindex="0" role="region" '
+        'aria-label="Daily activity chart; scroll horizontally on small screens">'
+        + "".join(parts)
+        + "</div>"
+    )
 
 
 def daily_values(

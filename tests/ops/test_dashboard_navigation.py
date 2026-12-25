@@ -10,6 +10,7 @@ from nevo.ops.dashboard.shell import BASE, PAGES, Period, page
 
 PERIOD = Period(date(2026, 12, 1), date(2026, 12, 25))
 EXISTING_DESTINATIONS = {
+    "Operations overview": "/operations-overview",
     "Learning outcomes": "/learning-outcomes",
     "Overview": "",
     "Learning and engagement": "/learning-experience",
@@ -100,11 +101,11 @@ def test_navigation_groups_have_unique_accessible_subject_headings():
     console = Console(rendered())
     assert len(console.groups) == len(set(console.groups)) == 5
     assert [console.headings[group] for group in console.groups] == [
-        "Learning outcomes",
-        "Teaching effectiveness",
-        "Product operations",
-        "Costs and revenue",
-        "System health and obligations",
+        "Monitor",
+        "Learning",
+        "Delivery",
+        "Finance",
+        "Reporting",
     ]
 
 

@@ -9,6 +9,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.media_ops import ViewPeriod, html, ops_access
 from nevo.api.ops_outcomes import Route
+from nevo.ops.dashboard.overview import render as render_overview
 from nevo.ops.dashboard.term_report import markdown_report, render
 from nevo.ops.term_report import build_term_report
 
@@ -83,3 +84,17 @@ async def term_markdown(
             "Vary": "Authorization, X-Nevo-Ops-Key",
         },
     )
+
+
+@router.get("/api/ops/media-usage/view/operations-overview", response_class=HTMLResponse)
+async def operations_overview(
+    session: DatabaseSession,
+    period: ViewPeriod,
+    route: Route = "all",
+    school_id: Annotated[UUID | None, Query(alias="schoolId")] = None,
+    class_id: Annotated[UUID | None, Query(alias="classId")] = None,
+) -> HTMLResponse:
+    data = await capture(session, period, route, school_id, class_id)
+    response = html(render_overview(data, period))
+    response.status_code = 503 if data["status"] == "unavailable" else 200
+    return response

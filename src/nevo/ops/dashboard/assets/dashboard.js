@@ -12,26 +12,77 @@
     return input;
   };
 
-  document.querySelectorAll(".nav-group").forEach((group, index) => {
-    const heading = group.querySelector("h2");
-    const links = [...group.querySelectorAll("a")];
-    if (!heading || !links.length) return;
-    const button = element("button", "nav-toggle", heading.textContent);
-    button.type = "button";
-    const body = element("div", "nav-group-links");
-    body.id = `nav-links-${index}`;
-    links.forEach(link => body.append(link));
-    let open = links.some(link => link.getAttribute("aria-current") === "page");
-    const update = () => {
-      body.hidden = !open;
-      button.setAttribute("aria-expanded", String(open));
-    };
-    button.setAttribute("aria-controls", body.id);
-    button.addEventListener("click", () => { open = !open; update(); });
-    heading.replaceChildren(button);
-    group.append(body);
-    update();
+  const motionPreference = matchMedia("(prefers-reduced-motion: reduce)");
+  const activeAnimations = new Set();
+  const animate = (node, frames, options = {}) => {
+    if (!node?.animate || motionPreference.matches) return;
+    node.getAnimations().forEach(animation => animation.cancel());
+    const animation = node.animate(frames, { duration: 220, easing: "cubic-bezier(.2,.75,.25,1)", ...options });
+    activeAnimations.add(animation);
+    animation.finished.catch(() => {}).finally(() => activeAnimations.delete(animation));
+    return animation;
+  };
+  motionPreference.addEventListener("change", () => {
+    if (motionPreference.matches) activeAnimations.forEach(animation => animation.cancel());
   });
+  animate(document.querySelector("main"), [
+    { opacity: .65, transform: "translateY(8px)" },
+    { opacity: 1, transform: "translateY(0)" },
+  ], { duration: 320 });
+
+  let dialogIndex = 0;
+  let savedOverflow = "";
+  const enhanceDialog = (details, title, drawer = false) => {
+    const summary = details.querySelector(":scope > summary");
+    if (!summary || typeof HTMLDialogElement === "undefined" || !HTMLDialogElement.prototype.showModal) return;
+    const trigger = element("div", `${details.className} dialog-trigger`);
+    const button = element("button", "panel-button", summary.textContent.trim());
+    button.type = "button";
+    const dialog = element("dialog", `ops-dialog${drawer ? " drawer-dialog" : ""}`);
+    const id = `ops-dialog-${dialogIndex++}`;
+    dialog.id = id;
+    button.setAttribute("aria-haspopup", "dialog");
+    button.setAttribute("aria-controls", id);
+    const heading = element("h2", "", title); heading.id = `${id}-title`;
+    dialog.setAttribute("aria-labelledby", heading.id);
+    const header = element("div", "dialog-header");
+    const close = element("button", "dialog-close", "Close"); close.type = "button";
+    close.setAttribute("aria-label", `Close ${title}`);
+    close.addEventListener("click", () => dialog.close());
+    header.append(heading, close); dialog.append(header);
+    const body = element("div", "dialog-body");
+    if (details.classList.contains("export-menu")) body.append(element("p", "dialog-intro", "Export the selected reporting period and filters."));
+    [...details.children].filter(node => node !== summary).forEach(node => body.append(node));
+    dialog.append(body); document.body.append(dialog);
+    button.addEventListener("click", () => {
+      if (!document.querySelector("dialog[open]")) savedOverflow = document.body.style.overflow;
+      dialog.showModal(); document.body.style.overflow = "hidden";
+      dialog.querySelector("input, select")?.focus();
+    });
+    dialog.addEventListener("close", () => {
+      if (!document.querySelector("dialog[open]")) document.body.style.overflow = savedOverflow;
+      button.focus();
+    });
+    dialog.addEventListener("keydown", event => {
+      if (event.key !== "Tab") return;
+      const controls = [...dialog.querySelectorAll("button, [href], input, select, textarea, [tabindex]")].filter(node => !node.disabled && node.tabIndex >= 0 && node.getClientRects().length);
+      if (!controls.length) { event.preventDefault(); return; }
+      const first = controls[0], last = controls[controls.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault(); last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault(); first.focus();
+      }
+    });
+    dialog.addEventListener("click", event => {
+      if (event.target !== dialog) return;
+      const box = dialog.getBoundingClientRect();
+      if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dialog.close();
+    });
+    trigger.append(button); details.replaceWith(trigger);
+  };
+  document.querySelectorAll(".filter-drawer").forEach(node => enhanceDialog(node, "Filter this report", true));
+  document.querySelectorAll(".export-menu").forEach(node => enhanceDialog(node, "Export report"));
 
   const rail = document.querySelector(".rail");
   const reportNav = rail?.querySelector("nav");
@@ -42,7 +93,11 @@
     menu.setAttribute("aria-controls", reportNav.id);
     const narrow = matchMedia("(max-width: 900px)");
     const setOpen = open => {
+      const wasHidden = reportNav.hidden;
       reportNav.hidden = narrow.matches && !open;
+      if (wasHidden && !reportNav.hidden) animate(reportNav, [
+        { opacity: 0, transform: "translateY(-6px)" }, { opacity: 1, transform: "translateY(0)" },
+      ]);
       menu.setAttribute("aria-expanded", String(!reportNav.hidden));
     };
     menu.addEventListener("click", () => setOpen(reportNav.hidden));
@@ -74,6 +129,21 @@
     const nav = workspace.querySelector("[data-view-nav]");
     nav.setAttribute("role", "tablist");
     workspace.classList.add("workspace-enhanced");
+    const indicator = element("span", "tab-indicator");
+    indicator.setAttribute("aria-hidden", "true");nav.append(indicator);
+    nav.classList.add("has-tab-indicator");
+    let currentPanel = null;
+    const positionIndicator = (withMotion = false) => {
+      const selectedLink = links.find(link => link.getAttribute("aria-selected") === "true");
+      if (!selectedLink) return;
+      const style = getComputedStyle(indicator);
+      const old = { left: style.left, width: style.width };
+      const target = { left: `${selectedLink.offsetLeft}px`, width: `${selectedLink.offsetWidth}px` };
+      Object.assign(indicator.style, target);
+      if (withMotion && old.width) animate(indicator, [old, target], { duration: 260 });
+    };
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => positionIndicator()).observe(nav);
+    document.fonts?.ready.then(() => positionIndicator());
     const activate = (key, write = false) => {
       const selected = panels.find(panel => panel.dataset.view === key) || panels[0];
       panels.forEach(panel => {
@@ -89,6 +159,14 @@
         link.setAttribute("aria-selected", String(active));
         link.tabIndex = active ? 0 : -1;
       });
+      const changed = currentPanel !== null && currentPanel !== selected;
+      currentPanel = selected; positionIndicator(changed);
+      if (changed) {
+        animate(selected, [{ opacity: .35, transform: "translateY(5px)" }, { opacity: 1, transform: "translateY(0)" }], { duration: 200 });
+        const activeLink = links.find(link => link.dataset.viewLink === selected.dataset.view);
+        const left = Math.max(0, activeLink.offsetLeft - (nav.clientWidth - activeLink.offsetWidth) / 2);
+        nav.scrollTo({ left, behavior: motionPreference.matches ? "instant" : "smooth" });
+      }
       if (write) history.replaceState(null, "", `#${selected.dataset.view}`);
     };
     links.forEach((link, index) => {
@@ -112,7 +190,7 @@
     const rows = [...body.rows].filter(row => row.cells.length === headers.length && !row.cells[0].hasAttribute("colspan"));
     if (rows.length < 9) return;
     const records = rows.map((row, index) => ({ row, index, values: [...row.cells].map(cell => cell.textContent.trim()) }));
-    const title = container.closest(".card,.chart-card")?.querySelector("h2")?.textContent || "table";
+    const title = container.closest(".card,.chart-card,.work-panel")?.querySelector("h2")?.textContent || "table";
     const tools = element("div", "dt-tools");
     const controls = element("div", "dt-filters");
     const search = labelFor(element("input", "dt-search"), `Search ${title}`);
@@ -129,6 +207,7 @@
       values.forEach(value => select.append(new Option(value || "Empty", value)));
       facets.push({ column, select }); controls.append(select);
     });
+    const columnChecks = [];
     const actions = element("div", "dt-actions");
     const reset = element("button", "dt-reset", "Reset"); reset.type = "button";
     actions.append(reset);
@@ -139,7 +218,7 @@
       headers.forEach((header, column) => {
         if (column === 0) return;
         const label = element("label"); const check = element("input");
-        check.type = "checkbox"; check.checked = true;
+        check.type = "checkbox"; check.checked = true;columnChecks.push(check);
         check.addEventListener("change", () => {
           header.hidden = !check.checked;
           rows.forEach(row => { row.cells[column].hidden = !check.checked; });
@@ -165,6 +244,7 @@
       const text = value.replaceAll(",", "").trim();
       return /^-?\d+(\.\d+)?%?$/.test(text) ? Number(text.replace("%", "")) : null;
     };
+    let tableReady = false;
     const update = () => {
       const query = search.value.trim().toLocaleLowerCase();
       let matches = records.filter(record => (!query || record.values.join(" ").toLocaleLowerCase().includes(query)) && facets.every(facet => !facet.select.value || record.values[facet.column] === facet.select.value));
@@ -183,6 +263,8 @@
       empty.hidden = matches.length !== 0;
       result.textContent = matches.length ? `${page * limit + 1}–${Math.min((page + 1) * limit, matches.length)} of ${matches.length} rows${matches.length !== records.length ? ` · ${records.length} loaded` : ""}` : `0 of ${records.length} rows`;
       previous.disabled = page === 0;next.disabled = page >= pages - 1;
+      if (tableReady) animate(body, [{ opacity: .55 }, { opacity: 1 }], { duration: 130 });
+      tableReady = true;
     };
     headers.forEach((header, column) => {
       const button = element("button", "dt-sort", header.textContent.trim().replace(/\s*[↑↓]$/, ""));button.type = "button";
@@ -205,8 +287,85 @@
       search.value = "";facets.forEach(facet => { facet.select.value = ""; });sort = null;direction = 1;page = 0;
       records.forEach(record => body.append(record.row));body.append(empty);
       headers.forEach(h => { h.removeAttribute("aria-sort");h.querySelector("button").setAttribute("aria-label", `Sort ${h.textContent.trim()}`); });
-      container.querySelectorAll(".dt-column-menu input").forEach(check => { check.checked = true;check.dispatchEvent(new Event("change")); });update();
+      columnChecks.forEach(check => { check.checked = true;check.dispatchEvent(new Event("change")); });update();
     });
     container.dataset.enhanced = String(tableIndex);update();
   });
+  document.querySelectorAll(".dt-columns").forEach(node => {
+    const title = node.closest(".card,.chart-card,.work-panel")?.querySelector("h2")?.textContent || "this table";
+    enhanceDialog(node, `Columns for ${title}`);
+  });
+  document.querySelectorAll(".detail-card").forEach(node => {
+    const title = node.querySelector(":scope > summary")?.textContent || "";
+    if (/definitions|source cutoffs|observation windows|evidence limits|collection settings/i.test(title)) enhanceDialog(node, title, true);
+  });
+  document.querySelectorAll(".detail-card:not(.dialog-trigger)").forEach(details => {
+    details.addEventListener("toggle", () => {
+      if (details.open) animate(details.querySelector(":scope > div"), [{ opacity: 0 }, { opacity: 1 }], { duration: 180 });
+    });
+  });
+
+  const revealChart = chart => {
+    chart.querySelectorAll(".bar-track i").forEach(bar => {
+      animate(bar, [{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }], { duration: 520 });
+    });
+    chart.querySelectorAll("rect.bar").forEach(bar => {
+      animate(bar, [{ transform: "scaleY(0)" }, { transform: "scaleY(1)" }], { duration: 520 });
+    });
+    chart.querySelectorAll("polyline").forEach(line => {
+      const length = line.getTotalLength();
+      if (length > 0) animate(line, [
+        { strokeDasharray: `${length}`, strokeDashoffset: length },
+        { strokeDasharray: `${length}`, strokeDashoffset: 0 },
+      ], { duration: 650 });
+    });
+  };
+  const charts = document.querySelectorAll(".bar-chart,.chart-viewport");
+  if (typeof IntersectionObserver !== "undefined") {
+    const observer = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        if (!entry.isIntersecting) return;
+        observer.unobserve(entry.target);revealChart(entry.target);
+      });
+    }, { threshold: .15 });
+    charts.forEach(chart => observer.observe(chart));
+  }
+
+  const tooltip = element("div", "chart-tooltip");tooltip.id = "chart-tooltip";
+  tooltip.setAttribute("role", "tooltip");tooltip.hidden = true;document.body.append(tooltip);
+  document.querySelectorAll(".bar-chart,.chart-viewport").forEach(chart => {
+    const points = [...chart.querySelectorAll('.bar-row, circle:has(title), rect[fill="transparent"]:has(title)')];
+    if (!points.length) return;
+    const hide = () => { tooltip.hidden = true; points.forEach(point => point.removeAttribute("aria-describedby")); };
+    const show = (point, event) => {
+      tooltip.textContent = point.querySelector("title")?.textContent || `${point.querySelector(".bar-label")?.textContent}: ${point.querySelector("strong")?.textContent}`;
+      tooltip.hidden = false;point.setAttribute("aria-describedby", tooltip.id);
+      const box = point.getBoundingClientRect();
+      const x = event?.clientX ?? box.left + box.width / 2;
+      const y = event?.clientY ?? box.top;
+      const width = tooltip.offsetWidth, height = tooltip.offsetHeight;
+      tooltip.style.left = `${Math.max(12, Math.min(innerWidth - width - 12, x + 14))}px`;
+      tooltip.style.top = `${Math.max(12, Math.min(innerHeight - height - 12, y - height - 12))}px`;
+    };
+    points.forEach((point, index) => {
+      point.setAttribute("tabindex", index === 0 ? "0" : "-1");
+      const label = point.querySelector("title")?.textContent || `${point.querySelector(".bar-label")?.textContent}: ${point.querySelector("strong")?.textContent}`;
+      point.setAttribute("aria-label", label);
+      point.addEventListener("pointerenter", event => { if (event.pointerType !== "touch") show(point, event); });
+      point.addEventListener("pointermove", event => { if (event.pointerType !== "touch") show(point, event); });
+      point.addEventListener("pointerleave", hide);
+      point.addEventListener("click", event => show(point, event));
+      point.addEventListener("focus", () => show(point));point.addEventListener("blur", hide);
+      point.addEventListener("keydown", event => {
+        if (event.key === "Escape") { hide();return; }
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+        event.preventDefault();
+        const next = event.key === "Home" ? 0 : event.key === "End" ? points.length - 1 : (index + (event.key === "ArrowRight" ? 1 : -1) + points.length) % points.length;
+        points.forEach((node, i) => node.setAttribute("tabindex", i === next ? "0" : "-1"));points[next].focus();
+      });
+    });
+    chart.addEventListener("scroll", hide);
+  });
+  window.addEventListener("scroll", () => { tooltip.hidden = true; }, { passive: true });
+  document.addEventListener("keydown", event => { if (event.key === "Escape") tooltip.hidden = true; });
 })();

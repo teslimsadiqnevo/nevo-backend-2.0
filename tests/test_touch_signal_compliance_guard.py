@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -72,7 +73,9 @@ def test_referencing_ticket_docs_record_touch_signal_exclusion_guard() -> None:
 
 def test_ops_design_palette_avoids_old_status_tokens() -> None:
     design_suffixes = {".css", ".html", ".js", ".jsx", ".ts", ".tsx"}
-    forbidden = ("#7fd1b5", "--good", "green", "red", "amber")
+    # Match actual legacy colour tokens. CSS accessibility features such as
+    # prefers-reduced-motion must not be mistaken for the named colour red.
+    forbidden = (r"#7fd1b5", r"--good", r"(?<!\w)(green|red|amber)(?!\w)")
     violations: list[str] = []
 
     for path in ROOT.rglob("*"):
@@ -80,13 +83,13 @@ def test_ops_design_palette_avoids_old_status_tokens() -> None:
             continue
         parts = {part.casefold() for part in path.parts}
         name = path.name.casefold()
-        if parts & {".venv", "__pycache__", ".git", "node_modules", "dist"}:
+        if parts & {".venv", "__pycache__", ".git", "node_modules", "dist", "build"}:
             continue
         if "ops" not in parts and "ops" not in name and not name.startswith("j"):
             continue
         text = path.read_text(encoding="utf-8").casefold()
         for token in forbidden:
-            if token in text:
+            if re.search(token, text):
                 violations.append(f"{path.relative_to(ROOT)} contains {token}")
 
     assert violations == []

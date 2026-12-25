@@ -153,7 +153,7 @@ def test_html_json_and_export_preserve_the_same_suppression(client):
     body = client.http.get(PATHS[2], headers=headers).text
     assert "Too few to report" in body
     assert "Learning outcomes" in body and "Narration rate" in body
-    assert "System health" in body and "Learning and engagement" in body
+    assert "System health" in body and "Learning experience" in body
     assert "major currency units" in body and "minor units" in body
     assert "-200.00" in body
     assert "Incident register readiness" in body

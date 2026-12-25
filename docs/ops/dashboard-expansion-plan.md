@@ -1,7 +1,7 @@
 # Ops dashboard expansion plan
 
 Date: 23 December 2026
-Status: Phase 3 is live as `e89ff51` (including `37a26e2`), release v137/schema `0201`, with CI/deployment verified. Phase 4 operational reports are implemented and validated locally; capture/integration dependencies remain explicit.
+Status: Phase 4 is live as `cc4e5c0` (including `e88c468` and upstream `b656124`), release v140/schema `0202`, with CI/live verification passed. Phase 5 money/obligation reports are implemented and validated locally; remaining workflow and evidence dependencies are explicit.
 Reference: “The ops dashboard, built once”, 23 December 2026, supplied by Teslim. Section numbers below refer to that specification.
 
 ## Goal
@@ -30,8 +30,8 @@ This document is an implementation plan, not confirmation that the figures or ru
 | 1 | Missing evidence capture and reporting foundations | Shared requirements | First slice [deployed and verified](mastery-transition-evidence.md): `10a2d6e`, migration `0198`; remaining telemetry pending |
 | 2 | Core learning outcomes and school results | 1, 2, 3, 6, 18 | [Deployed and verified](phase2-learning-outcomes.md): `af9d80a`, migration `0201`; data/frontend limitations documented |
 | 3 | Explanation of learning and engagement | 4, 5, 7, 8, 9 | [Deployed and verified](phase3-learning-engagement.md): `e89ff51`, release v137/schema `0201` |
-| 4 | Expanded operational diagnosis and economics | 10, 11, 12, 13, 16, 17 | [Read-only reporting slice implemented and validated locally](phase4-product-operations.md); remaining source instrumentation/integration dependencies documented |
-| 5 | Financial and obligation workflows | 14, 15 | Pending |
+| 4 | Expanded operational diagnosis and economics | 10, 11, 12, 13, 16, 17 | [Deployed and verified](phase4-product-operations.md): `cc4e5c0`, release v140/schema `0202`; remaining source dependencies documented |
+| 5 | Financial and obligation workflows | 14, 15 | [Read-only reports implemented and validated locally](phase5-money-obligations.md); incident authorization/lifecycle, missing request/transfer evidence and refund policy remain dependencies |
 | 6 | Integrated term report and release verification | All sections | Pending |
 
 ## Existing features we must preserve

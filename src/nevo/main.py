@@ -68,6 +68,7 @@ from nevo.api.media_ops import basic_auth, holds_api_shape_key, ops_access
 from nevo.api.media_ops import router as media_ops_router
 from nevo.api.onboarding import router as onboarding_router
 from nevo.api.ops_learning_experience import router as ops_learning_experience_router
+from nevo.api.ops_money_obligations import router as ops_money_obligations_router
 from nevo.api.ops_outcomes import router as ops_outcomes_router
 from nevo.api.ops_product_operations import router as ops_product_operations_router
 from nevo.api.out_of_school import router as out_of_school_router
@@ -559,6 +560,7 @@ app.include_router(media_ops_router)
 app.include_router(ops_outcomes_router)
 app.include_router(ops_learning_experience_router)
 app.include_router(ops_product_operations_router)
+app.include_router(ops_money_obligations_router)
 app.include_router(school_results_router)
 app.include_router(format_ops_router)
 app.include_router(harness_seed_router)

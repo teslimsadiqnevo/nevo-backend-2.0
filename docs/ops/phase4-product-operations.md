@@ -1,10 +1,20 @@
 # Phase 4: operational diagnosis and economics
 
 Date: 24 December 2026.
-Status: read-only reporting slice implemented and validated locally; not committed or deployed. Capture and integration dependencies remain open.
+Status: released as `e88c468` plus photo-source fix `cc4e5c0`, live on v140/schema `0202`; CI and direct production verification passed. Capture and integration dependencies remain open.
 Plan: [dashboard expansion](dashboard-expansion-plan.md).
 
-## Delivered locally
+## Release verification
+
+[CI run 51658080926](https://github.com/teslimsadiqnevo/nevo-backend-2.0/actions/runs/51658080926) passed its test and deployment jobs: **4,297 passed, 16 skipped**, including migration rollback checks. Heroku release **v138** succeeded on 24 December 2026 with commit **e88c468**.
+
+By direct verification on 25 December (Africa/Lagos), production had advanced to **v139 / b656124**, a descendant including Phase 4 and the paper-work photo route. `/health` returned HTTP 200 with schema `up_to_date`; a read-only production check confirmed revision **20261224_0202**. Phase 4 JSON, HTML and Markdown routes returned HTTP 200 with `no-store`; unauthenticated access returned 401. The previous learning report and System health page remained available.
+
+The upstream photo route added a retained evidence `source`. A compatibility fix now counts only `typed_no_camera` rows as typed submissions. Photo and `no_photo` evidence must not be relabelled as typed, or as skipped work. The photo submission/read/refusal lifecycle remains unavailable in this report.
+
+[Compatibility CI run 51748501052](https://github.com/teslimsadiqnevo/nevo-backend-2.0/actions/runs/51748501052) passed **4,318 tests, 16 skipped**, migration rollback checks and deployment. Heroku release **v140** succeeded on 25 December 2026 with **cc4e5c0**. Direct health, all three Phase 4 report formats, the previous learning report and System health returned HTTP 200; reports used `no-store`, unauthenticated access returned 401, and a read-only schema check confirmed **20261224_0202**. No production learner/payment records were written.
+
+## Deployed surfaces
 
 The ops console gains **Product operations**, alongside every existing page. System health also links to this evidence view. The existing health diagnostics, invoice reconciliation, lesson-cost tools and accounting exports remain available.
 
@@ -24,7 +34,7 @@ No migration, provider request, paid probe, outbound alert or collection-flag ch
 - The measured interval is a recorded run's start to ready-to-assign outcome. It is not the original upload ingress boundary or proof that all media, practice and reviews are ready. A repeat run is not a new unique prepared lesson.
 - Current pending/processing uploads and oldest queue age are independent of the selected history window. A class filter cannot assign school-wide shared uploads to that class; these measures become unavailable.
 - Recorded safety blocks and current dispositions of period-created safety events are visible. Blocks are not a retained hold/release lifecycle. Historical failure reasons are unavailable where the timing rows never retained them.
-- Typed paper-work evidence remains separate. Photo submitted/read/refused/skipped values are unavailable because the current product has no photo workflow; generic provider image support does not establish those events.
+- Typed paper-work evidence remains separate. The later upstream photo workflow retains marked evidence with its source, but this report does not establish complete submitted/read/refused/skipped lifecycle counts. Those values remain unavailable.
 
 ## Accounts and waits
 
@@ -74,4 +84,4 @@ No migration, provider request, paid probe, outbound alert or collection-flag ch
 
 Phase 4 is not complete telemetry coverage. Remaining work includes durable pipeline failure/ready boundaries, hold transitions, consent delivery evidence, event-time cost attribution, cache opportunity/miss reasons, provider attempt accounting, an authorized balance/top-up source, endpoint/worker/queue history, release/log correlation and frontend navigation capture. These require source instrumentation or an agreed integration/workflow; the report cannot reconstruct missing history. The client navigation work belongs in the frontend repository.
 
-Phase 3 is released separately. This Phase 4 slice remains local for review.
+Phase 3 is released separately. Phase 5 work remains local and is not included in this release.

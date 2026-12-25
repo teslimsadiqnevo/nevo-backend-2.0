@@ -16,7 +16,7 @@ from fastapi.openapi.docs import (
     get_swagger_ui_oauth2_redirect_html,
 )
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.security import HTTPBasicCredentials
 
 from nevo.ai_gateway.config import AiGatewaySettings
@@ -676,6 +676,12 @@ async def swagger_ui_redirect() -> HTMLResponse:
 @app.get(REDOC_URL, include_in_schema=False, dependencies=[Depends(docs_access)])
 async def redoc() -> HTMLResponse:
     return _unshared(get_redoc_html(openapi_url=OPENAPI_URL, title=f"{app.title} - ReDoc"))
+
+
+@app.get("/ops/dashboard", include_in_schema=False)
+async def ops_dashboard() -> RedirectResponse:
+    """The ops dashboard's short address. The dashboard asks for the ops key."""
+    return RedirectResponse(app.url_path_for("media_usage_view"), status_code=307)
 
 
 @app.get("/health/details", tags=["system"], dependencies=[Depends(ops_access)])

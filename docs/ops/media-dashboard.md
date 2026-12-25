@@ -1,6 +1,7 @@
 # Operating the media dashboard
 
-The staff dashboard lives at `/api/ops/media-usage/view`. It requires the ops
+The staff dashboard opens at `/ops/dashboard`, which redirects to
+`/api/ops/media-usage/view`. It requires the ops
 key via Basic authentication (`ops`) or `X-Nevo-Ops-Key`. It serves no learner
 identities, uses no JavaScript, and never embeds the key in the page.
 

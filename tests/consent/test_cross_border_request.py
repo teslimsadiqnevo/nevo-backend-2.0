@@ -1,7 +1,7 @@
 """S65: the cross-border request goes as its own link once data processing is given.
 
 Lydia, 10 Dec: unheld, its own request, and withdrawing it keeps the child's
-access. The automatic send waits for her email words (cross_border.REQUEST_ON).
+access. The automatic send waits for the provider page (cross_border.REQUEST_ON).
 """
 
 from datetime import UTC, datetime
@@ -75,9 +75,10 @@ async def test_a_parent_who_declined_is_not_asked_the_next_question(monkeypatch)
 def test_its_email_makes_no_promise_that_learning_waits_on_it(name) -> None:
     words = cross_border.text("https://app.nevo.test/parent/consent/t", name, "")
 
-    assert "Ireland" in words and "Germany" in words
-    # Lesson files are in Germany; only audio and pictures are in London.
-    assert "United Kingdom" not in words
+    # Lydia's words whole, and no shorter list of countries beside them.
+    assert words.count(cross_border.WHERE) == 1
+    rest = words.replace(cross_border.WHERE, "")
+    assert not any(place in rest for place in ("Ireland", "Germany", "United", "Netherlands"))
     assert "does not stop" in words
     assert "begins as soon as you give permission" not in words
     assert "begins as soon as you give permission" in consent_message("u", name)

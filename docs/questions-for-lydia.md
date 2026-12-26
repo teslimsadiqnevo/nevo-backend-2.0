@@ -8,9 +8,7 @@ her ruling and the date, and build it.
 |---|-----|--------------|---------------|-------|
 | 5 | Share feedback, teacher lines | Six messages teachers read end "use Share feedback in the sidebar" (a lesson that could not be prepared, a picture or file held back by the safety check). Under the 19 Dec rule a line names the control and its screen, but in the teacher app Share feedback is on every screen. Should they end "use Share feedback" alone, or name somewhere specific? | Words a teacher reads, and her rule. | 19 Dec |
 | 10 | Handover 9 | Of the failures that reach nobody (error screens, pictures/narration not made, safety holds, Ask Nevo down, card payment failed, notification email undelivered), should any email support so its line may say so? | Which failures we promise to act on. | 19 Dec |
-| 24 | Waitlist, opening day (S187) | The date to send it. Her words are built and nothing has been sent. | Her launch date. | 26 Dec |
-| 25 | Waitlist, opening day (S187) | Should the people on the first waitlist, from earlier this year, get the same email? They are not in the live list. | Who we write to. | 26 Dec |
-| 26 | Cross-border request email | Now that the copy names a principle and the principal places, which words? The draft names Ireland and Germany only; its automatic send is off, but a school can send it by hand. | Words a parent consents on. | 26 Dec |
+| 28 | How long the deletion receipts are kept | Nothing is set, so a receipt that a learner's data was deleted is kept for good. It holds a scrambled reference, the school, the dates and how many records of each kind went; no name and no learning record. How long should we keep them? | The data retention page states it. | 26 Dec |
 
 
 
@@ -18,6 +16,9 @@ her ruling and the date, and build it.
 
 | # | Ask | Ruling | Date |
 |---|-----|--------|------|
+| 24, 25 | Waitlist, opening day (S187): when and who | Monday 4 January 2027, in the evening, while the product is ready; she says if that changes. Not to anyone who already has an account. Yes to the first waitlist, once each. | 26 Dec |
+| 26 | Cross-border request email | Section 1.1 of document 07, word for word, with a link to the provider page beneath it. Never a shorter list of countries. Held as `cross_border.WHERE`. | 26 Dec |
+| 29 | OpenAI's region | Global, not pinned to a region: it is chosen only when a project is made and only by eligible organisations. Confirmed, so the provider list comes off draft. | 26 Dec |
 | 21 | Photo route: a photo the safety check stops, the words | "Let's do this another way." then "Nevo can't use this photo. Type your working instead." Nevo did read it, so it is never called unreadable, and neither line may invite a retake. | 26 Dec |
 | 20 | Waitlist, opening day (S187), the words | Subject "Nevo is open", three paragraphs, button "Create your account". Held word for word in `nevo.me.waitlist_opening`. | 26 Dec |
 | 27 | Where work is processed | The copy carries the principle (processed outside Nigeria) and the principal places. A maintained page lists every provider and where it operates, and can be corrected without rewriting a consent. The school admin list is held to the same truth. | 26 Dec |

@@ -212,7 +212,7 @@ class ConsentService:
 
         Never allowed to fail the parent's answer, which is already recorded:
         a request that could not be queued is logged, and the school can send
-        it by hand. Off until Lydia gives the email's words (cross_border).
+        it by hand. Off until the provider page is live (cross_border).
         """
 
         if not cross_border.REQUEST_ON:

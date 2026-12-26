@@ -13,8 +13,9 @@ naming one. How each place was checked:
 - Supabase: the storage project's region. It holds no uploaded lesson file.
 - Vercel: the region its live responses name.
 - Anthropic: its data-residency documentation and a live response.
-- OpenAI: its documentation. The setting is per project and ours has not been
-  read, so the register is a draft until it has.
+- OpenAI: a region is chosen only when a project is made, and only by
+  organisations OpenAI has made eligible. Ours has none, so it is global
+  (Lydia, who owns the account, 26 Dec).
 - Resend: mail leaves from feedback-smtp.eu-west-1.amazonses.com (Ireland);
   its published terms store account data in the United States.
 - Papertrail: the app's log drain is logs.collector.na-01.cloud.solarwinds.com,
@@ -34,8 +35,8 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
-#: Draft until OpenAI's project setting is read; the app then shows no count.
-REGISTER_STATUS: Literal["draft", "confirmed"] = "draft"
+#: While it is "draft" the app shows no count and no review date.
+REGISTER_STATUS: Literal["draft", "confirmed"] = "confirmed"
 LAST_REVIEWED = date(2026, 12, 26)
 
 
@@ -96,7 +97,7 @@ SUBPROCESSORS: tuple[Subprocessor, ...] = (
         "OpenAI",
         "Draws lesson pictures",
         "Descriptions of lesson content; no learner data",
-        "Not fixed to one country; the account setting is still being confirmed",
+        "Global, not pinned to a region",
         "always",
     ),
     Subprocessor(

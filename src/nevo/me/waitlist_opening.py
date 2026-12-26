@@ -1,11 +1,16 @@
 """The email that tells the waitlist Nevo is open (S187). Lydia's words, 26 Dec.
 
-Sent by hand on the opening day she gives, once to each waitlist address:
+Sent once to each waitlist address on the evening of Monday 4 January 2027, by
+the me.waitlist_opening job. The date is hers and holds while the product is
+ready: to move it, change OPENS. Anyone who already has an account is left
+out, because the email asks them to create one.
+
+By hand, on nevo-backend-eu:
 
     python -m nevo.me.waitlist_opening           # counts only, sends nothing
     python -m nevo.me.waitlist_opening --send
 
-Running it again sends only to addresses that have not had it. Each address is
+A second run sends only to addresses that have not had it. Each address is
 marked before its email goes. A refusal from the provider unmarks it, because
 nothing was sent. A timeout leaves it marked and is reported, because the email
 may have gone, and a second copy is the thing this must never send.
@@ -15,17 +20,25 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import logging
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import func, select, update
+from sqlalchemy import exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from nevo.db.models.account import User
 from nevo.db.models.me import MeContactRequest
 from nevo.notifications.branding import render_email
 from nevo.notifications.email import EmailDeliveryUnavailableError, ResendEmailDelivery
 from nevo.notifications.links import me_sign_up_url
+
+logger = logging.getLogger(__name__)
+
+#: Six in the evening in Lagos. Outside these hours the job does nothing.
+OPENS = datetime(2027, 1, 4, 17, 0, tzinfo=UTC)
+CLOSES = OPENS + timedelta(hours=5)
 
 SUBJECT = "Nevo is open"
 PARAGRAPHS = [
@@ -40,7 +53,11 @@ CTA = "Create your account"
 #: Resend refuses more than a few requests a second.
 PAUSE_SECONDS = 0.6
 
-_WAITING = (MeContactRequest.kind == "waitlist", MeContactRequest.opening_email_at.is_(None))
+_WAITING = (
+    MeContactRequest.kind == "waitlist",
+    MeContactRequest.opening_email_at.is_(None),
+    ~exists().where(func.lower(User.email) == MeContactRequest.email),
+)
 
 
 @dataclass(slots=True)
@@ -80,7 +97,7 @@ async def send_opening_email(
     sessions: async_sessionmaker[AsyncSession],
     delivery: ResendEmailDelivery,
     *,
-    pause: float = PAUSE_SECONDS,
+    pause: float | None = None,
 ) -> Result:
     link = me_sign_up_url(delivery.frontend_base_url)
     text = "\n\n".join([*PARAGRAPHS, f"{CTA}: {link}"]) + "\n"
@@ -108,8 +125,28 @@ async def send_opening_email(
                 result.refused.append(row_id)
         else:
             result.sent += 1
-        await asyncio.sleep(pause)
+        await asyncio.sleep(PAUSE_SECONDS if pause is None else pause)
     return result
+
+
+async def send_on_opening_evening(
+    sessions: async_sessionmaker[AsyncSession], delivery: object, *, now: datetime | None = None
+) -> str:
+    """The scheduled job. It runs often, so a refused send is tried again that evening."""
+    now = now or datetime.now(UTC)
+    if not OPENS <= now < CLOSES:
+        return "not the opening evening"
+    if not isinstance(delivery, ResendEmailDelivery) or not delivery.configured:
+        raise RuntimeError("the opening email could not be sent: email is not configured")
+    result = await send_opening_email(sessions, delivery)
+    if result.unknown:
+        logger.error(
+            "Opening email had no answer, check Resend before sending again: %s", result.unknown
+        )
+    summary = f"sent {result.sent}, refused {len(result.refused)}, no answer {len(result.unknown)}"
+    if result.refused or result.unknown:
+        raise RuntimeError(f"opening email: {summary}")
+    return f"opening email: {summary}"
 
 
 async def main(*, send: bool) -> None:

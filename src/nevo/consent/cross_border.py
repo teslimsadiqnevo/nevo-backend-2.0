@@ -1,9 +1,8 @@
 """The cross-border transfer request: its own question, after data processing (S65).
 
-Lydia, 10 Dec: no longer held. Everything's place is known (the app in
-Dublin, the database and lesson files in Frankfurt), it goes as its own
-request, separate from data processing, and withdrawing it does not stop
-the child's access, because the product works without it.
+Lydia, 10 Dec: no longer held. It goes as its own request, separate from data
+processing, and withdrawing it does not stop the child's access, because the
+product works without it.
 
 What sends it: a parent who agrees to data processing is sent the
 cross-border request straight after, to the same contact, as its own link.
@@ -11,21 +10,31 @@ A school can still send it by hand (S61's resend takes a consentType).
 
 The email needs its own words. The data-processing email says the child's
 learning "begins as soon as you give permission", which is untrue here: by
-now it has begun, and this answer does not change that. The wording below is
-a DRAFT for Lydia; the automatic send stays off until she gives hers
-(REQUEST_ON). A school's manual resend uses these words too, which is more
-truthful than the data-processing email it used to send.
+now it has begun, and this answer does not change that.
+
+WHERE is Lydia's, word for word (26 Dec; section 1.1 of document 07). It stays
+true when a provider moves because the provider page carries the detail, so
+never name a shorter list of countries here. She wants a link to that page
+beneath it. The page is not on the website yet, so the link and the automatic
+send wait for it: no parent is sent to a page that is not there.
 """
 
 from __future__ import annotations
 
-#: The automatic send after data processing. Off until Lydia gives the email's
-#: words (asked 11 Dec); True turns it on.
+#: The automatic send after data processing. Off until the provider page is live.
 REQUEST_ON = False
 
 SUBJECT = "One more question about your child's Nevo account"
 HEADING = "Where your child's work is kept"
 CTA = "Review and respond"
+WHERE = (
+    "Nevo is run from Nigeria, but the computers that do the work sit outside Nigeria. "
+    "The main places are Ireland, Germany, the United Kingdom, the Netherlands and the "
+    "United States. Some of the companies that help us run Nevo can carry out their part "
+    "of the work in any country they operate in, so we keep a provider page that lists "
+    "every one of them and where each operates, and we update it whenever something "
+    "moves. I agree to my child's information being handled in this way."
+)
 
 
 def paragraphs(child_name: str | None) -> list[str]:
@@ -33,9 +42,8 @@ def paragraphs(child_name: str | None) -> list[str]:
     later = child_name or "your child"
     return [
         f"Thank you for your answer. {opening} can now use Nevo.",
-        "We have one more question, asked separately. Nevo keeps your child's work "
-        "outside Nigeria: the app runs in Ireland, and its records and lesson files are "
-        "stored in Germany. We need to know whether you agree to that.",
+        "We have one more question, asked separately. We need to know whether you agree to this:",
+        WHERE,
         f"Saying no does not stop {later} using Nevo.",
     ]
 

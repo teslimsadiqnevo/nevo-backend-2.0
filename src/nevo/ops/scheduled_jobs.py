@@ -115,6 +115,11 @@ def build_scheduled_jobs(
 
         return await send_waitlist_digest(sessions, email_delivery)
 
+    async def waitlist_opening() -> str:
+        from nevo.me.waitlist_opening import send_on_opening_evening
+
+        return await send_on_opening_evening(sessions, email_delivery)
+
     async def attention_digests() -> str:
         return await send_attention_digests(sessions)
 
@@ -228,6 +233,10 @@ def build_scheduled_jobs(
         ),
         # ME-K26: the week's waitlist sign-ups, to support.
         ScheduledJob(name="me.waitlist_digest", interval=WEEKLY, run=waitlist_digest),
+        # S187: once to each waitlist address, on the evening of 4 January 2027.
+        ScheduledJob(
+            name="me.waitlist_opening", interval=timedelta(minutes=10), run=waitlist_opening
+        ),
         # S135: a class move dated for a later day happens on its day.
         ScheduledJob(name="class_moves.scheduled", interval=HOURLY, run=scheduled_class_moves),
     )

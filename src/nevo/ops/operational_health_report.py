@@ -39,6 +39,7 @@ JOB_NAMES = frozenset(
         "me.renewal_reminders",
         "me.double_payment_alerts",
         "me.waitlist_digest",
+        "me.waitlist_opening",
         "class_moves.scheduled",
     }
 )

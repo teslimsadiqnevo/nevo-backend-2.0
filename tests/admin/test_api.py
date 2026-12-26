@@ -205,8 +205,7 @@ def test_s96_the_subprocessor_register_is_served() -> None:
     response = client.get("/api/admin/compliance/subprocessors")
     assert response.status_code == 200, response.text
     body = response.json()
-    # Draft until OpenAI's project setting has been read (26 Dec).
-    assert body["status"] == "draft"
+    assert body["status"] == "confirmed"
     assert all(row["region"] for row in body["subprocessors"])
     names = {row["name"] for row in body["subprocessors"]}
     assert {"Anthropic", "OpenAI", "Paystack", "Resend", "YarnGPT"} <= names
@@ -214,7 +213,7 @@ def test_s96_the_subprocessor_register_is_served() -> None:
     region = {row["name"]: row["region"] for row in body["subprocessors"]}
     # Neither is held to one country, so the list must not name one alone.
     assert region["Anthropic"].startswith("Any country")
-    assert region["OpenAI"].startswith("Not fixed to one country")
+    assert region["OpenAI"] == "Global, not pinned to a region"
     assert {row["applies"] for row in body["subprocessors"]} == {"always", "when_connected"}
 
 

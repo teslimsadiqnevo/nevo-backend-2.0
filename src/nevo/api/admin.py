@@ -352,6 +352,12 @@ async def subprocessor_register(actor: AdminOversightDependency) -> Subprocessor
     """S96: every service that handles the school's data for Nevo."""
 
     del actor
+    return provider_register()
+
+
+def provider_register() -> SubprocessorRegisterResponse:
+    """One list for the school admin page and the public provider page."""
+
     from nevo.compliance.subprocessors import LAST_REVIEWED, REGISTER_STATUS, SUBPROCESSORS
 
     return SubprocessorRegisterResponse(

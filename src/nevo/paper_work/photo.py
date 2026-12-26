@@ -42,10 +42,11 @@ UNREADABLE_LINE = (
     "The photo might be too dark or blurry, or part of the page might be missing.\n"
     "Try another in good light with the whole page showing, or type your working instead."
 )
-#: A photo the safety check stops would be stopped every time, so the child is
-#: offered typing and never a retake (Lydia, 26 Dec). Both lines are cut from
-#: her 23 Dec words; she has not seen this pairing.
-TYPE_INSTEAD_LINE = "Type your working instead."
+#: Lydia, 26 Dec. Nevo read this photo and something in it was blocked, so it
+#: is never said to be unreadable. It would be stopped every time, so neither
+#: line may invite a retake.
+TYPE_INSTEAD_HEADING = "Let's do this another way."
+TYPE_INSTEAD_LINE = "Nevo can't use this photo. Type your working instead."
 #: Only once the read is confirmed, never on the attempt (D208).
 READ_LINE = "Got it. Nevo has read your working."
 

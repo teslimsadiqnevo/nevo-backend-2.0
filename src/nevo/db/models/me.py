@@ -137,3 +137,8 @@ class MeContactRequest(Base):
         Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    #: S187: when the opening email went to this waitlist address. Set before
+    #: the send, so nobody is sent it twice.
+    opening_email_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )

@@ -8,8 +8,9 @@ her ruling and the date, and build it.
 |---|-----|--------------|---------------|-------|
 | 5 | Share feedback, teacher lines | Six messages teachers read end "use Share feedback in the sidebar" (a lesson that could not be prepared, a picture or file held back by the safety check). Under the 19 Dec rule a line names the control and its screen, but in the teacher app Share feedback is on every screen. Should they end "use Share feedback" alone, or name somewhere specific? | Words a teacher reads, and her rule. | 19 Dec |
 | 10 | Handover 9 | Of the failures that reach nobody (error screens, pictures/narration not made, safety holds, Ask Nevo down, card payment failed, notification email undelivered), should any email support so its line may say so? | Which failures we promise to act on. | 19 Dec |
-| 20 | Waitlist, opening day (S187) | Which words? She says (26 Dec) we already have them, but only the waitlist page's words are on file (`waitlist/README.md` in the design repo), not an email. The opening date is coming from her separately. | Words a learner reads, and her launch date. | 24 Dec |
-| 21 | Photo route: a photo the safety check stops | "Nevo couldn't read this one." then "Type your working instead." Both are cut from her 23 Dec words. Is that pairing right? | Words a child reads. | 26 Dec |
+| 24 | Waitlist, opening day (S187) | The date to send it. Her words are built and nothing has been sent. | Her launch date. | 26 Dec |
+| 25 | Waitlist, opening day (S187) | Should the people on the first waitlist, from earlier this year, get the same email? They are not in the live list. | Who we write to. | 26 Dec |
+| 26 | Cross-border request email | Now that the copy names a principle and the principal places, which words? The draft names Ireland and Germany only; its automatic send is off, but a school can send it by hand. | Words a parent consents on. | 26 Dec |
 
 
 
@@ -17,6 +18,9 @@ her ruling and the date, and build it.
 
 | # | Ask | Ruling | Date |
 |---|-----|--------|------|
+| 21 | Photo route: a photo the safety check stops, the words | "Let's do this another way." then "Nevo can't use this photo. Type your working instead." Nevo did read it, so it is never called unreadable, and neither line may invite a retake. | 26 Dec |
+| 20 | Waitlist, opening day (S187), the words | Subject "Nevo is open", three paragraphs, button "Create your account". Held word for word in `nevo.me.waitlist_opening`. | 26 Dec |
+| 27 | Where work is processed | The copy carries the principle (processed outside Nigeria) and the principal places. A maintained page lists every provider and where it operates, and can be corrected without rewriting a consent. The school admin list is held to the same truth. | 26 Dec |
 | 23 | Photo route: a photo the safety check stops | The child is offered typing, never a retake: the page would be stopped every time. The app must be able to tell it apart. | 26 Dec |
 | 22 | Practice time (S188) | Kept separate. The section's clock pauses while Practice is open, it is left out of `durationMs`, and it is not sent for now. | 26 Dec |
 | 19 | Practice and the hands-on activities | Activities needing materials stay in the lesson, visible, and never become Practice. A teacher's content is never removed; the on-screen rule governs what Practice is, not what a lesson contains. A section whose only candidate activity needs materials gets no Practice item. Same on both routes, school included. | 24 Dec |

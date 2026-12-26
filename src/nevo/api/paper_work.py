@@ -160,7 +160,7 @@ class PhotoPaperWorkResponse(CamelResponse):
     #: type_instead: the safety check stopped the photo and would stop it every
     #: time. Offer typing, never another photo (Lydia, 26 Dec).
     outcome: Literal["person_in_photo", "unreadable", "type_instead", "keep_going", "read"]
-    #: Lydia's words for the child (21 and 23 Dec). A line break in message
+    #: Lydia's words for the child (21, 23 and 26 Dec). A line break in message
     #: separates its two lines. heading is null only once the page is read.
     heading: str | None = None
     message: str | None = None
@@ -256,7 +256,9 @@ async def submit_paper_work_photo(
         )
     if read.outcome == "type_instead":
         return PhotoPaperWorkResponse(
-            outcome=read.outcome, heading=photo.UNREADABLE_HEADING, message=photo.TYPE_INSTEAD_LINE
+            outcome=read.outcome,
+            heading=photo.TYPE_INSTEAD_HEADING,
+            message=photo.TYPE_INSTEAD_LINE,
         )
     try:
         row = await paper_work_service.submit_typed_paper_work(

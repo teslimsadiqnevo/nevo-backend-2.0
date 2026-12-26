@@ -132,6 +132,14 @@ def me_sign_in_url(base_url: str) -> str:
     return _url(base_url, ME_SIGN_IN_PATH)
 
 
+#: Where the waitlist's opening email leads. Checked live on 26 Dec.
+ME_SIGN_UP_PATH = "/me/signup"
+
+
+def me_sign_up_url(base_url: str) -> str:
+    return _url(base_url, ME_SIGN_UP_PATH)
+
+
 #: Each school-side sign-in page, from the app's route list (11 Dec), every
 #: one checked live that day. One door per kind of account: every admin role
 #: shares one, a parent signs in with an emailed code, a child with a PIN.

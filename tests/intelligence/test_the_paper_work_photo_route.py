@@ -193,8 +193,8 @@ def test_a_photo_the_safety_check_stops_offers_typing_and_never_a_retake(runtime
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["outcome"] == "type_instead"
-    assert body["heading"] == "Nevo couldn't read this one."
-    assert body["message"] == "Type your working instead."
+    assert body["heading"] == "Let's do this another way."
+    assert body["message"] == "Nevo can't use this photo. Type your working instead."
     assert body["typedRouteAvailable"] is True
     assert _rows(runtime) == []
 

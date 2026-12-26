@@ -9,6 +9,7 @@ from nevo.notifications.links import (
     admin_email_confirmation_url,
     admin_invite_url,
     join_url,
+    me_sign_up_url,
     parent_consent_url,
     password_reset_url,
     teacher_upload_url,
@@ -68,3 +69,7 @@ def test_a_connected_drive_lands_on_the_upload_page() -> None:
         teacher_upload_url(BASE, connected="google_drive")
         == f"{BASE}/teacher/lessons/upload?connected=google_drive"
     )
+
+
+def test_the_waitlist_email_opens_the_sign_up_page() -> None:
+    assert me_sign_up_url(BASE) == f"{BASE}/me/signup"

@@ -1,8 +1,8 @@
 """The cross-border transfer request: its own question, after data processing (S65).
 
 Lydia, 10 Dec: no longer held. Everything's place is known (the app in
-Dublin, the database in Frankfurt, lesson files in London), it goes as its
-own request, separate from data processing, and withdrawing it does not stop
+Dublin, the database and lesson files in Frankfurt), it goes as its own
+request, separate from data processing, and withdrawing it does not stop
 the child's access, because the product works without it.
 
 What sends it: a parent who agrees to data processing is sent the
@@ -34,9 +34,8 @@ def paragraphs(child_name: str | None) -> list[str]:
     return [
         f"Thank you for your answer. {opening} can now use Nevo.",
         "We have one more question, asked separately. Nevo keeps your child's work "
-        "outside Nigeria: the app runs in Ireland, its records are stored in Germany, "
-        "and lesson files are kept in the United Kingdom. We need to know whether you "
-        "agree to that.",
+        "outside Nigeria: the app runs in Ireland, and its records and lesson files are "
+        "stored in Germany. We need to know whether you agree to that.",
         f"Saying no does not stop {later} using Nevo.",
     ]
 

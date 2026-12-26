@@ -42,6 +42,10 @@ UNREADABLE_LINE = (
     "The photo might be too dark or blurry, or part of the page might be missing.\n"
     "Try another in good light with the whole page showing, or type your working instead."
 )
+#: A photo the safety check stops would be stopped every time, so the child is
+#: offered typing and never a retake (Lydia, 26 Dec). Both lines are cut from
+#: her 23 Dec words; she has not seen this pairing.
+TYPE_INSTEAD_LINE = "Type your working instead."
 #: Only once the read is confirmed, never on the attempt (D208).
 READ_LINE = "Got it. Nevo has read your working."
 
@@ -52,7 +56,7 @@ READ_SECONDS = 25
 #: The model's own share, so a slow one is recorded as a failed call first.
 MODEL_SECONDS = 20
 
-Outcome = Literal["person_in_photo", "unreadable", "keep_going", "read"]
+Outcome = Literal["person_in_photo", "unreadable", "type_instead", "keep_going", "read"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,8 +148,8 @@ async def read_photo(
         async with asyncio.timeout(READ_SECONDS):
             result = await gateway.generate(request)
     except SafetyBlocked:
-        # The same photo would be stopped again, so it is not one to resend.
-        return PhotoRead("unreadable")
+        # The same page would be stopped again, so another photo is no way out.
+        return PhotoRead("type_instead")
     except (TimeoutError, AiGatewayError) as error:
         raise PhotoReaderUnavailable from error
     if result.fallback_used:

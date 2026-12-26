@@ -7,12 +7,13 @@ with its commit when it ships.
 |-----|------|-----|-------|
 | Lessons open in the format that works | `nevo.intelligence.format_memory`: start from onboarding (audio after `read_aloud` used, else reading), then move the default to a format whose results beat the starting one, and back the same way. Results are first-try check answers, with a section opened and quit counted as a miss in its format; hints are left out. Starting numbers: 8 pieces of evidence in each format, 15 points better, latest 30 per format, moved without a deploy at `PUT /api/ops/format-thresholds`. Recorded per lesson as `openingFormatRead`. | Live | Lydia, 21 and 23 Dec. Sections only open on Listen where they have a recording (ME-K33). |
 | Practice for every section | `nevo.content_parsing.practice`: up to one execution and one scenario item per section, written after the lesson is ready and kept only if a second model call reaches the same answer blind. Routes in `nevo.api.practice`. | Live on the server, waiting for screens | Lydia's breakdown, 23 Dec. In a school items wait for a teacher (`/practice/review`, `/practice/approve`). Not done: labelling a diagram (pictures do not record where parts are). Older lessons: `scripts/backfill_practice.py`. A lesson's own activities are not offered as Practice (Lydia, 24 Dec); they are still sent as `interactiveVariant`, and their words stay in the section text. |
-| S187: the waitlist's opening-day email | One email to each address in `me_contact_requests` of kind waitlist, once each. The list is kept; nothing writes to it yet. | By launch | Needs Lydia's words and the opening date (questions-for-lydia 20). |
+| S187: the waitlist's opening-day email | One email to each address in `me_contact_requests` of kind waitlist, once each. The list is kept; nothing writes to it yet. | By launch | Lydia, 26 Dec: use the words she already sent, not a new draft. They are not on file, so she is being asked for them; the date is coming separately (questions-for-lydia 20). |
 
 ## Done
 
 | Ask | Commit | Date |
 |-----|--------|------|
+| T5: a photo the safety check stops comes back as `type_instead`, so the child is offered typing and never a retake | the commit adding this row | 26 Dec 2026 |
 | S186: a school is told when its bank transfer is confirmed, in setup or after. Only card payments said so | the commit adding this row | 24 Dec 2026 |
 | S180: the first read of a lesson says which format it opens in, before a session exists | the commit adding this row | 24 Dec 2026 |
 | T5: the paper-work photo route is on the server; a read stops at 25 seconds and a reader failure is a 503. App screens stay off until Lydia words them | the commit adding this row | 24 Dec 2026 |

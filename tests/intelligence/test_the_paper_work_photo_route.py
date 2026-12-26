@@ -174,7 +174,6 @@ def test_a_page_that_cannot_be_read_offers_the_typed_route(runtime):
     for gateway in (
         _Gateway({"person": False, "readable": False, "steps": []}),
         _Gateway({"person": False, "readable": True, "steps": []}),
-        _Failing(SafetyBlocked()),
     ):
         body = _send(runtime, gateway, sitting).json()
         assert body["outcome"] == "unreadable"
@@ -184,6 +183,19 @@ def test_a_page_that_cannot_be_read_offers_the_typed_route(runtime):
             "Try another in good light with the whole page showing, or type your working instead.",
         ]
         assert body["typedRouteAvailable"] is True
+    assert _rows(runtime) == []
+
+
+def test_a_photo_the_safety_check_stops_offers_typing_and_never_a_retake(runtime):
+    """Lydia, 26 Dec: the page would be stopped every time, so a retake is a loop."""
+    sitting = start(runtime)
+    response = _send(runtime, _Failing(SafetyBlocked()), sitting)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["outcome"] == "type_instead"
+    assert body["heading"] == "Nevo couldn't read this one."
+    assert body["message"] == "Type your working instead."
+    assert body["typedRouteAvailable"] is True
     assert _rows(runtime) == []
 
 

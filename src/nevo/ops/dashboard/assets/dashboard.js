@@ -36,8 +36,11 @@
     const summary = details.querySelector(":scope > summary");
     if (!summary || typeof HTMLDialogElement === "undefined" || !HTMLDialogElement.prototype.showModal) return;
     const trigger = element("div", `${details.className} dialog-trigger`);
+    if (details.id) trigger.id = details.id;
+    if (details.dataset.currentReport) trigger.dataset.currentReport = details.dataset.currentReport;
     const button = element("button", "panel-button", summary.textContent.trim());
     button.type = "button";
+    if (details.dataset.currentReport) button.setAttribute("aria-label", `All reports, current report: ${details.dataset.currentReport}`);
     const dialog = element("dialog", `ops-dialog${drawer ? " drawer-dialog" : ""}`);
     const id = `ops-dialog-${dialogIndex++}`;
     dialog.id = id;
@@ -83,6 +86,8 @@
   };
   document.querySelectorAll(".filter-drawer").forEach(node => enhanceDialog(node, "Filter this report", true));
   document.querySelectorAll(".export-menu").forEach(node => enhanceDialog(node, "Export report"));
+  document.querySelectorAll(".report-library").forEach(node => enhanceDialog(node, "All reports", true));
+  document.querySelectorAll(".product-comparison").forEach(node => enhanceDialog(node, "Compare products", true));
 
   const rail = document.querySelector(".rail");
   const reportNav = rail?.querySelector("nav");
@@ -106,6 +111,15 @@
   }
 
   document.querySelectorAll(".health-view").forEach(workspace => {
+    const attention = workspace.querySelector("#attention");
+    const tiles = workspace.querySelector(":scope > .tiles");
+    const note = workspace.querySelector(":scope > .note");
+    const related = workspace.querySelector(":scope > p:not(.note)");
+    const guide = workspace.querySelector("#guide");
+    const attentionCount = tiles ? [...tiles.querySelectorAll(".tile")].find(tile => tile.querySelector(".k")?.textContent === "Needs attention")?.querySelector(".v")?.textContent : null;
+    if (attention && tiles) attention.prepend(tiles);
+    if (attention && note) attention.append(note);
+    if (guide && related) guide.prepend(related);
     const nav = workspace.querySelector(".section-nav");
     if (!nav) return;
     nav.classList.add("view-nav"); nav.dataset.viewNav = "";
@@ -115,7 +129,7 @@
       const panel = document.getElementById(key);
       if (!panel) return;
       panel.dataset.view = key; link.dataset.viewLink = key;link.id = `tab-${key}`;
-      if (key === "attention") link.textContent = "Overview & alerts";
+      if (key === "attention") link.textContent = `Overview & alerts${attentionCount ? ` (${attentionCount})` : ""}`;
       if (key === "media") link.textContent = "Providers & media";
       count++;
     });
@@ -181,6 +195,25 @@
     });
     activate(location.hash.slice(1));
     window.addEventListener("hashchange", () => activate(location.hash.slice(1)));
+  });
+
+  // Keep dense evidence sections readable, with flagged checks expanded.
+  document.querySelectorAll(".view-content,.health-view [data-view]").forEach(owner => {
+    const cards = [...owner.children].filter(node => node.matches(".card") && node.tagName !== "DETAILS");
+    if (cards.length < 2) return;
+    cards.forEach((card, index) => {
+      const heading = card.querySelector(":scope > h2");
+      if (!heading) return;
+      const section = element("details", "card evidence-card");
+      for (const attribute of card.attributes) if (attribute.name !== "class") section.setAttribute(attribute.name, attribute.value);
+      const summary = element("summary");summary.append(heading);
+      const flagged = Boolean(card.querySelector(".status.critical"));
+      if (flagged) summary.append(element("span", "evidence-attention", "Needs attention"));
+      const body = element("div", "evidence-content");
+      while (card.firstChild) body.append(card.firstChild);
+      section.append(summary, body);section.open = index === 0 || flagged;
+      card.replaceWith(section);
+    });
   });
 
   document.querySelectorAll("[data-table]").forEach((container, tableIndex) => {
@@ -297,11 +330,18 @@
   });
   document.querySelectorAll(".detail-card").forEach(node => {
     const title = node.querySelector(":scope > summary")?.textContent || "";
-    if (/definitions|source cutoffs|observation windows|evidence limits|collection settings/i.test(title)) enhanceDialog(node, title, true);
+    if (/definitions|source cutoffs|observation windows|evidence limits|collection settings|about this snapshot/i.test(title)) enhanceDialog(node, title, true);
   });
-  document.querySelectorAll(".detail-card:not(.dialog-trigger)").forEach(details => {
+  document.querySelectorAll(".detail-card:not(.dialog-trigger),.evidence-card").forEach(details => {
     details.addEventListener("toggle", () => {
       if (details.open) animate(details.querySelector(":scope > div"), [{ opacity: 0 }, { opacity: 1 }], { duration: 180 });
+    });
+  });
+
+  document.querySelectorAll("[data-open-dialog]").forEach(link => {
+    link.addEventListener("click", event => {
+      const trigger = document.getElementById(link.dataset.openDialog)?.querySelector(".panel-button");
+      if (trigger) { event.preventDefault();trigger.click(); }
     });
   });
 

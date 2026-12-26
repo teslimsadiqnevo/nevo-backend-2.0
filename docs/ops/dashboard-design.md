@@ -1,6 +1,6 @@
 # Operations dashboard design
 
-Design direction, 25 December 2026. Uses the installed [Frontend Design skill](https://github.com/anthropics/skills/blob/main/skills/frontend-design/SKILL.md).
+Design direction, updated 26 December 2026. Uses the installed [Frontend Design skill](https://github.com/anthropics/skills/blob/main/skills/frontend-design/SKILL.md).
 
 The audience is Nevo staff trying to understand delivery, learning evidence and billing, then diagnose a problem. The first screen must orient them across those subjects. Media spend is a drill-down rather than the dashboard's home.
 
@@ -15,27 +15,36 @@ The audience is Nevo staff trying to understand delivery, learning evidence and 
 
 ## Structure
 
+The default screen has one product view, three headline figures and one chart.
+The product selector changes only the displayed captured values; it never sums
+populations. A school/class cohort starts on the school view. Cross-product
+comparisons and source cutoffs remain in separate drawers. A source failure
+still produces a visible warning with a direct route to its status.
+
 ```text
-Navigation        Operations overview                 Period / product / cohort
-                  Source coverage and snapshot time
-                  +--------------------------------+--------------------------+
-                  | Delivery and access waits      | System diagnosis         |
-                  | Metric | Individual | School   | Open current checks      |
-                  +--------------------------------+--------------------------+
-                  | Preparation throughput         | Investigation shortcuts  |
-                  | Recorded date series           | Delivery / access / cost |
-                  +--------------------------------+--------------------------+
-                  Activity by product
-                  Source cutoffs and limitations (expand)
+Five main links      Overview                          Filters / export
+All reports          Individual | School | Unattributed
+                     Uploads waiting | Age holds | Sessions started
+                     Preparation throughput
+                     Delivery and access (expand) | Learning activity (expand)
+                     Compare products / About this snapshot
 ```
 
-Filter actions use a right-side drawer. Export and column actions use focused
-dialogs with keyboard focus containment, Escape, backdrop dismissal and focus
-restoration. Methods and source cutoffs open in supporting drawers; large
-evidence tables stay in the report. Every surface retains a readable native
-fallback when JavaScript or dialog support is unavailable.
+Five main destinations stay visible: overview, system health, delivery,
+learning outcomes, and billing/rights. The report browser holds the other nine
+existing destinations, preserving dates and the current secondary-report
+context. Every report remains reachable without JavaScript.
 
-Report pages share the same navigation, scale and filter bar. A report's local sections remain visible as tabs. Tables retain local search, categorical filters, numeric sorting, column selection and pagination. Short tables have no unnecessary control bar. The small-screen navigation opens on demand, and wide tables scroll inside their container.
+Dense report tabs open their first evidence section and any section containing
+an existing critical check. The other headings remain visible as expandable
+sections. This reduces the number of full tables shown at once while retaining
+all loaded rows, local table controls, and unchanged exports. Health summary
+figures and the general caveat belong to Overview; other health tabs show the
+relevant checks directly, with the attention count retained in navigation.
+
+Filters and supporting methods use right-side drawers. Exports and column
+selection use focused dialogs. Escape, backdrop dismissal and focus restoration
+remain supported. Wide evidence tables scroll within their container.
 
 ## Review against the brief
 
@@ -81,3 +90,12 @@ Motion checks additionally verified actual drawer entry/exit transitions, final
 section-marker alignment, chart tooltip keyboard behaviour, cancellation when
 the operating-system preference changes, and zero active animations in
 reduced-motion mode on desktop and mobile, including the dialog backdrop.
+
+## Density pass validation
+
+The updated overview was checked at 1440px, 1024px, 768px and 390px. Each initial
+view showed three metrics, one chart and no expanded evidence table, with all
+fourteen report destinations retained. Browser checks covered product switching,
+comparison/source drawers, missing-source warnings, the report browser,
+secondary-report context and critical-section expansion. Existing table,
+keyboard, captured-download and no-script checks also passed.

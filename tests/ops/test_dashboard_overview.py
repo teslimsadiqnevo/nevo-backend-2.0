@@ -62,3 +62,31 @@ def test_unsafe_labels_and_unparseable_timestamps_are_not_html():
     body = render(data, PERIOD)
     assert "&lt;script&gt;source&lt;/script&gt;" in body
     assert "<img src=x" not in body and "Snapshot Unknown" in body
+
+
+def test_product_views_keep_their_evidence_without_combining_populations():
+    body = render(example(), PERIOD)
+    for route in ("individual", "school", "unknown"):
+        assert f'href="#product-{route}"' in body
+        assert f'data-view="product-{route}"' in body
+    assert 'data-view="product-individual" open' in body
+    assert 'data-view="product-school" open' not in body
+    assert "Compare products" in body and "About this snapshot" in body
+    assert "overview-coverage-warning" not in body.split("</style>", 1)[1]
+
+
+def test_missing_sources_have_a_visible_route_to_the_source_status_drawer():
+    data = example()
+    data["sources"][0].update(status="unavailable", data=None)
+    body = render(data, PERIOD)
+    assert '<p class="overview-coverage-warning">' in body
+    assert 'data-open-dialog="snapshot-details"' in body
+    assert 'id="snapshot-source-status"' in body
+
+
+def test_school_cohort_focuses_school_evidence_when_all_products_are_loaded():
+    data = example()
+    data["filters"] = {"route": "all", "schoolId": "school-reference", "classId": None}
+    body = render(data, PERIOD)
+    assert 'data-view="product-school" open' in body
+    assert 'data-view="product-individual" open' not in body

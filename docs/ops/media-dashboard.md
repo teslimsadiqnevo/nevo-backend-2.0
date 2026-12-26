@@ -15,8 +15,14 @@ tables expand within their report.
 
 ## Finding information
 
-Start with the summary cards, then choose a section for the question you are
-investigating. Charts compare the existing reportable aggregates; unavailable or
+Start with the selected product's three headline figures and preparation chart.
+Choose another product to inspect its evidence. Use **Compare products** for the
+full cross-product tables, and **About this snapshot** for source availability,
+cutoffs and interpretation. A missing-source warning stays visible on the overview.
+
+The sidebar keeps five main destinations visible. **All reports** opens the other
+existing tools. Dense report sections expand on demand; a section containing a
+critical check stays open. Choose a section for the question you are investigating. Charts compare the existing reportable aggregates; unavailable or
 withheld evidence stays unknown. Expand the detailed evidence when you need the
 underlying tables, definitions, or observation windows.
 

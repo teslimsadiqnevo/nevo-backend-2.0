@@ -101,10 +101,10 @@ def test_navigation_groups_have_unique_accessible_subject_headings():
     console = Console(rendered())
     assert len(console.groups) == len(set(console.groups)) == 5
     assert [console.headings[group] for group in console.groups] == [
-        "Monitor",
+        "Workspace",
         "Learning",
-        "Delivery",
-        "Finance",
+        "Lesson media",
+        "Finance tools",
         "Reporting",
     ]
 
@@ -144,3 +144,11 @@ def test_period_presets_and_date_inputs_still_target_the_active_report():
     console = Console(body)
     dates = {row["name"]: row["value"] for row in console.inputs}
     assert dates == {"from": "2026-12-01", "until": "2026-12-25"}
+
+
+def test_secondary_reports_keep_their_current_page_and_primary_family_context():
+    body = rendered(active="Audio")
+    assert 'class="report-library" data-current-report="Audio"' in body
+    selected = [link for link in Console(body).links if link.get("aria-current") == "page"]
+    assert len(selected) == 1 and urlsplit(selected[0]["href"]).path == BASE + "/audio"
+    assert 'data-active-section="true"' in body

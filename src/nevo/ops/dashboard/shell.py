@@ -134,27 +134,28 @@ PAGES: tuple[tuple[str, str, str], ...] = (
 # Keep PAGES' labels and paths stable: existing views use their label as the
 # active-page key and existing bookmarks use these paths.
 NAV_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("Monitor", ("Operations overview", "System health")),
-    ("Learning", ("Learning outcomes", "Learning and engagement")),
-    ("Delivery", ("Product operations", "Images", "Audio", "Assets")),
     (
-        "Finance",
+        "Workspace",
         (
+            "Operations overview",
+            "System health",
+            "Product operations",
+            "Learning outcomes",
             "Money and obligations",
-            "Overview",
-            "Lesson costs",
-            "Invoice comparison",
-            "Narration rate",
         ),
     ),
+    ("Learning", ("Learning and engagement",)),
+    ("Lesson media", ("Images", "Audio", "Assets", "Overview")),
+    ("Finance tools", ("Lesson costs", "Invoice comparison", "Narration rate")),
     ("Reporting", ("Term report",)),
 )
+
 NAV_LABELS = {
     "Operations overview": "Overview",
     "Overview": "Media usage",
     "Product operations": "Lesson delivery",
     "Learning and engagement": "Learning experience",
-    "Money and obligations": "Billing & obligations",
+    "Money and obligations": "Billing & rights",
 }
 
 STYLE = f"""
@@ -383,21 +384,42 @@ def page(
 ) -> str:
     pages = {label: (path, paths) for label, path, paths in PAGES}
     groups = []
+    family = (
+        "Product operations"
+        if active in {"Images", "Audio", "Assets"}
+        else "Learning outcomes"
+        if active == "Learning and engagement"
+        else "Money and obligations"
+        if active in {"Overview", "Lesson costs", "Invoice comparison", "Narration rate"}
+        else active
+    )
     for index, (heading, labels) in enumerate(NAV_GROUPS):
         links = []
         for label in labels:
             path, paths = pages[label]
             href = BASE + path + (period.query() if period else "")
             current = ' aria-current="page"' if label == active else ""
+            if label != active and label == family:
+                current += ' data-active-section="true"'
             links.append(
-                f'<a href="{escape(href)}"{current}>{icon(paths)}<span>'
+                f'<a data-report-link href="{escape(href)}"{current}>{icon(paths)}<span>'
                 f"{escape(NAV_LABELS.get(label, label))}</span></a>"
             )
         heading_id = f"nav-group-{index}"
+        group_class = "nav-group primary-navigation" if index == 0 else "nav-group"
         groups.append(
-            f'<section class="nav-group" aria-labelledby="{heading_id}">'
+            f'<section class="{group_class}" aria-labelledby="{heading_id}">'
             f'<h2 id="{heading_id}">{escape(heading)}</h2>{"".join(links)}</section>'
         )
+    library_active = active not in NAV_GROUPS[0][1]
+    library_context = (
+        f' data-current-report="{escape(NAV_LABELS.get(active, active))}"' if library_active else ""
+    )
+    navigation = (
+        groups[0]
+        + f'<details class="report-library"{library_context}><summary>All reports</summary>'
+        '<div class="report-library-groups">' + "".join(groups[1:]) + "</div></details>"
+    )
     path = next(path for label, path, _ in PAGES if label == active)
     bar = period_bar(period, path) if period and show_period else ""
     since = f"<div>Tracking since {escape(tracking_since)}</div>" if tracking_since else ""
@@ -410,7 +432,7 @@ def page(
 <div class="frame"><aside class="rail" aria-label="Operations dashboard">
 <div class="brand"><img src="{LOGO_ROUTE}" alt="Nevo" width="69" height="22">
 <span class="badge">Operations</span></div>
-<nav aria-label="Report navigation">{"".join(groups)}</nav>
+<nav aria-label="Report navigation">{navigation}</nav>
 <footer><div>Operations</div>{since}<div>Times in UTC. Costs shown are estimates.</div></footer>
 </aside><main id="main-content" tabindex="-1"><header class="page"><div><h1>{escape(title)}</h1>
 <p class="lede">{lede}</p></div>{bar}</header>{body}</main></div></body></html>"""

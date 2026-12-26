@@ -217,7 +217,7 @@ def test_operations_overview_requires_ops_access_before_any_capture(client):
 def test_operations_overview_reuses_the_capture_and_private_response_policy(client):
     response = client.http.get(OVERVIEW_PATH, headers={"X-Nevo-Ops-Key": KEY})
     assert response.status_code == 200
-    assert "Operations overview" in response.text
+    assert "<h1>Overview</h1>" in response.text
     assert KEY not in response.text
     assert response.headers["cache-control"] == "no-store"
     assert "script-src 'self'" in response.headers["content-security-policy"]

@@ -241,11 +241,12 @@ def workspace(views: Sequence[tuple[str, str, str, str]]) -> str:
     )
     panels = []
     for i, (key, label, description, body) in enumerate(views):
+        intro = f'<p class="view-intro">{escape(description)}</p>' if description else ""
         panels.append(
             f'<details id="{key}" class="view-section" '
             f'data-view="{key}"{" open" if i == 0 else ""}>'
             f'<summary>{escape(label)}</summary><div class="view-content">'
-            f'<p class="view-intro">{escape(description)}</p>{body}</div></details>'
+            f"{intro}{body}</div></details>"
         )
     return (
         '<div class="report-workspace" data-workspace><nav class="view-nav" '

@@ -154,58 +154,103 @@ def render(data: dict[str, Any], period: Period) -> str:
         ]
         for row in sources.values()
     ]
-    body = filters(data, period, report_path="/api/ops/term-report") + coverage
+    views = []
+    display_routes = routes
+    if selected == "all" and (selection.get("schoolId") or selection.get("classId")):
+        display_routes = ("school", "individual", "unknown")
+    for route in display_routes:
+        product = ui.ROUTES.get(route, route)
+        current = _route(pipeline, route)
+        sessions = _route(engagement, route)
+        summary = ui.metrics(
+            [
+                ui.metric(
+                    "Uploads waiting",
+                    [(product, ui.get(current, "pipeline.queueNow.waitingUploads"))],
+                    "Current snapshot",
+                ),
+                ui.metric(
+                    "Age checks on hold",
+                    [(product, ui.get(current, "accounts.current.ageMismatchHolds"))],
+                    "Current snapshot",
+                ),
+                ui.metric(
+                    "Sessions started",
+                    [(product, ui.get(sessions, "sessions.started"))],
+                    "Selected period",
+                ),
+            ]
+        )
+        index = routes.index(route) + 1
+        focused_headings = [("Evidence", False), (product, True)]
+        detail = ui.disclosure(
+            "Delivery and access",
+            table(
+                focused_headings,
+                [[row[0], row[index]] for row in waits],
+                "No reportable delivery evidence.",
+            )
+            + '<p class="panel-note">Current waits and selected-period failures '
+            "have different windows. "
+            "Inspect age and cause before treating a count as an incident.</p>",
+        )
+        detail += ui.disclosure(
+            "Learning activity",
+            table(
+                focused_headings,
+                [[row[0], row[index]] for row in activity],
+                "No reportable learning activity.",
+            )
+            + '<p class="panel-note">Sessions, preparation runs and transitions '
+            "are different units. "
+            "Transitions can include re-attainment.</p>",
+        )
+        content = (
+            summary
+            + ui.trend(
+                "Preparation throughput",
+                days,
+                [series[routes.index(route)]],
+                "Ready runs by recorded finish date. Missing or withheld evidence stays unknown.",
+            )
+            + '<div class="overview-evidence">'
+            + detail
+            + "</div>"
+        )
+        views.append(("product-" + route, product, "", content))
+    body = filters(data, period, report_path="/api/ops/term-report")
+    if selected == "all":
+        body = body.replace('<span class="filter-chip">All products</span>', "")
+    if available < 4:
+        body += (
+            '<p class="overview-coverage-warning">Some evidence is unavailable. '
+            '<a href="#snapshot-source-status" data-open-dialog="snapshot-details">'
+            "View source status</a>.</p>"
+        )
     if data.get("validationDataset"):
         body += '<p class="sample-notice">Preview with generated sample data. Not production.</p>'
-    body += (
-        '<div class="operations-layout"><div class="operations-main">'
-        '<section class="work-panel"><div class="section-heading"><div>'
-        "<h2>Delivery and access</h2>"
-        "<p>Start with waiting work, then inspect its age and cause.</p>"
-        "</div></div>"
-        + table(headings, waits, "No reportable delivery evidence.")
-        + '<p class="panel-note">Current waits and selected-period failures '
-        "have different windows. "
-        "A count alone does not establish an incident.</p></section>"
-        + ui.trend(
-            "Preparation throughput",
-            days,
-            series,
-            "Ready runs by recorded finish date. Gaps are unknown; products stay separate.",
-        )
-        + '<section class="work-panel"><div class="section-heading"><div>'
-        "<h2>Learning activity</h2><p>Recorded in the selected period, by product.</p></div></div>"
-        + table(headings, activity, "No reportable learning activity.")
-        + '<p class="panel-note">Transitions can include re-attainment. Sessions, learners and '
-        "preparation runs are different units.</p></section></div>"
-        '<aside class="operations-aside" aria-label="Investigation routes">'
-        '<section class="diagnosis-panel"><span class="diagnosis-mark" aria-hidden="true">'
-        '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" '
-        'stroke="currentColor" stroke-width="1.7"><path d="M3 12h4l2.5-6 5 12 2.5-6h4"/>'
-        "</svg></span><h2>Check the system</h2><p>Inspect service observations, worker queues "
-        "and the "
-        "responding build before deciding what is wrong.</p>"
-        f'<a href="{link("/health")}" class="diagnosis-action">Open system health</a>'
-        '<p class="diagnosis-note">Loaded reports are evidence availability, '
-        "not measured uptime.</p>"
-        '</section><section class="investigation-list"><h2>Follow an issue</h2>'
-        f'<a href="{link("/product-operations", "preparation")}"><strong>Lesson is delayed</strong>'
-        "<span>Preparation, safety review and current queues</span></a>"
-        f'<a href="{link("/product-operations", "accounts")}"><strong>Learner cannot start</strong>'
-        "<span>Account holds, consent and guardian waits</span></a>"
-        f'<a href="{link("/product-operations", "costs")}"><strong>Costs look unusual</strong>'
-        "<span>Provider estimates, unknown prices and credits</span></a>"
-        f'<a href="{link("/money-obligations", "individual")}">'
-        "<strong>Payment or access issue</strong>"
-        "<span>Checkout records and current entitlement</span></a></section>"
-        '<section class="reading-key"><h2>Read the '
-        "evidence</h2><p><strong>0</strong> is an observed "
-        "zero. <strong>—</strong> means unavailable or withheld.</p><p>Individual, school and "
-        "unattributed populations are never added together.</p></section></aside></div>"
+    workspace = ui.workspace(views).replace(
+        'aria-label="Report sections"', 'aria-label="Product view"'
     )
-    body += ui.disclosure(
-        "Source cutoffs and interpretation",
-        table(
+    body += '<div class="overview-product-focus">' + workspace + "</div>"
+    comparison = (
+        (
+            '<details class="product-comparison"><summary>Compare products</summary><div>'
+            "<h3>Delivery and access</h3>"
+            + table(headings, waits, "No reportable delivery evidence.")
+            + "<h3>Learning activity</h3>"
+            + table(headings, activity, "No reportable learning activity.")
+            + '<p class="panel-note">Products remain separate. — means unavailable or withheld.</p>'
+            "</div></details>"
+        )
+        if len(routes) > 1
+        else ""
+    )
+    metadata = ui.disclosure(
+        "About this snapshot",
+        '<span id="snapshot-source-status"></span>'
+        + coverage
+        + table(
             [
                 ("Source", False),
                 ("Coverage", False),
@@ -215,15 +260,27 @@ def render(data: dict[str, Any], period: Period) -> str:
             source_rows,
             "No sources available.",
         )
-        + '<p class="panel-note">This overview reuses the existing aggregate reports. '
-        "Check each detailed report for its observed cutoff, privacy suppression and source caps. "
-        "Current snapshots are not historical states at the end of the selected period.</p>"
+        + '<p class="panel-note">Loaded reports are evidence availability, not measured uptime. '
+        "0 is an observed zero; — means unavailable or withheld. Current snapshots are not "
+        "historical states at the selected period end. "
+        "Product populations are never added together.</p>"
         + f'<a href="{link("/term-report")}">Open the full term report and captured exports</a>',
+    ).replace(
+        '<details class="detail-card">', '<details id="snapshot-details" class="detail-card">'
+    )
+    body += (
+        '<div class="overview-footer"><div class="overview-tools">'
+        + comparison
+        + metadata
+        + "</div>"
+        + f'<a href="{link("/health")}" aria-label="Open system health" '
+        'class="overview-health-link">'
+        "System health</a></div>"
     )
     return page(
         active="Operations overview",
-        title="Operations overview",
-        lede="Understand the workload. Find the evidence. Choose the next check.",
+        title="Overview",
+        lede="Delivery, access and learning at a glance.",
         body=body,
         period=period,
         show_period=False,

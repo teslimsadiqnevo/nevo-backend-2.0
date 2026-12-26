@@ -74,6 +74,17 @@ def test_each_waitlist_address_gets_it_once_and_an_enquiry_never(me):  # noqa: F
     assert "Create your account: https://app.nevolearning-tests.com/me/signup" in message["text"]
 
 
+def test_an_address_on_the_list_twice_is_sent_one_email(me):  # noqa: F811
+    _, mailer, sessions = me
+    twice = _address()
+    _only(sessions, ("waitlist", twice), ("waitlist", twice))
+
+    assert asyncio.run(waiting(sessions)) == 1
+    assert _send(sessions, mailer).sent == 1
+    assert _send(sessions, mailer).sent == 0
+    assert [item["to"] for item in mailer.sent] == [twice]
+
+
 def test_a_refused_send_can_be_retried_and_an_unanswered_one_is_not(me, monkeypatch):  # noqa: F811
     _, mailer, sessions = me
     refused, unanswered = _address(), _address()

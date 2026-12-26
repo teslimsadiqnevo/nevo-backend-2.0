@@ -10,7 +10,8 @@ By hand, on nevo-backend-eu:
     python -m nevo.me.waitlist_opening           # counts only, sends nothing
     python -m nevo.me.waitlist_opening --send
 
-A second run sends only to addresses that have not had it. Each address is
+A second run sends only to addresses that have not had it. The list can hold an
+address twice, so everything here goes by address, not by row. Each address is
 marked before its email goes. A refusal from the provider unmarks it, because
 nothing was sent. A timeout leaves it marked and is reported, because the email
 may have gone, and a second copy is the thing this must never send.
@@ -73,24 +74,26 @@ async def waiting(sessions: async_sessionmaker[AsyncSession]) -> int:
     async with sessions() as session:
         return (
             await session.scalar(
-                select(func.count()).select_from(MeContactRequest).where(*_WAITING)
+                select(func.count(func.distinct(MeContactRequest.email))).where(*_WAITING)
             )
             or 0
         )
 
 
 async def _mark(
-    sessions: async_sessionmaker[AsyncSession], row_id: UUID, at: datetime | None
-) -> bool:
-    """Set or clear the mark. False when another run already holds it."""
-    change = update(MeContactRequest).where(MeContactRequest.id == row_id)
+    sessions: async_sessionmaker[AsyncSession], email: str, at: datetime | None
+) -> UUID | None:
+    """Set or clear the mark on every row of an address. None when it is already held."""
+    change = update(MeContactRequest).where(
+        MeContactRequest.kind == "waitlist", MeContactRequest.email == email
+    )
     if at is not None:
         change = change.where(*_WAITING)
     async with sessions.begin() as session:
-        changed = await session.scalar(
+        changed = await session.scalars(
             change.values(opening_email_at=at).returning(MeContactRequest.id)
         )
-    return changed is not None
+        return next(iter(changed.all()), None)
 
 
 async def send_opening_email(
@@ -103,16 +106,14 @@ async def send_opening_email(
     text = "\n\n".join([*PARAGRAPHS, f"{CTA}: {link}"]) + "\n"
     html = render_email(heading=SUBJECT, paragraphs=PARAGRAPHS, cta=(CTA, link))
     async with sessions() as session:
-        rows = (
-            await session.execute(
-                select(MeContactRequest.id, MeContactRequest.email)
-                .where(*_WAITING)
-                .order_by(MeContactRequest.created_at)
-            )
-        ).all()
+        rows = await session.scalars(
+            select(MeContactRequest.email).where(*_WAITING).order_by(MeContactRequest.created_at)
+        )
+        addresses = list(dict.fromkeys(rows.all()))
     result = Result()
-    for row_id, email in rows:
-        if not await _mark(sessions, row_id, datetime.now(UTC)):
+    for email in addresses:
+        row_id = await _mark(sessions, email, datetime.now(UTC))
+        if row_id is None:
             continue
         try:
             await delivery.send(to=email, subject=SUBJECT, text=text, html=html)
@@ -121,7 +122,7 @@ async def send_opening_email(
             if error.__cause__ is not None:
                 result.unknown.append(row_id)
             else:
-                await _mark(sessions, row_id, None)
+                await _mark(sessions, email, None)
                 result.refused.append(row_id)
         else:
             result.sent += 1

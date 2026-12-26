@@ -54,8 +54,15 @@
     close.addEventListener("click", () => dialog.close());
     header.append(heading, close); dialog.append(header);
     const body = element("div", "dialog-body");
-    if (details.classList.contains("export-menu")) body.append(element("p", "dialog-intro", "Export the selected reporting period and filters."));
+    if (details.classList.contains("export-menu")) body.append(element("p", "dialog-intro", "Exports use the report period and filters, including all loaded products. Product-view tabs change summaries only."));
     [...details.children].filter(node => node !== summary).forEach(node => body.append(node));
+    body.querySelectorAll('form[method="get"]').forEach(form => {
+      form.addEventListener("submit", () => {
+        const id = location.hash.slice(1);
+        if (!id || !document.getElementById(id)?.dataset.view) return;
+        const target = new URL(form.action);target.hash = id;form.action = target.href;
+      });
+    });
     dialog.append(body); document.body.append(dialog);
     button.addEventListener("click", () => {
       if (!document.querySelector("dialog[open]")) savedOverflow = document.body.style.overflow;
@@ -88,6 +95,11 @@
   document.querySelectorAll(".export-menu").forEach(node => enhanceDialog(node, "Export report"));
   document.querySelectorAll(".report-library").forEach(node => enhanceDialog(node, "All reports", true));
   document.querySelectorAll(".product-comparison").forEach(node => enhanceDialog(node, "Compare products", true));
+
+  document.querySelectorAll("[data-ui-dialog]").forEach(node => {
+    const title = node.querySelector(":scope > summary")?.textContent || "Report details";
+    enhanceDialog(node, title, node.dataset.uiDialog === "drawer");
+  });
 
   const rail = document.querySelector(".rail");
   const reportNav = rail?.querySelector("nav");
@@ -195,6 +207,52 @@
     });
     activate(location.hash.slice(1));
     window.addEventListener("hashchange", () => activate(location.hash.slice(1)));
+  });
+
+  let chosenSummaryProduct = null;
+  document.querySelectorAll("[data-product-focus]").forEach(root => {
+    const nav = root.querySelector(".product-nav");
+    const links = [...root.querySelectorAll("[data-product-link]")];
+    const panels = [...root.querySelectorAll("[data-product-panel]")];
+    if (!nav || !links.length || !panels.length) return;
+    nav.setAttribute("role", "tablist");root.classList.add("product-focus-enhanced");
+    let current = null;
+    const isProduct = nav.getAttribute("aria-label") === "Product view";
+    const activate = key => {
+      const next = panels.find(panel => panel.dataset.productPanel === key) || panels[0];
+      panels.forEach(panel => {
+        panel.hidden = panel !== next;panel.open = panel === next;
+        panel.setAttribute("role", "tabpanel");panel.setAttribute("aria-labelledby", `tab-${panel.id}`);
+      });
+      links.forEach(link => {
+        const active = link.dataset.productLink === next.id;
+        link.id = `tab-${link.dataset.productLink}`;
+        link.setAttribute("role", "tab");link.setAttribute("aria-selected", String(active));
+        link.setAttribute("aria-controls", link.dataset.productLink);link.tabIndex = active ? 0 : -1;
+      });
+      if (current && current !== next && !root.closest("[hidden]")) animate(next, [{ opacity: .4 }, { opacity: 1 }], { duration: 180 });
+      current = next;
+    };
+    const rememberProduct = () => {
+      if (!isProduct) return;
+      chosenSummaryProduct = current.dataset.productRoute;
+      document.dispatchEvent(new CustomEvent("ops-summary-product", { detail: chosenSummaryProduct }));
+    };
+    if (isProduct) document.addEventListener("ops-summary-product", event => {
+      const target = panels.find(panel => panel.dataset.productRoute === event.detail);
+      if (target) activate(target.id);
+    });
+    links.forEach((link, index) => {
+      link.addEventListener("click", event => { event.preventDefault();activate(link.dataset.productLink);rememberProduct(); });
+      link.addEventListener("keydown", event => {
+        const keys = { ArrowRight: (index + 1) % links.length, ArrowLeft: (index + links.length - 1) % links.length, Home: 0, End: links.length - 1 };
+        if (!(event.key in keys)) return;
+        event.preventDefault();const next = links[keys[event.key]];activate(next.dataset.productLink);rememberProduct();next.focus();
+      });
+    });
+    const first = isProduct && chosenSummaryProduct ? panels.find(panel => panel.dataset.productRoute === chosenSummaryProduct) : null;
+    activate(first?.id || panels[0].id);
+    if (isProduct && !chosenSummaryProduct) chosenSummaryProduct = panels[0].dataset.productRoute;
   });
 
   // Keep dense evidence sections readable, with flagged checks expanded.

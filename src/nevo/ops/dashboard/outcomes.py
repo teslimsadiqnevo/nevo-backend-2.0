@@ -52,6 +52,9 @@ def filters(
             params[key] = selected[key]
     query = period.query(**params)
     scope = ROUTE_NAMES.get(selected["route"], "All products")
+    scope_chip = (
+        f'<span class="filter-chip">{escape(scope)}</span>' if selected["route"] != "all" else ""
+    )
     cohort = "".join(
         f'<span class="filter-chip">{label}: {escape(str(selected[key])[:8])}</span>'
         for key, label in (("schoolId", "School"), ("classId", "Class"))
@@ -60,7 +63,7 @@ def filters(
     return (
         '<section class="report-filter-bar" aria-label="Report filters">'
         f'<div class="filter-context"><strong>{escape(period.label())} · UTC</strong>'
-        f'<span class="filter-chip">{escape(scope)}</span>{cohort}</div>'
+        f"{scope_chip}{cohort}</div>"
         '<div class="filter-actions"><details class="filter-'
         'drawer"><summary>Change filters</summary>'
         '<form method="get">'
@@ -423,14 +426,48 @@ def render(data: dict[str, Any], period: Period) -> str:
     collection = table(
         [("Product", False), ("Per-level collection", False)], collection_rows, "Unknown"
     )
-    overview = (
-        summary
-        + movement
-        + ui.observation_note(
-            "— means unavailable or withheld. Product populations are shown "
-            "separately; counts are not combined."
+    product_views = []
+    for route in ui.product_routes(data):
+        product_views.append(
+            (
+                route,
+                ui.metrics(
+                    [
+                        ui.product_metric(
+                            mastery,
+                            route,
+                            "learnerCount",
+                            "Learners with evidence",
+                            "Retained source population",
+                        ),
+                        ui.product_metric(
+                            mastery,
+                            route,
+                            "movement.newlyReached",
+                            "Reached transitions",
+                            "Selected period",
+                        ),
+                        ui.product_metric(
+                            mastery, route, "movement.regressions", "Regressions", "Selected period"
+                        ),
+                    ]
+                )
+                + ui.bars(
+                    "Recorded mastery movement",
+                    [
+                        ("Reached", ui.product_value(mastery, "movement.newlyReached", route)),
+                        ("Regressions", ui.product_value(mastery, "movement.regressions", route)),
+                        ("Level updates", ui.product_value(mastery, "movement.updates", route)),
+                    ],
+                    note=(
+                        "Observed counts can overlap. Re-attainment can count again; "
+                        "this is not a partition."
+                    ),
+                ),
+            )
         )
-    )
+    overview = ui.product_focus(product_views, key="outcome-summary")
+    overview += ui.dialog("Compare products", summary + movement)
     body += ui.workspace(
         [
             ("overview", "Overview", "A quick read of recorded learning evidence.", overview),
@@ -463,6 +500,7 @@ def render(data: dict[str, Any], period: Period) -> str:
         + "</ul>",
     )
     return page(
+        navigation_scope=data.get("filters"),
         active="Learning outcomes",
         title="Learning outcomes",
         lede="What moved, what preceded it, and whether it held. Missing evidence stays visible.",

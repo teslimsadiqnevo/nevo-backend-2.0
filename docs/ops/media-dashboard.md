@@ -34,17 +34,18 @@ JSON and Markdown always preserve the complete original capture.
 
 ## Read System health in this order
 
-1. **Needs attention:** critical failures, configuration concerns, and visibility
-   gaps, with a suggested next step. This is a summary of observed checks,
+1. **Overview:** the assessment, flagged/critical/evidence-gap counts and the
+   three highest-priority checks. **All flagged checks** opens the complete list
+   when more checks are flagged. Each check includes a suggested next step. This is a summary of observed checks,
    not an end-to-end availability guarantee.
 2. **Services:** distinguish API/schema observations from configuration checks.
    Configured means settings exist; it does not mean the service accepted a call.
    Paystack test mode is explicit. No money is moved by this dashboard.
-3. **Providers & media — latest observations:** the shared database ledger includes runs completed by
+3. **Providers — latest observations:** the shared database ledger includes runs completed by
    workers. Read both the timestamp and the outcome. Evidence older than 24 hours
    is stale. Cache reuse can succeed without contacting a generation provider.
    Local process observations are the fallback when shared observations are absent.
-4. **Providers & media — provider failures:** the last 24 hours, grouped by provider, medium, and step.
+4. **Providers — provider failures:** the last 24 hours, grouped by provider, medium, and step.
    A step flags at least 10 calls and at least 25% unexpected failures. YarnGPT
    HTTP 402 is an expected free-tier limit, excluded from unexpected failures.
    HTTP 401, HTTP 422, rate limits, and transport errors remain visible.
@@ -52,7 +53,7 @@ JSON and Markdown always preserve the complete original capture.
    15 minutes or processing with expired/missing leases needs inspection.
    Awaiting review is a human approval stage. Shared activity is evidence of
    worker progress, not a heartbeat or proof the worker is currently alive.
-6. **Build and infrastructure:** verify the responding commit, process role,
+6. **Build:** verify the responding commit, process role,
    schema revisions, database host and storage destination. Process start time
    is labelled honestly. Render database plus Supabase storage can intentionally
    have different project identities; the expected storage project is checked
@@ -62,6 +63,14 @@ Refresh performs read-only database checks, with a five-second timeout for share
 media evidence. It sends no paid provider probes. If a read fails, it displays an
 explicit evidence gap and an exception class, never a connection string.
 Alerts are shown on the page; no email, Slack, or scheduled notification is set up.
+
+Use **Diagnose** for symptom-specific first checks and recovery evidence.
+**About these checks** explains the observation limits.
+
+Product report summaries show one product at a time; selecting a product carries
+across sections on that page. Detailed tables and exports retain all loaded
+products. Server filters determine the loaded scope. **Save capture** opens the
+term report downloads.
 
 ## Accounting tools
 

@@ -152,3 +152,31 @@ def test_secondary_reports_keep_their_current_page_and_primary_family_context():
     selected = [link for link in Console(body).links if link.get("aria-current") == "page"]
     assert len(selected) == 1 and urlsplit(selected[0]["href"]).path == BASE + "/audio"
     assert 'data-active-section="true"' in body
+
+
+def test_cohort_navigation_only_passes_supported_filters_to_product_reports():
+    console = Console(
+        page(
+            active="Learning outcomes",
+            title="Evidence",
+            lede="",
+            body="",
+            period=PERIOD,
+            navigation_scope={
+                "route": "school",
+                "schoolId": "school-1",
+                "classId": "class-2",
+                "secret": "omit",
+            },
+        )
+    )
+    for link in console.links:
+        query = parse_qs(urlsplit(link["href"]).query)
+        assert "secret" not in query
+        if urlsplit(link["href"]).path.endswith(
+            ("/learning-outcomes", "/product-operations", "/term-report")
+        ):
+            assert query["route"] == ["school"]
+            assert query["classId"] == ["class-2"]
+        if urlsplit(link["href"]).path.endswith(("/health", "/images", "/audio")):
+            assert "route" not in query and "schoolId" not in query

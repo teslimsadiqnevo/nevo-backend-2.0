@@ -205,7 +205,7 @@ def render(details: dict[str, str], period: Period, evidence: dict[str, Any]) ->
         if state in {"unknown", "stale"}:
             media_gaps += 1
         action = (
-            "Open Providers & media for the last 24 hours of provider responses, "
+            "Open Providers for the last 24 hours of provider responses, "
             "then open the media detail page."
         )
         # A generation error alone cannot identify quota exhaustion. Never infer billing from it.
@@ -304,9 +304,8 @@ def render(details: dict[str, str], period: Period, evidence: dict[str, Any]) ->
         ]
         if rows:
             sections.append(
-                card(
+                ui.disclosure(
                     section,
-                    "",
                     table(
                         [
                             ("Component", False),
@@ -319,6 +318,14 @@ def render(details: dict[str, str], period: Period, evidence: dict[str, Any]) ->
                     ),
                 )
             )
+            flagged = any(
+                group == section and STATES.get(state, ("unknown",))[0] == "critical"
+                for group, _label, state, _kind, _meaning, _action in checks
+            )
+            if len(sections) == 1 or flagged:
+                sections[-1] = sections[-1].replace(
+                    '<details class="detail-card">', '<details class="detail-card" open>'
+                )
 
     identity_labels = {
         "commit": "Build commit",
@@ -393,172 +400,248 @@ def render(details: dict[str, str], period: Period, evidence: dict[str, Any]) ->
     )
     if evidence.get("error"):
         attention += f'<p class="sub">Shared evidence: {escape(evidence["error"])}</p>'
-    jump_links = "".join(
-        f'<a href="#{anchor}">{label}</a>'
-        for anchor, label in (
-            ("attention", "Needs attention"),
-            ("services", "Services"),
-            ("media", "Media activity"),
-            ("queue", "Work queue"),
-            ("identity", "Build & infrastructure"),
-            ("guide", "Diagnosis guide"),
+    ordered = sorted(alerts, key=lambda item: STATES.get(item[0], ("unknown",))[0] != "critical")
+    priority_rows = "".join(
+        f"<li>{badge(state)}<div><strong>{escape(label)}</strong><p>{escape(action)}</p></div></li>"
+        for state, label, action in ordered[:3]
+    )
+    priority = '<ul class="attention-list">' + priority_rows + "</ul>" if ordered else attention
+    if ordered and evidence.get("error"):
+        priority += ui.observation_note("Shared evidence: " + str(evidence["error"]))
+    if len(ordered) > 3:
+        priority += ui.observation_note(f"Showing 3 of {len(ordered)} flagged checks.")
+        priority += ui.dialog(f"All {len(ordered)} flagged checks", attention)
+    tone = "critical" if critical else "warning" if alerts else "neutral"
+    assessment = (
+        f'<section class="health-assessment {tone}"><h2>{escape(headline)}</h2>'
+        "<p>Based on available observations. Unobserved checks remain unknown.</p></section>"
+    )
+    summary = ui.metrics(
+        [
+            ui.metric("Flagged checks", [("Current snapshot", len(alerts))]),
+            ui.metric("Critical checks", [("Current snapshot", critical)]),
+            ui.metric("Evidence gaps", [("Unknown or unavailable checks", unknown)]),
+        ]
+    )
+    latest_media = ui.disclosure(
+        "Lesson media · latest observed outcome",
+        ui.observation_note(
+            "Shared ledger observations include worker activity. After 24 hours "
+            "they become stale. A successful run can be a cache hit; it does not "
+            "prove a fresh provider call works."
         )
+        + table(
+            [
+                ("Feature", False),
+                ("State", False),
+                ("Last observation", False),
+                ("Evidence source", False),
+                ("Investigate", False),
+            ],
+            media_rows,
+            "No observations.",
+        ),
+    )
+    provider_details = ui.disclosure(
+        "Provider failures · last 24 hours",
+        ui.observation_note(
+            "Alerts start at 10 calls with at least 25% unexpected failures per "
+            "step. YarnGPT 402 responses are expected free-tier limits and are "
+            "excluded from unexpected failures. Authentication (401) and rejected "
+            "requests (422) remain actionable."
+        )
+        + table(
+            [
+                ("Provider / media", False),
+                ("Step", False),
+                ("Assessment", False),
+                ("Calls", True),
+                ("Failed calls", True),
+                ("Expected 402", True),
+                ("Response reasons", False),
+            ],
+            recent_rows,
+            "No calls observed in the last 24 hours.",
+        ),
+    )
+    if any(
+        group["calls"] >= 10 and group["failed"] / group["calls"] >= 0.25
+        for group in recent.values()
+    ):
+        provider_details = provider_details.replace(
+            '<details class="detail-card">', '<details class="detail-card" open>'
+        )
+    provider_chart = ui.bars(
+        "Unexpected provider failures",
+        [
+            (f"{provider} · {medium} · {operation}", group["failed"])
+            for (medium, provider, operation), group in sorted(
+                recent.items(), key=lambda item: item[1]["failed"], reverse=True
+            )[:8]
+        ],
+        note="Last 24 hours. Top eight observed steps; expected YarnGPT 402 limits are excluded.",
+    )
+    queue_content = card(
+        "Deferred media queue",
+        "Shared database state, not a worker heartbeat. Queued work older than "
+        "15 minutes and expired processing leases need inspection. Awaiting "
+        "review means a person must approve the output.",
+        table(
+            [
+                ("Media", False),
+                ("Stage", False),
+                ("Jobs", True),
+                ("Oldest job created", False),
+                ("Expired leases", True),
+            ],
+            queue_rows,
+            "No queue rows available.",
+        ),
+    )
+    build_summary = (
+        '<div class="tiles">'
+        + "".join(
+            [
+                tile(
+                    "Build commit", escape(details.get("commit") or "Unknown"), "Responding process"
+                ),
+                tile(
+                    "Applied schema",
+                    escape(details.get("schemaApplied") or "Unknown"),
+                    "Current database",
+                ),
+                tile(
+                    "Process role",
+                    escape(details.get("processRole") or "Unknown"),
+                    "Not a heartbeat",
+                ),
+            ]
+        )
+        + "</div>"
+    )
+    build_content = build_summary + ui.disclosure(
+        "Build & infrastructure",
+        ui.observation_note(
+            "Confirm the build and destinations before changing settings. Process "
+            "start is not the release deployment time. Identity fields are not "
+            "connectivity probes."
+        )
+        + table(
+            [("Property", False), ("Value", False), ("Context", False)],
+            identity_rows,
+            "No identity reported.",
+        ),
+    )
+    guide_rows = [
+        [
+            "API errors or writes fail",
+            "Read schema state and revision error. Check database host, "
+            "connectivity and migrations; correlate endpoint errors with the build "
+            "commit.",
+            "Retry the affected endpoint and confirm its writes succeed.",
+        ],
+        [
+            "Images or narration missing",
+            "Read shared run timestamps, then response reasons. 429: rate limits; "
+            "401: credentials; 422: request payload. YarnGPT 402: expected credit "
+            "limit. Inspect worker queue age and logs.",
+            "Observe a new successful run and open its saved asset.",
+        ],
+        [
+            "Jobs stop progressing",
+            "Check worker dyno state and logs, old queued jobs and expired leases. "
+            "A separate worker badge does not prove it is running.",
+            "Watch queue age decrease and completed media timestamps advance.",
+        ],
+        [
+            "Payments fail",
+            "Verify payment mode, bank details and Paystack webhook logs. "
+            "Configuration alone cannot confirm payment delivery.",
+            "Verify an intended payment and its webhook result.",
+        ],
+        [
+            "Unexpected spend",
+            "Compare the previous period, open Lesson costs, export daily totals, "
+            "and match invoice currency and dates. Unknown costs and missing "
+            "history make estimates incomplete.",
+            "Reconcile with provider invoices or consumed credit cycles.",
+        ],
+    ]
+    guide = "".join(
+        ui.disclosure(
+            title,
+            '<dl class="diagnostic-steps"><dt>First checks</dt><dd>'
+            + escape(first)
+            + "</dd><dt>Confirm recovery</dt><dd>"
+            + escape(recovery)
+            + "</dd></dl>",
+        )
+        for title, first, recovery in guide_rows
+    )
+    guide += (
+        f'<a href="{escape(BASE + "/product-operations" + period.query())}">'
+        "Open lesson delivery evidence</a>"
     )
     body = (
-        '<div class="health-view">'
-        f'<div class="snapshot-bar"><span>Snapshot · {now:%d %b %Y, %H:%M:%S UTC}</span>'
-        f'<a class="refresh" href="{escape(BASE + "/health" + period.query())}">'
-        "Refresh checks</a></div>"
-        f'<p><a href="{escape(BASE + "/product-operations" + period.query())}">'
-        "Open preparation, account waits, costs and recorded job evidence</a></p>"
-        f'<nav class="section-nav" aria-label="Health sections">{jump_links}</nav>'
-        '<div class="tiles">'
-        + tile("System assessment", headline, "Based on the evidence available", warn=bool(alerts))
-        + tile(
-            "Needs attention", str(len(alerts)), f"{critical} critical checks or failure thresholds"
-        )
-        + tile("Evidence gaps", str(unknown), "Unknown or unavailable service checks")
-        + tile("Observation window", "24 hours", "Provider failure thresholds; timestamps in UTC")
-        + "</div>"
-        + '<div id="attention">'
-        + card(
-            "Needs attention",
-            "Prioritise critical checks, then configuration and visibility gaps.",
-            attention,
-        )
-        + "</div>"
-        + '<p class="note">Configured means credentials or settings are present. '
-        "It does not prove a service works. "
-        "Unknown and stale evidence need investigation. This page does not run "
-        "paid provider probes.</p>"
-        + '<div id="services">'
-        + "".join(sections)
-        + "</div>"
-        + '<div id="media">'
-        + ui.bars(
-            "Unexpected provider failures · last 24 hours",
+        '<div class="health-view"><div class="report-filter-bar health-toolbar">'
+        f'<span>Snapshot <time title="{now.isoformat()}">'
+        f"{now:%d %b %Y, %H:%M UTC}</time></span>"
+        '<a class="panel-button" '
+        f'href="{escape(BASE + "/health" + period.query())}">Refresh checks</a>'
+        "</div>"
+        + ui.workspace(
             [
-                (f"{provider} · {medium} · {operation}", group["failed"])
-                for (medium, provider, operation), group in sorted(
-                    recent.items(), key=lambda item: item[1]["failed"], reverse=True
-                )[:8]
-            ],
-            note="Top eight observed steps. Expected YarnGPT 402 limits are excluded.",
+                (
+                    "attention",
+                    f"Overview ({len(alerts)})",
+                    "",
+                    assessment
+                    + summary
+                    + card(
+                        "Needs attention",
+                        "Prioritise critical checks, then visibility gaps.",
+                        priority,
+                    ),
+                ),
+                (
+                    "services",
+                    "Services",
+                    "Configuration is not a successful provider probe.",
+                    "".join(sections),
+                ),
+                (
+                    "media",
+                    "Providers",
+                    "Recorded provider calls and latest media observations.",
+                    provider_chart + latest_media + provider_details,
+                ),
+                (
+                    "queue",
+                    "Work queue",
+                    "Current jobs and lease evidence, separately from worker liveness.",
+                    queue_content,
+                ),
+                (
+                    "identity",
+                    "Build",
+                    "Confirm the responding build and destinations.",
+                    build_content,
+                ),
+                ("guide", "Diagnose", "Choose a symptom, then follow the evidence.", guide),
+            ]
         )
-        + card(
-            "Lesson media · latest observed outcome",
-            "Shared ledger observations include worker activity. After 24 hours they become stale. "
-            "A successful run can be a cache hit; it does not prove a fresh provider call works.",
-            table(
-                [
-                    ("Feature", False),
-                    ("State", False),
-                    ("Last observation", False),
-                    ("Evidence source", False),
-                    ("Investigate", False),
-                ],
-                media_rows,
-                "No observations.",
-            ),
-        )
-        + card(
-            "Provider failures · last 24 hours",
-            "Alerts start at 10 calls with at least 25% unexpected failures per step. "
-            "YarnGPT 402 responses are expected free-tier limits and are excluded "
-            "from unexpected failures. "
-            "Authentication (401) and rejected requests (422) remain actionable.",
-            table(
-                [
-                    ("Provider / media", False),
-                    ("Step", False),
-                    ("Assessment", False),
-                    ("Calls", True),
-                    ("Failed calls", True),
-                    ("Expected 402", True),
-                    ("Response reasons", False),
-                ],
-                recent_rows,
-                "No calls observed in the last 24 hours.",
-            ),
-        )
-        + "</div>"
-        + '<div id="queue">'
-        + card(
-            "Deferred media queue",
-            "Shared database state, not a worker heartbeat. "
-            "Queued work older than 15 minutes and expired processing leases need inspection. "
-            "Awaiting review means a person must approve the output.",
-            table(
-                [
-                    ("Media", False),
-                    ("Stage", False),
-                    ("Jobs", True),
-                    ("Oldest job created", False),
-                    ("Expired leases", True),
-                ],
-                queue_rows,
-                "No queue rows available.",
-            ),
+        + ui.dialog(
+            "About these checks",
+            "<p>Configured means credentials or settings are present. It does not "
+            "prove a service works. "
+            "Unknown and stale evidence need investigation. This page does not run "
+            "paid provider probes.</p>"
+            "<p>Provider thresholds use a 24-hour observation window. Timestamps are in UTC. "
+            "Queued work older than 15 minutes or processing with expired leases needs inspection. "
+            "A recorded outcome or configured worker is not a heartbeat or an end-"
+            "to-end availability guarantee.</p>",
         )
         + "</div>"
-        + '<div id="identity">'
-        + card(
-            "Build & infrastructure",
-            "Confirm the build and destinations before changing settings. "
-            "Process start is not the release deployment time. Identity fields are "
-            "not connectivity probes.",
-            table(
-                [("Property", False), ("Value", False), ("Context", False)],
-                identity_rows,
-                "No identity reported.",
-            ),
-        )
-        + "</div>"
-        + '<div id="guide">'
-        + card(
-            "Diagnose by symptom",
-            "Use the same sequence each time: scope, freshness, dependency, evidence, recovery.",
-            table(
-                [("Symptom", False), ("First checks", False), ("Confirm recovery", False)],
-                [
-                    [
-                        "API errors or writes fail",
-                        "Read schema state and revision error. Check database host, "
-                        "connectivity and migrations; correlate endpoint errors with the build "
-                        "commit.",
-                        "Retry the affected endpoint and confirm its writes succeed.",
-                    ],
-                    [
-                        "Images or narration missing",
-                        "Read shared run timestamps, then response reasons. 429: rate limits; "
-                        "401: credentials; 422: request payload. YarnGPT 402: expected credit "
-                        "limit. Inspect worker queue age and logs.",
-                        "Observe a new successful run and open its saved asset.",
-                    ],
-                    [
-                        "Jobs stop progressing",
-                        "Check worker dyno state and logs, old queued jobs and expired leases. "
-                        "A separate worker badge does not prove it is running.",
-                        "Watch queue age decrease and completed media timestamps advance.",
-                    ],
-                    [
-                        "Payments fail",
-                        "Verify payment mode, bank details and Paystack webhook logs. "
-                        "Configuration alone cannot confirm payment delivery.",
-                        "Verify an intended payment and its webhook result.",
-                    ],
-                    [
-                        "Unexpected spend",
-                        "Compare the previous period, open Lesson costs, export daily totals, "
-                        "and match invoice currency and dates. Unknown costs and missing "
-                        "history make estimates incomplete.",
-                        "Reconcile with provider invoices or consumed credit cycles.",
-                    ],
-                ],
-                "",
-            ),
-        )
-        + "</div></div>"
     )
     return page(
         active="System health",

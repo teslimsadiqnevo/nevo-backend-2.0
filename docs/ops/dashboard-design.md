@@ -99,3 +99,32 @@ fourteen report destinations retained. Browser checks covered product switching,
 comparison/source drawers, missing-source warnings, the report browser,
 secondary-report context and critical-section expansion. Existing table,
 keyboard, captured-download and no-script checks also passed.
+
+## Consistency across every report
+
+All fourteen destinations now share the overview's navigation, spacing, section
+controls and supporting dialogs. Product summaries focus on one loaded route,
+with three figures and one relevant chart where evidence supports a chart.
+Product selection stays consistent between sections within a report. Detailed
+cross-product evidence remains available, and exports retain all server-loaded
+products; summary tabs do not change export scope. Supported cohort filters
+follow sidebar links between product reports, without leaking unsupported filters
+into global health or media tools.
+
+System health opens with an assessment, three counts and at most three
+prioritised checks. Every additional alert is retained in an explicitly counted
+all-checks drawer. Services, Providers, Work queue, Build and Diagnose are separate
+sections. Critical service groups expand automatically; methods explain stale,
+unknown, configuration-only and worker observations. No uptime, active heartbeat
+or successful provider probe is inferred from configuration or historical events.
+
+Legacy media pages use the same period drawer, report tabs and export modal.
+Currencies have separate cost views. Images and Audio separate headline activity
+from pricing and provider detail. Term captures retain their exact JSON and
+Markdown downloads behind Save capture, with compact links into captured sources.
+Native details remain the no-script fallback.
+
+Validation used synthetic local fixtures across all fourteen pages at 1440px,
+768px and 390px. All section and product switches passed, including shared product
+selection, stable section fragments and no document overflow or script exceptions.
+Source calculations, accounting boundaries and privacy rules remain unchanged.

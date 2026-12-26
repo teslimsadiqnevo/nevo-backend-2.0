@@ -681,14 +681,181 @@ def render(data: dict[str, Any], period: Period) -> str:
         for row in ((route.get("providers") or {}).get(kind) or [])
     ]
     failures = sorted(failures, key=lambda pair: ui.number(pair[1]) or 0, reverse=True)[:8]
+    prep_views, account_views, cost_views, queue_views, provider_views = [], [], [], [], []
+    for route in ui.product_routes(data):
+        scope = ui.ROUTES.get(route, route)
+        prep_views.append(
+            (
+                route,
+                ui.metrics(
+                    [
+                        ui.product_metric(
+                            pipeline,
+                            route,
+                            "pipeline.period.readyRuns",
+                            "Ready runs",
+                            "Selected period",
+                        ),
+                        ui.product_metric(
+                            pipeline,
+                            route,
+                            "pipeline.period.failedRuns",
+                            "Failed runs",
+                            "Selected period",
+                        ),
+                        ui.product_metric(
+                            pipeline,
+                            route,
+                            "pipeline.period.readySeconds.p90",
+                            "Ready time · p90",
+                            "Run start to ready",
+                            seconds=True,
+                        ),
+                    ]
+                )
+                + ui.trend(
+                    "Ready preparation runs",
+                    days,
+                    [(name, values) for name, values in series if name == scope],
+                    "Recorded finish dates. Preparation readiness is not all-media readiness.",
+                ),
+            )
+        )
+        account_views.append(
+            (
+                route,
+                ui.metrics(
+                    [
+                        ui.product_metric(
+                            pipeline,
+                            route,
+                            "accounts.current.learners",
+                            "Learners",
+                            "Current snapshot",
+                        ),
+                        ui.product_metric(
+                            pipeline,
+                            route,
+                            "accounts.consentInvitationsNow.livePending",
+                            "Consent invitations waiting",
+                            "Current snapshot",
+                        ),
+                        ui.product_metric(
+                            pipeline,
+                            route,
+                            "accounts.current.ageMismatchHolds",
+                            "Age checks on hold",
+                            "Current snapshot",
+                        ),
+                    ]
+                ),
+            )
+        )
+        queue_views.append(
+            (
+                route,
+                ui.metrics(
+                    [
+                        ui.product_metric(
+                            pipeline,
+                            route,
+                            "pipeline.queueNow.waitingUploads",
+                            "Uploads waiting",
+                            "Current snapshot",
+                        ),
+                        ui.product_metric(
+                            pipeline,
+                            route,
+                            "pipeline.queueNow.processingUploads",
+                            "Uploads processing",
+                            "Current snapshot",
+                        ),
+                        ui.product_metric(
+                            pipeline,
+                            route,
+                            "pipeline.queueNow.oldestWaitingSeconds",
+                            "Oldest upload wait",
+                            "Current snapshot",
+                            seconds=True,
+                        ),
+                    ]
+                ),
+            )
+        )
+        cost_views.append(
+            (
+                route,
+                ui.metrics(
+                    [
+                        ui.amounts(
+                            "Recorded media estimate",
+                            [
+                                (
+                                    scope,
+                                    ui.product_value(
+                                        economics, "costs.mediaEstimatedByCurrency", route
+                                    ),
+                                )
+                            ],
+                        ),
+                        ui.amounts(
+                            "Gateway estimate · USD",
+                            [
+                                (
+                                    scope,
+                                    ui.product_value(economics, "costs.gatewayEstimatedUsd", route),
+                                )
+                            ],
+                            currency="USD",
+                        ),
+                        ui.product_metric(
+                            economics,
+                            route,
+                            "costs.unknownMediaCostCalls",
+                            "Unknown-price media calls",
+                            "Selected period",
+                        ),
+                    ]
+                ),
+            )
+        )
+        providers = ui.product_value(economics, "providers", route) or {}
+        provider_failures = [
+            (
+                f"{kind.title()}: {row.get('provider', 'Unknown')} / "
+                f"{str(row.get('operation', 'request')).replace('_', ' ')}",
+                row.get("failed"),
+            )
+            for kind in ("media", "gateway")
+            for row in providers.get(kind, [])
+        ]
+        provider_failures.sort(key=lambda pair: ui.number(pair[1]) or 0, reverse=True)
+        provider_views.append(
+            (
+                route,
+                ui.bars(
+                    "Recorded provider failures",
+                    provider_failures[:8],
+                    note=(
+                        "Largest observed groups. Media HTTP calls and gateway logical calls "
+                        "have different boundaries."
+                    ),
+                ),
+            )
+        )
+    focused_preparation = ui.product_focus(prep_views, key="preparation-summary")
+    focused_accounts = ui.product_focus(account_views, key="account-summary")
+    focused_costs = ui.product_focus(cost_views, key="cost-summary")
+    focused_queues = ui.product_focus(queue_views, key="queue-summary")
+    focused_providers = ui.product_focus(provider_views, key="provider-summary")
     body += ui.workspace(
         [
             (
                 "preparation",
                 "Preparation",
                 "Follow preparation throughput, readiness and failures.",
-                preparation
-                + prep_chart
+                focused_preparation
+                + ui.dialog("Compare products", preparation + prep_chart)
                 + ui.disclosure(
                     "Preparation, safety and paper-work tables", pipeline_sections(data)
                 ),
@@ -697,7 +864,8 @@ def render(data: dict[str, Any], period: Period) -> str:
                 "accounts",
                 "Accounts & consent",
                 "Find registration, access and consent waits.",
-                accounts
+                focused_accounts
+                + ui.dialog("Compare products", accounts)
                 + ui.disclosure(
                     "Account funnel, holds and guardian details", account_sections(data)
                 ),
@@ -706,7 +874,8 @@ def render(data: dict[str, Any], period: Period) -> str:
                 "costs",
                 "Costs & credits",
                 "Source-separated estimates; currencies and unverified balances stay separate.",
-                costs
+                focused_costs
+                + ui.dialog("Compare products", costs)
                 + ui.disclosure(
                     "Cost, unit-cost and cache tables", economics_sections(data, "costs")
                 )
@@ -718,21 +887,17 @@ def render(data: dict[str, Any], period: Period) -> str:
                 "providers",
                 "Providers",
                 "Inspect recorded provider failures and request boundaries.",
-                ui.bars(
-                    "Recorded provider failures",
-                    failures,
-                    note=(
-                        "Up to eight largest groups. Logical calls and HTTP observations "
-                        "have different boundaries."
-                    ),
-                )
+                focused_providers
+                + ui.dialog("Compare products", ui.bars("Recorded provider failures", failures))
                 + economics_sections(data, "providers"),
             ),
             (
                 "queues",
                 "Queues & system",
                 "Current work and operational evidence, separately from period trends.",
-                queue + ui.disclosure("Queue, job and system evidence", health_sections(data)),
+                focused_queues
+                + ui.dialog("Compare products", queue)
+                + ui.disclosure("Queue, job and system evidence", health_sections(data)),
             ),
         ]
     )
@@ -748,8 +913,9 @@ def render(data: dict[str, Any], period: Period) -> str:
         + "</ul>",
     )
     return page(
+        navigation_scope=data.get("filters"),
         active="Product operations",
-        title="Product operations",
+        title="Lesson delivery",
         lede="Trace preparation, account blockage, consumption and missing operational evidence.",
         body=body,
         period=period,

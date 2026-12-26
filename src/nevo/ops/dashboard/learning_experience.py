@@ -567,14 +567,63 @@ def render(data: dict[str, Any], period: Period) -> str:
             "Available individual checks only; a prediction gap is separate from sustained mastery."
         ),
     )
+    product_views = []
+    for route in ui.product_routes(data):
+        product_views.append(
+            (
+                route,
+                ui.metrics(
+                    [
+                        ui.product_metric(
+                            engagement,
+                            route,
+                            "sessions.started",
+                            "Sessions started",
+                            "Selected period",
+                        ),
+                        ui.product_metric(
+                            engagement,
+                            route,
+                            "sessions.verifiedCompleted",
+                            "Verified complete",
+                            "Server-verified session outcome",
+                        ),
+                        ui.product_metric(
+                            engagement,
+                            route,
+                            "sessions.wallClockSeconds.median",
+                            "Median closed-session time",
+                            "Wall time, not active effort",
+                            seconds=True,
+                        ),
+                    ]
+                )
+                + ui.bars(
+                    "Session records",
+                    [
+                        ("Started", ui.product_value(engagement, "sessions.started", route)),
+                        (
+                            "Verified complete",
+                            ui.product_value(engagement, "sessions.verifiedCompleted", route),
+                        ),
+                        (
+                            "Without an end",
+                            ui.product_value(engagement, "sessions.missingEnd", route),
+                        ),
+                    ],
+                    note="Counts overlap. Missing ends are not confirmed abandonment.",
+                ),
+            )
+        )
+    focused_summary = ui.product_focus(product_views, key="engagement-summary")
     body += ui.workspace(
         [
             (
                 "engagement",
                 "Engagement",
                 "Session activity and recorded duration at a glance.",
-                summary
-                + charts
+                focused_summary
+                + ui.dialog("Compare products", summary + charts)
                 + ui.disclosure("Session, timing and journey details", engagement_sections(data)),
             ),
             (
@@ -627,8 +676,9 @@ def render(data: dict[str, Any], period: Period) -> str:
         + "</ul>",
     )
     return page(
+        navigation_scope=data.get("filters"),
         active="Learning and engagement",
-        title="Learning and engagement",
+        title="Learning experience",
         lede="What the engine observed, how support changed, and what happened afterwards.",
         body=body,
         period=period,

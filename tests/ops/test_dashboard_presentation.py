@@ -48,3 +48,23 @@ def test_a_single_observed_day_uses_a_comparison_instead_of_a_line():
     chart = ui.trend("Ready", ["2026-12-25"], [("Individual", [12])], "Recorded dates only")
     assert "<svg" not in chart and "25 Dec 2026" in chart
     assert 'class="bar-row"' in chart and "Recorded dates only" in chart
+
+
+def test_product_summary_preserves_missing_values_and_cohort_scope():
+    report = {"routes": [{"route": "individual", "count": 0}]}
+    assert ui.product_value(report, "count", "individual") == 0
+    assert ui.product_value(report, "count", "school") is None
+    assert ui.product_routes({"filters": {"route": "individual"}}) == ["individual"]
+    assert ui.product_routes({"filters": {"schoolId": "s"}})[0] == "school"
+    assert ui.product_routes({"filters": {"route": "unknown"}}, ("individual", "school")) == []
+
+
+def test_product_switches_are_separate_from_sections_with_native_fallback():
+    body = ui.product_focus([("individual", "A"), ("school", "B")], key="prep")
+    assert 'data-product-panel="prep-individual" data-product-route="individual" open' in body
+    assert 'data-product-panel="prep-school" data-product-route="school">' in body
+    assert "data-view=" not in body and "hidden" not in body
+    assert 'aria-label="Product view"' in body
+    currency = ui.product_focus([('USD"<>', "C")], key="cost", label="Currency view")
+    assert 'aria-label="Currency view"' in currency
+    assert "USD&quot;&lt;&gt;" in currency

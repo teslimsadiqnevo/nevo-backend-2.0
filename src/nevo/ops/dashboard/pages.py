@@ -389,46 +389,62 @@ def overview(data: Row, period: Period, sort: str, direction: str) -> str:
             title="Provider calls per day",
         ),
     )
-    spend_cards = "".join(
-        card(
-            f"Spend per day, {c}",
-            "Estimates from token and character counts.",
-            spend_chart(period, daily, c),
+    cost_count = len(costs) or 1
+    cost_views = [
+        (
+            currency,
+            card(
+                f"Spend per day, {currency}",
+                "Estimates from recorded usage; not a provider invoice.",
+                spend_chart(period, daily, currency),
+            ),
         )
-        for c in currencies_in(groups)
+        for currency in currencies_in(groups)
+    ]
+    cost_content = '<div class="tiles">' + "".join(tiles[:cost_count]) + "</div>"
+    cost_content += spend_note(groups)
+    cost_content += (
+        ui.product_focus(cost_views, key="media-currency", label="Currency view")
+        if cost_views
+        else ""
     )
-    body = export_links(period) + ui.workspace(
+    body = ui.workspace(
         [
             (
                 "overview",
                 "Overview",
-                "Spend, provider activity and cache reuse.",
-                f'<div class="tiles">{"".join(tiles)}</div>'
-                + comparison(data, period)
-                + spend_note(groups)
-                + charts
-                + (f'<div class="grid2">{spend_cards}</div>' if spend_cards else ""),
+                "Provider activity and asset reuse.",
+                '<div class="tiles">'
+                + "".join(tiles[cost_count : cost_count + 3])
+                + "</div>"
+                + charts,
             ),
+            ("costs", "Costs", "Currency estimates stay separate.", cost_content),
             (
                 "failures",
                 "Failures",
                 "Inspect the steps that need attention.",
                 card(
                     "Failures by step",
-                    "Worst first. YarnGPT runs on the free tier, so running out of "
-                    "credit (402) is expected.",
+                    "YarnGPT 402 limits are expected; other failures need inspection.",
                     failure_table(groups),
                 ),
             ),
             (
                 "records",
-                "Detailed records",
-                "Search and inspect the loaded usage groups.",
+                "Records",
+                "Search and inspect the loaded groups.",
                 card(
                     "Every record",
                     "Click a column to sort.",
                     all_records(groups, period, sort, direction),
                 ),
+            ),
+            (
+                "comparison",
+                "Previous period",
+                "Compare equal-length reporting windows.",
+                comparison(data, period),
             ),
         ]
     )
@@ -439,6 +455,7 @@ def overview(data: Row, period: Period, sort: str, direction: str) -> str:
         body=body,
         period=period,
         tracking_since=since(data),
+        toolbar_actions=export_links(period),
     )
 
 
@@ -480,7 +497,7 @@ def all_records(groups: list[Row], period: Period, sort: str, direction: str) ->
         if column:
             flip = "asc" if (sort == column and direction != "asc") else "desc"
             arrow = (" ↓" if direction != "asc" else " ↑") if sort == column else ""
-            href = escape(BASE + period.query(sort=column, dir=flip))
+            href = escape(BASE + period.query(sort=column, dir=flip) + "#records")
             head.append((f'<a href="{href}">{label}{arrow}</a>', numeric))
         else:
             head.append((label, numeric))
@@ -533,25 +550,47 @@ def images(data: Row, period: Period) -> str:
             "All spend divided by images written",
         ),
     ]
-    body = (
-        f'<div class="tiles">{"".join(tiles)}</div>'
-        + spend_note(groups)
-        + card(
-            "Image runs per day",
-            "One run is one lesson image, from prompt to saved file.",
-            runs_chart(period, data["daily"], "image", "Image runs per day"),
-        )
-        + card(
-            "Spend per day, USD",
-            "OpenAI image generation plus Anthropic review and safety checks.",
-            spend_chart(period, data["daily"], "USD", "image"),
-        )
-        + card(
-            "Each step",
-            "Every provider call an image needs, in order of volume. "
-            "Rate limits (429) mean OpenAI refused to take more requests at that moment.",
-            step_table(groups, audio=False),
-        )
+    body = ui.workspace(
+        [
+            (
+                "overview",
+                "Overview",
+                "Image activity in the selected period.",
+                '<div class="tiles">'
+                + "".join(tiles[:3])
+                + "</div>"
+                + spend_note(groups)
+                + card(
+                    "Image runs per day",
+                    "One run is one lesson image, from prompt to saved file.",
+                    runs_chart(period, data["daily"], "image", "Image runs per day"),
+                ),
+            ),
+            (
+                "costs",
+                "Costs",
+                "Estimates remain separate from provider invoices.",
+                '<div class="tiles">'
+                + tiles[3]
+                + "</div>"
+                + card(
+                    "Spend per day, USD",
+                    "OpenAI image generation plus Anthropic review and safety checks.",
+                    spend_chart(period, data["daily"], "USD", "image"),
+                ),
+            ),
+            (
+                "steps",
+                "Provider steps",
+                "Recorded calls, failures and limits.",
+                card(
+                    "Each step",
+                    "Every provider call an image needs, in order of volume. Rate limits "
+                    "(429) mean OpenAI refused to take more requests at that moment.",
+                    step_table(groups, audio=False),
+                ),
+            ),
+        ]
     )
     return page(
         active="Images",
@@ -590,30 +629,57 @@ def audio(data: Row, period: Period) -> str:
         ),
         tile("Out of credit", f"{out_of_credit:,}", "Calls YarnGPT refused with 402"),
     ]
-    body = (
-        f'<div class="tiles">{"".join(tiles)}</div>'
-        + '<p class="note">YarnGPT charges one credit per character (measured 17 Dec 2026). '
-        "Nevo is on the free tier, 5,000 credits a month per key, so refusals for running out "
-        "of credit are expected. Estimates use the Growth plan, ₦15,000 for 60,000 credits; "
-        "the plans and top-ups run from ₦200 to ₦500 per 1,000 characters.</p>"
-        + spend_note(groups)
-        + card(
-            "Narration runs per day",
-            "One run is one narrated passage.",
-            runs_chart(period, data["daily"], "audio", "Narration runs per day"),
-        )
-        + card(
-            "Characters voiced per day",
-            "What YarnGPT accepted to read aloud.",
-            stacked_bars(
-                dates, [Series("Characters", NAVY, chars)], title="Characters voiced per day"
+    body = ui.workspace(
+        [
+            (
+                "overview",
+                "Overview",
+                "Narration activity in the selected period.",
+                '<div class="tiles">'
+                + "".join(tiles[:3])
+                + "</div>"
+                + spend_note(groups)
+                + card(
+                    "Narration runs per day",
+                    "One run is one narrated passage.",
+                    runs_chart(period, data["daily"], "audio", "Narration runs per day"),
+                ),
             ),
-        )
-        + card(
-            "Each step",
-            "Every YarnGPT call a narration needs, in order of volume.",
-            step_table(groups, audio=True),
-        )
+            (
+                "credits",
+                "Credits & usage",
+                "Observed charges and credit limits.",
+                '<div class="tiles">'
+                + "".join(tiles[3:])
+                + "</div>"
+                + '<p class="note">YarnGPT charges one credit per character '
+                "(measured 17 Dec 2026). "
+                "Nevo is on the free tier, 5,000 credits a month per key, so credit-"
+                "limit refusals are expected. "
+                "Estimates use the Growth plan, ₦15,000 for 60,000 credits; plans and "
+                "top-ups range from "
+                "₦200 to ₦500 per 1,000 characters.</p>"
+                + card(
+                    "Characters voiced per day",
+                    "What YarnGPT accepted to read aloud.",
+                    stacked_bars(
+                        dates,
+                        [Series("Characters", NAVY, chars)],
+                        title="Characters voiced per day",
+                    ),
+                ),
+            ),
+            (
+                "steps",
+                "Provider steps",
+                "Recorded YarnGPT calls and responses.",
+                card(
+                    "Each step",
+                    "Every YarnGPT call a narration needs, in order of volume.",
+                    step_table(groups, audio=True),
+                ),
+            ),
+        ]
     )
     return page(
         active="Audio",
@@ -746,7 +812,7 @@ def health(details: dict[str, str], period: Period, evidence: Row | None = None)
 
 
 def export_links(period: Period) -> str:
-    links = " · ".join(
+    links = "".join(
         f'<a href="{escape(BASE + "/export/" + name + period.query())}">{label} CSV</a>'
         for name, label in (
             ("records", "Records"),
@@ -754,7 +820,7 @@ def export_links(period: Period) -> str:
             ("lessons", "Lessons"),
         )
     )
-    return f'<p class="note">Export this period: {links}</p>'
+    return ui.dialog("Export CSV", '<div class="export-links">' + links + "</div>", drawer=False)
 
 
 def comparison(data: Row, period: Period) -> str:
@@ -819,27 +885,23 @@ def lessons(data: Row, period: Period) -> str:
         ]
         for g in data.get("lessons", [])
     ]
-    body = (
-        export_links(period)
-        + card(
-            "Cost per lesson",
-            "Media events only. Deleted lessons retain their spend. "
-            "Unattributed events stay visible; currencies are kept separate.",
-            table(
-                [
-                    ("Lesson ID", False),
-                    ("Runs", True),
-                    ("Calls", True),
-                    ("Failures", True),
-                    ("Estimated cost", False),
-                    ("Unpriced accepted", True),
-                ],
-                rows,
-                "No lesson media recorded in this period.",
-            ),
-        )
-        + spend_note(data["groups"])
-    )
+    body = card(
+        "Cost per lesson",
+        "Media events only. Deleted lessons retain their spend. "
+        "Unattributed events stay visible; currencies are kept separate.",
+        table(
+            [
+                ("Lesson ID", False),
+                ("Runs", True),
+                ("Calls", True),
+                ("Failures", True),
+                ("Estimated cost", False),
+                ("Unpriced accepted", True),
+            ],
+            rows,
+            "No lesson media recorded in this period.",
+        ),
+    ) + spend_note(data["groups"])
     return page(
         active="Lesson costs",
         title="Lesson costs",
@@ -847,6 +909,7 @@ def lessons(data: Row, period: Period) -> str:
         body=body,
         period=period,
         tracking_since=since(data),
+        toolbar_actions=export_links(period),
     )
 
 

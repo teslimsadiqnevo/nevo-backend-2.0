@@ -38,7 +38,7 @@ def test_expected_credit_exhaustion_does_not_trigger_an_incident():
     page = pages.health(
         {"status": "ok", "lessonAudioLastCall": "unknown"}, PERIOD, evidence(http_status=402)
     )
-    attention = page.split('<div id="attention">')[1].split("</div>")[0]
+    attention = page.split('data-view="attention"')[1].split('id="services"')[0]
     assert "last run failed" not in attention
     assert "No flagged checks" in page
     assert "Expected limit" in page
@@ -111,3 +111,38 @@ async def test_shared_evidence_fails_closed_without_leaking_connection_secrets()
     engine.connect.return_value.__aenter__ = AsyncMock(side_effect=RuntimeError("password=secret"))
     result = await snapshot(engine)
     assert result == {"state": "unavailable", "error": "RuntimeError"}
+
+
+def test_health_prioritises_three_checks_and_retains_the_complete_alert_list():
+    body = pages.health(
+        {
+            "status": "failing",
+            "schema": "unreachable",
+            "ai": "missing",
+            "email": "missing",
+            "media": "missing",
+        },
+        PERIOD,
+        evidence(),
+    )
+    import re
+
+    count = int(re.search(r"Showing 3 of (\d+) flagged checks", body).group(1))
+    assert count > 3
+    section = body.split('data-view="attention"')[1].split('id="services"')[0]
+    lists = re.findall(r'<ul class="attention-list">(.*?)</ul>', section, re.S)
+    assert len(lists) == 2
+    assert lists[0].count("<li>") == 3
+    assert lists[1].count("<li>") == count
+    assert f"All {count} flagged checks" in section
+    assert 'data-ui-dialog="drawer"' in section
+    assert 'data-view="services"' in body and 'data-view="guide"' in body
+
+
+def test_critical_service_groups_open_even_when_earlier_groups_are_absent():
+    import re
+
+    body = pages.health({"ai": "configured", "deferredMediaWorker": "failing"}, PERIOD, evidence())
+    groups = re.findall(r'<details class="detail-card"([^>]*)><summary>(.*?)</summary>', body, re.S)
+    workers = next(attributes for attributes, title in groups if "Workers" in title)
+    assert "open" in workers

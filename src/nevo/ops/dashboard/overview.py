@@ -278,6 +278,7 @@ def render(data: dict[str, Any], period: Period) -> str:
         "System health</a></div>"
     )
     return page(
+        navigation_scope=data.get("filters"),
         active="Operations overview",
         title="Overview",
         lede="Delivery, access and learning at a glance.",

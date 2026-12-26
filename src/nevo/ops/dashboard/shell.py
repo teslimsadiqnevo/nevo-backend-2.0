@@ -352,7 +352,7 @@ def icon(paths: str) -> str:
     return f'<svg viewBox="0 0 24 24" aria-hidden="true">{paths}</svg>'
 
 
-def period_bar(period: Period, path: str) -> str:
+def period_bar(period: Period, path: str, actions: str = "") -> str:
     today_last = period.last
     chips = []
     for days in PRESETS:
@@ -361,14 +361,17 @@ def period_bar(period: Period, path: str) -> str:
         href = BASE + path + Period(first, today_last).query()
         chips.append(f'<a href="{escape(href)}" aria-current="{current}">{days} days</a>')
     return (
-        '<div class="period">'
-        f'<div class="chips" aria-label="Period">{"".join(chips)}</div>'
+        '<div class="period report-filter-bar">'
+        f'<strong class="period-label">{escape(period.label())} · UTC</strong>'
+        '<div class="filter-actions"><details class="filter-'
+        'drawer"><summary>Change filters</summary>'
         f'<form method="get" action="{escape(BASE + path)}">'
-        f'<label>From <input type="date" name="from" value="{period.first.isoformat()}" '
-        "required></label>"
-        f'<label>to <input type="date" name="until" value="{period.last.isoformat()}" '
-        "required></label>"
-        '<button type="submit">Show</button></form></div>'
+        '<label>From<input type="date" name="from" '
+        f'value="{period.first.isoformat()}" required></label>'
+        '<label>Until<input type="date" name="until" '
+        f'value="{period.last.isoformat()}" required></label>'
+        f'<div class="chips date-presets" aria-label="Period">{"".join(chips)}</div>'
+        '<button type="submit">Apply filters</button></form></details>' + actions + "</div></div>"
     )
 
 
@@ -381,6 +384,8 @@ def page(
     period: Period | None,
     tracking_since: str | None = None,
     show_period: bool = True,
+    toolbar_actions: str = "",
+    navigation_scope: dict[str, object] | None = None,
 ) -> str:
     pages = {label: (path, paths) for label, path, paths in PAGES}
     groups = []
@@ -397,7 +402,26 @@ def page(
         links = []
         for label in labels:
             path, paths = pages[label]
-            href = BASE + path + (period.query() if period else "")
+            scoped_pages = {
+                "Operations overview",
+                "Learning outcomes",
+                "Learning and engagement",
+                "Product operations",
+                "Money and obligations",
+                "Term report",
+            }
+            scope = (
+                {
+                    key: str(value)
+                    for key, value in (navigation_scope or {}).items()
+                    if key in {"route", "schoolId", "classId"}
+                    and value is not None
+                    and value != "all"
+                }
+                if label in scoped_pages
+                else {}
+            )
+            href = BASE + path + (period.query(**scope) if period else "")
             current = ' aria-current="page"' if label == active else ""
             if label != active and label == family:
                 current += ' data-active-section="true"'
@@ -421,7 +445,7 @@ def page(
         '<div class="report-library-groups">' + "".join(groups[1:]) + "</div></details>"
     )
     path = next(path for label, path, _ in PAGES if label == active)
-    bar = period_bar(period, path) if period and show_period else ""
+    bar = period_bar(period, path, toolbar_actions) if period and show_period else ""
     since = f"<div>Tracking since {escape(tracking_since)}</div>" if tracking_since else ""
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

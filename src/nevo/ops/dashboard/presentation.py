@@ -260,3 +260,75 @@ def workspace(views: Sequence[tuple[str, str, str, str]]) -> str:
 
 def observation_note(text: str) -> str:
     return f'<p class="observation-note">{escape(text)}</p>'
+
+
+def product_routes(
+    data: dict[str, Any], supported: Sequence[str] = ("individual", "school", "unknown")
+) -> list[str]:
+    """Display scopes only; never compute a combined product population."""
+    filters = data.get("filters") or {}
+    selected = filters.get("route", "all")
+    if selected != "all":
+        return [selected] if selected in supported else []
+    routes = list(supported)
+    if (filters.get("schoolId") or filters.get("classId")) and "school" in routes:
+        routes.remove("school")
+        routes.insert(0, "school")
+    return routes
+
+
+def product_value(report: dict[str, Any], path: str, route: str) -> Any:
+    routes = report.get("routes") or []
+    if isinstance(routes, dict):
+        return get(routes.get(route), path)
+    return get(next((row for row in routes if row.get("route") == route), None), path)
+
+
+def product_metric(
+    report: dict[str, Any],
+    route: str,
+    path: str,
+    label: str,
+    detail: str = "",
+    *,
+    seconds: bool = False,
+) -> str:
+    return metric(
+        label,
+        [(ROUTES.get(route, route), product_value(report, path, route))],
+        detail,
+        seconds=seconds,
+    )
+
+
+def product_focus(
+    views: Sequence[tuple[str, str]], *, key: str, label: str = "Product view"
+) -> str:
+    """Independent product tabs can live inside a report section without changing its URL."""
+    links, panels = [], []
+    for index, (route, content) in enumerate(views):
+        identifier = escape(f"{key}-{route}")
+        item_label = escape(ROUTES.get(route, route))
+        links.append(f'<a href="#{identifier}" data-product-link="{identifier}">{item_label}</a>')
+        panels.append(
+            f'<details id="{identifier}" data-product-panel="{identifier}" '
+            f'data-product-route="{escape(route)}"'
+            + (" open" if index == 0 else "")
+            + f"><summary>{item_label}</summary><div>{content}</div></details>"
+        )
+    return (
+        '<div class="product-focus" data-product-focus>'
+        f'<nav class="product-nav" aria-label="{escape(label)}">'
+        + "".join(links)
+        + "</nav>"
+        + "".join(panels)
+        + "</div>"
+    )
+
+
+def dialog(title: str, body: str, *, drawer: bool = True) -> str:
+    mode = "drawer" if drawer else "modal"
+    return (
+        f'<details class="supporting-dialog" data-ui-dialog="{mode}">'
+        f"<summary>{escape(title)}</summary><div>{body}</div></details>"
+    )

@@ -504,3 +504,88 @@ h1 { font-size: 30px; }
   .overview-product-focus .metric-number { grid-column: 2; grid-row: 1 / 3; align-self: center; font-size: 28px; }
   .overview-product-focus .metric-caption { grid-column: 1; margin-top: 3px; font-size: 11px; }
 }
+/* Shared report summaries, supporting actions and diagnostic sections. */
+.product-nav { display: flex; gap: 6px; width: max-content; max-width: 100%; overflow-x: auto; margin: 0 0 28px; padding: 4px; border-radius: 7px; background: #e8edf5; }
+.product-nav a { padding: 8px 18px; border-radius: 5px; font-size: 13px; color: var(--ops-muted); white-space: nowrap; text-decoration: none; }
+.product-nav a[aria-selected=true] { background: #fff; color: var(--ops-ink); font-weight: 600; box-shadow: 0 1px 4px #20273b12; }
+.product-nav:has(> a:only-child) { display: none; }
+.product-focus > details > summary { font-size: 15px; padding: 14px 0; }
+.product-focus-enhanced > details > summary { display: none; }
+.product-focus .metric-grid { grid-template-columns: repeat(3,minmax(0,1fr)); margin-bottom: 30px; }
+.product-focus .metric-card { padding: 25px 28px; }
+.product-focus .metric-card h2 { min-height: 32px; font-size: 13px; }
+.product-focus .metric-number { font-size: 32px; }
+.product-focus .metric-scope { display: none; }
+.product-focus .chart-card { padding: 28px; margin-bottom: 26px; }
+.supporting-dialog { margin: 0 0 24px; }
+.supporting-dialog > summary { list-style: none; font-size: 13px; padding: 8px 0; }
+.supporting-dialog > summary::-webkit-details-marker { display: none; }
+.supporting-dialog.dialog-trigger { display: inline-block; margin: 0 20px 24px 0; }
+.supporting-dialog .panel-button { border-color: transparent; background: transparent; color: var(--ops-muted); font-size: 12px; padding: 5px 0; }
+.supporting-dialog .panel-button:hover { color: var(--ops-ink); text-decoration: underline; }
+.filter-actions .supporting-dialog, .capture-actions .supporting-dialog { margin: 0; }
+.filter-actions .supporting-dialog .panel-button, .capture-actions .supporting-dialog .panel-button { border: 1px solid #b9c4d6; padding: 8px 12px; font-size: 13px; color: var(--ops-ink); background: #fff; }
+.period.report-filter-bar { margin: 24px 0 0; }
+.period-label { font-size: 13px; font-weight: 550; }
+.dialog-body .date-presets { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; background: transparent; }
+.date-presets a { padding: 7px 10px; border: 1px solid var(--ops-border); border-radius: 4px; font-size: 12px; text-decoration: none; }
+.date-presets a[aria-current=true] { background: #eaf0f8; color: var(--ops-ink); }
+.tiles:has(> .tile:only-child) { grid-template-columns: 1fr; }
+.tiles:has(> .tile:nth-child(2):last-child) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.tiles:has(> .tile:nth-child(3):last-child) { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.health-assessment { padding: 0 0 24px; }
+.health-assessment h2 { font-size: 24px; margin: 0 0 8px; }
+.health-assessment p { font-size: 13px; color: var(--ops-muted); margin: 0; line-height: 1.7; }
+.health-assessment.critical h2, .health-assessment.warning h2 { color: #945a1b; }
+.health-view .metric-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.health-view .metric-card { padding: 25px 28px; }
+.health-view .metric-card h2 { font-size: 13px; }
+.health-view .metric-number { font-size: 32px; }
+.health-view .metric-scope { display: none; }
+.health-view .health-toolbar { margin-bottom: 28px; }
+.health-toolbar > span { font-size: 13px; }
+.health-view .view-intro { margin-bottom: 22px; }
+.health-view #attention > .view-content > .card { margin-bottom: 24px; }
+.health-view .attention-list li { padding: 18px 0; }
+.health-view #services .detail-card { margin-bottom: 14px; }
+.health-view #services .detail-card[open] { padding-bottom: 0; }
+.health-view .detail-card > summary { padding: 20px 0; }
+.health-view #identity .tile .v { font-size: 20px; overflow-wrap: anywhere; }
+.diagnostic-steps { margin: 8px 0; max-width: 85ch; }
+.diagnostic-steps dt { font-size: 13px; font-weight: 600; color: var(--ops-ink); margin: 18px 0 6px; }
+.diagnostic-steps dd { font-size: 14px; color: var(--ops-muted); line-height: 1.75; margin: 0; }
+.capture-toolbar { align-items: center; margin-bottom: 26px; }
+.capture-source-list { border: 1px solid var(--ops-border); border-radius: 7px; background: #fff; overflow: hidden; margin: 0 0 26px; }
+.capture-source-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 20px 24px; border-bottom: 1px solid var(--ops-border); font-size: 14px; color: var(--ops-ink); text-decoration: none; }
+.capture-source-row:last-child { border-bottom: 0; }
+.capture-source-row:hover { background: #f1f5fb; }
+form.stack { max-width: 900px; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 22px; }
+form.stack label { font-size: 13px; }
+form.stack > div:last-child { align-self: end; }
+@media(max-width:900px) {
+  .product-nav a { padding: 8px 12px; font-size: 12px; }
+  .product-focus .metric-card, .health-view .metric-card { padding: 22px 18px; }
+  .product-focus .metric-number { font-size: 28px; }
+}
+@media(max-width:760px) {
+  .product-focus .metric-grid, .health-view .metric-grid { grid-template-columns: 1fr; }
+  .product-focus .metric-card, .health-view .metric-card { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; border: 0; border-bottom: 1px solid var(--ops-border); padding: 20px; }
+  .product-focus .metric-card:last-child, .health-view .metric-card:last-child { border: 0; }
+  .product-focus .metric-card h2, .health-view .metric-card h2 { grid-column: 1; grid-row: 1; margin: 0; min-height: 0; align-self: center; }
+  .product-focus .metric-number, .health-view .metric-number { grid-column: 2; grid-row: 1 / 3; align-self: center; font-size: 28px; }
+  .product-focus .metric-caption, .health-view .metric-caption { grid-column: 1; margin-top: 3px; font-size: 11px; }
+  .product-focus .chart-card { padding: 24px 20px; }
+  .tiles:has(> .tile:nth-child(3):last-child) { grid-template-columns: 1fr; }
+  .health-view .attention-list li { display: grid; gap: 10px; }
+  .health-view .attention-list .status { justify-self: start; min-width: auto; }
+  .capture-source-row { padding: 18px; gap: 12px; }
+}
+@media(max-width:600px) {
+  form.stack { grid-template-columns: 1fr; }
+  .period-label { font-size: 12px; }
+  .health-toolbar > span { font-size: 12px; }
+  .health-view .health-toolbar { gap: 14px; }
+}
+.detail-card.dialog-trigger .panel-button { border-color: transparent; background: transparent; color: var(--ops-muted); font-size: 12px; padding: 5px 0; }
+.detail-card.dialog-trigger .panel-button:hover { text-decoration: underline; color: var(--ops-ink); }
+.health-toolbar .panel-button { text-decoration: none; }

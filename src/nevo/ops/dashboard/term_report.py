@@ -168,12 +168,8 @@ def render(data: dict[str, Any], period: Period) -> str:
     )
     if data.get("validationDataset"):
         body = (
-            card(
-                "Validation sample",
-                "Generated local benchmark data, not production.",
-                "",
-            )
-            + body
+            '<p class="sample-notice">Validation sample: generated local benchmark '
+            "data, not production.</p>" + body
         )
     source_rows = []
     for source in data.get("sources", []):
@@ -187,30 +183,30 @@ def render(data: dict[str, Any], period: Period) -> str:
             ]
         )
     artifact = json.dumps(data, ensure_ascii=False, sort_keys=True, indent=2)
+    captured_downloads = _download(
+        artifact, "application/json", f"nevo-term-{capture_id}.json", "Save captured JSON"
+    ) + _download(
+        markdown_report(data),
+        "text/markdown",
+        f"nevo-term-{capture_id}.md",
+        "Save captured Markdown",
+    )
     body += (
         '<div class="capture-toolbar"><span>Captured '
         + _timestamp(data.get("generatedAt"))
         + '</span><div class="capture-actions">'
-    )
-    body += (
-        _download(
-            artifact, "application/json", f"nevo-term-{capture_id}.json", "Save captured JSON"
-        )
-        + " · "
-    )
-    body += (
-        _download(
-            markdown_report(data),
-            "text/markdown",
-            f"nevo-term-{capture_id}.md",
-            "Save captured Markdown",
+        + ui.dialog(
+            "Save capture",
+            '<div class="export-links">' + captured_downloads + "</div>",
+            drawer=False,
         )
         + "</div></div>"
     )
     sources = {source["key"]: source for source in data.get("sources", [])}
 
     def payload(key: str) -> dict[str, Any]:
-        return sources.get(key, {}).get("data") or {}
+        source = sources.get(key) or {}
+        return (source.get("data") or {}) if source.get("status") == "available" else {}
 
     summary = ui.metrics(
         [
@@ -245,6 +241,39 @@ def render(data: dict[str, Any], period: Period) -> str:
             ),
         ]
     )
+    product_views = []
+    for route in ui.product_routes(data):
+        product_views.append(
+            (
+                route,
+                ui.metrics(
+                    [
+                        ui.product_metric(
+                            payload("outcomes").get("mastery") or {},
+                            route,
+                            "movement.newlyReached",
+                            "Reached transitions",
+                            "Captured period",
+                        ),
+                        ui.product_metric(
+                            payload("learningExperience").get("engagement") or {},
+                            route,
+                            "sessions.started",
+                            "Sessions started",
+                            "Captured period",
+                        ),
+                        ui.product_metric(
+                            payload("productOperations").get("pipelineAccounts") or {},
+                            route,
+                            "pipeline.period.readyRuns",
+                            "Ready preparation runs",
+                            "Captured period",
+                        ),
+                    ]
+                ),
+            )
+        )
+    focused_summary = ui.product_focus(product_views, key="capture-summary")
     cards = []
     descriptions = {
         "outcomes": "Mastery, movement, review follow-up and school assessments.",
@@ -255,25 +284,22 @@ def render(data: dict[str, Any], period: Period) -> str:
     for key, source in sources.items():
         loaded = source.get("status") == "available"
         cards.append(
-            '<article class="source-card"><span class="source-state'
+            '<a class="capture-source-row" href="#capture-' + escape(key) + '">'
+            "<span>" + escape(str(source.get("label", "Source"))) + "</span>"
+            '<span class="source-state'
             + ("" if loaded else " unavailable")
             + '">'
             + ("Loaded" if loaded else "Unavailable")
-            + "</span><h2>"
-            + escape(str(source.get("label", "Source")))
-            + "</h2><p>"
-            + escape(descriptions.get(key, "Captured aggregate evidence."))
-            + '</p><a href="#capture-'
-            + escape(key)
-            + '">Explore captured evidence →</a></article>'
+            + "</span></a>"
         )
     overview = (
         '<div class="report-summary">'
         + assessment
         + ". Missing and withheld values remain unknown; "
         "this is not a complete historical snapshot.</div>"
-        + summary
-        + '<div class="source-card-grid">'
+        + focused_summary
+        + ui.dialog("All captured summary signals", summary)
+        + '<div class="capture-source-list">'
         + "".join(cards)
         + "</div>"
     )
@@ -374,8 +400,9 @@ def render(data: dict[str, Any], period: Period) -> str:
     )
     body += ui.disclosure("Interpretation and archive limits", _list(data.get("limitations", [])))
     return page(
+        navigation_scope=data.get("filters"),
         active="Term report",
-        title="Integrated term report",
+        title="Term report",
         lede="Learning, teaching, operations, money and obligations "
         "from one captured set of aggregate reports.",
         body=body,

@@ -592,13 +592,114 @@ def render(data: dict[str, Any], period: Period) -> str:
         [(str(row.get("mode", "Unknown")), row.get("paidMonths")) for row in payments],
         note="Test and live records remain separate. This is a record count, not revenue.",
     )
+    product_views = []
+    for route in ui.product_routes(data, ("individual", "school")):
+        if route == "individual":
+            product_views.append(
+                (
+                    route,
+                    ui.metrics(
+                        [
+                            ui.metric(
+                                "Active paid-period learners",
+                                [
+                                    (
+                                        "Individual",
+                                        ui.get(individual, "entitlements.activePaidLearners"),
+                                    )
+                                ],
+                                "Current snapshot",
+                            ),
+                            ui.metric(
+                                "Lapsed paid-period learners",
+                                [
+                                    (
+                                        "Individual",
+                                        ui.get(individual, "entitlements.lapsedPaidLearners"),
+                                    )
+                                ],
+                                "Current snapshot",
+                            ),
+                            ui.metric(
+                                "Queued-only learners",
+                                [
+                                    (
+                                        "Individual",
+                                        ui.get(individual, "entitlements.queuedOnlyLearners"),
+                                    )
+                                ],
+                                "Current snapshot",
+                            ),
+                        ]
+                    )
+                    + ui.bars(
+                        "Individual entitlement now",
+                        [
+                            ("Active", ui.get(individual, "entitlements.activePaidLearners")),
+                            ("Lapsed", ui.get(individual, "entitlements.lapsedPaidLearners")),
+                            ("Queued only", ui.get(individual, "entitlements.queuedOnlyLearners")),
+                        ],
+                        note=(
+                            "Runtime period rules can include stored test purchases. "
+                            "Entitlement is not revenue."
+                        ),
+                    ),
+                )
+            )
+        else:
+            product_views.append(
+                (
+                    route,
+                    ui.metrics(
+                        [
+                            ui.metric(
+                                "Invoices issued",
+                                [("School", ui.get(school, "invoices.period.raisedInvoices"))],
+                                "Selected period",
+                            ),
+                            ui.metric(
+                                "Outstanding invoices",
+                                [
+                                    (
+                                        "School",
+                                        ui.get(school, "invoices.current.outstandingInvoices"),
+                                    )
+                                ],
+                                "Current snapshot",
+                            ),
+                            ui.metric(
+                                "Overdue by date",
+                                [
+                                    (
+                                        "School",
+                                        ui.get(school, "invoices.current.overdueByDateInvoices"),
+                                    )
+                                ],
+                                "Current snapshot",
+                            ),
+                        ]
+                    )
+                    + ui.bars(
+                        "School invoice state now",
+                        [
+                            ("Paid", ui.get(school, "invoices.current.paidInvoices")),
+                            ("Outstanding", ui.get(school, "invoices.current.outstandingInvoices")),
+                        ],
+                        note=(
+                            "Current invoice categories. Settlement and historical payment mode "
+                            "are separate."
+                        ),
+                    ),
+                )
+            )
+    focused_overview = ui.product_focus(product_views, key="billing-summary")
     body += ui.workspace(
         [
             (
                 "overview",
                 "Overview",
                 "Money records and entitlement are separate measures.",
-                summary + overview_charts,
+                focused_overview + ui.dialog("Compare products", summary + overview_charts),
             ),
             (
                 "school",
@@ -644,8 +745,9 @@ def render(data: dict[str, Any], period: Period) -> str:
         + "</ul>",
     )
     return page(
+        navigation_scope=data.get("filters"),
         active="Money and obligations",
-        title="Money and obligations",
+        title="Billing & rights",
         lede="Separate recorded money, current entitlement, erasure and unresolved obligations.",
         body=body,
         period=period,

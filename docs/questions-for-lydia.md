@@ -8,7 +8,6 @@ her ruling and the date, and build it.
 |---|-----|--------------|---------------|-------|
 | 5 | Share feedback, teacher lines | Six messages teachers read end "use Share feedback in the sidebar" (a lesson that could not be prepared, a picture or file held back by the safety check). Under the 19 Dec rule a line names the control and its screen, but in the teacher app Share feedback is on every screen. Should they end "use Share feedback" alone, or name somewhere specific? | Words a teacher reads, and her rule. | 19 Dec |
 | 10 | Handover 9 | Of the failures that reach nobody (error screens, pictures/narration not made, safety holds, Ask Nevo down, card payment failed, notification email undelivered), should any email support so its line may say so? | Which failures we promise to act on. | 19 Dec |
-| 28 | How long the deletion receipts are kept | Nothing is set, so a receipt that a learner's data was deleted is kept for good. It holds a scrambled reference, the school, the dates and how many records of each kind went; no name and no learning record. How long should we keep them? | The data retention page states it. | 26 Dec |
 
 
 
@@ -16,7 +15,8 @@ her ruling and the date, and build it.
 
 | # | Ask | Ruling | Date |
 |---|-----|--------|------|
-| 24, 25 | Waitlist, opening day (S187): when and who | Monday 4 January 2027, in the evening, while the product is ready; she says if that changes. Not to anyone who already has an account. Yes to the first waitlist, once each. | 26 Dec |
+| 28 | How long the deletion receipts are kept | 24 months from the date each is made, then deleted. Held as `RECEIPT_MONTHS`. | 26 Dec |
+| 24, 25 | Waitlist, opening day (S187): when and who | Monday 4 January 2027, 6pm Lagos, but never by itself: one of us sends it on the day, when she says so and the product is confirmed up. Not to anyone who already has an account. Yes to the first waitlist, once each. | 26 Dec |
 | 26 | Cross-border request email | Section 1.1 of document 07, word for word, with a link to the provider page beneath it. Never a shorter list of countries. Held as `cross_border.WHERE`. | 26 Dec |
 | 29 | OpenAI's region | Global, not pinned to a region: it is chosen only when a project is made and only by eligible organisations. Confirmed, so the provider list comes off draft. | 26 Dec |
 | 21 | Photo route: a photo the safety check stops, the words | "Let's do this another way." then "Nevo can't use this photo. Type your working instead." Nevo did read it, so it is never called unreadable, and neither line may invite a retake. | 26 Dec |

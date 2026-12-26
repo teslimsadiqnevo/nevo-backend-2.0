@@ -15,11 +15,13 @@ class RetentionSweepResult:
     anonymised: int
     chats_removed: int = 0
     failed: int = 0
+    receipts_removed: int = 0
 
     def summary(self) -> str:
         return (
             f"anonymised {self.anonymised} of {self.scanned} expired student "
-            f"records, removed {self.chats_removed} expired chats; "
+            f"records, removed {self.chats_removed} expired chats and "
+            f"{self.receipts_removed} deletion records past 24 months; "
             f"{self.failed} purges require retry"
         )
 
@@ -67,11 +69,13 @@ class RetentionService:
                 # A partial deletion is retryable, never reported as completed.
                 await self._repository.mark_purge_retry(student_id)
         chats_removed = await self._sweep_chats(current_time)
+        receipts_removed = await self._repository.expire_receipts(current_time)
         return RetentionSweepResult(
             scanned=len(wanted),
             anonymised=anonymised,
             chats_removed=chats_removed,
             failed=failed,
+            receipts_removed=receipts_removed,
         )
 
     async def _purge(self, student_id: UUID, now):

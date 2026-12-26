@@ -239,3 +239,48 @@ def test_real_purge_is_isolated_retryable_and_cannot_be_recreated(fail_first):
         await engine.dispose()
 
     asyncio.run(scenario())
+
+
+def test_a_finished_receipt_goes_after_24_months_and_an_unfinished_one_stays():
+    """Lydia, 26 Dec: kept 24 months from the date the record is made."""
+
+    async def scenario():
+        parsed = make_url(URL)
+        assert parsed.host in {"127.0.0.1", "localhost"}
+        assert parsed.database == "nevo_adaptation_tests"
+        engine = create_async_engine(URL, poolclass=NullPool)
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        now = datetime(2029, 1, 15, 12, tzinfo=UTC)
+        made = {
+            "due": (datetime(2027, 1, 15, 12, tzinfo=UTC), "completed"),
+            "a minute short": (datetime(2027, 1, 15, 12, 1, tzinfo=UTC), "completed"),
+            "unfinished": (datetime(2026, 1, 1, tzinfo=UTC), "retry"),
+        }
+        digests = {name: uuid4().hex for name in made}
+        async with sessions.begin() as session:
+            session.add_all(
+                LearnerPurgeReceipt(subject_digest=digests[name], status=status, created_at=at)
+                for name, (at, status) in made.items()
+            )
+        try:
+            result = await RetentionService(sessions).sweep(now=now, batch_size=0)
+            assert result.receipts_removed >= 1
+            async with sessions() as session:
+                left = set(
+                    await session.scalars(
+                        select(LearnerPurgeReceipt.subject_digest).where(
+                            LearnerPurgeReceipt.subject_digest.in_(digests.values())
+                        )
+                    )
+                )
+            assert left == {digests["a minute short"], digests["unfinished"]}
+        finally:
+            async with sessions.begin() as session:
+                await session.execute(
+                    delete(LearnerPurgeReceipt).where(
+                        LearnerPurgeReceipt.subject_digest.in_(digests.values())
+                    )
+                )
+            await engine.dispose()
+
+    asyncio.run(scenario())

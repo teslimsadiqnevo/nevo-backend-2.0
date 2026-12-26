@@ -1,24 +1,22 @@
 """S187: the opening email goes once to each waitlist address, in Lydia's words."""
 
 import asyncio
-from datetime import UTC, date, datetime, timedelta
+import inspect
+from datetime import UTC, date, datetime
 
 import httpx
 import pytest
 from sqlalchemy import select, update
 
 from nevo.db.models.me import MeContactRequest
-from nevo.me import waitlist_opening
 from nevo.me.waitlist_opening import (
-    CLOSES,
-    OPENS,
     PARAGRAPHS,
     SUBJECT,
-    send_on_opening_evening,
     send_opening_email,
     waiting,
 )
 from nevo.notifications.email import EmailDeliveryUnavailableError
+from nevo.ops.scheduled_jobs import build_scheduled_jobs
 from tests.integration.test_me_identity import URL, _address, _register, me  # noqa: F401
 
 pytestmark = [
@@ -120,22 +118,9 @@ def test_someone_who_already_has_an_account_is_left_out(me):  # noqa: F811
     assert [item["to"] for item in mailer.sent] == [has_none]
 
 
-def test_the_job_sends_only_on_the_opening_evening(me, monkeypatch):  # noqa: F811
-    _, mailer, sessions = me
-    monkeypatch.setattr(waitlist_opening, "PAUSE_SECONDS", 0)
-    email = _address()
-    _only(sessions, ("waitlist", email))
-    # Monday 4 January 2027, six in the evening in Lagos (an hour ahead of UTC).
-    assert (OPENS + timedelta(hours=1)).strftime("%A %d %B %Y %H:%M") == (
-        "Monday 04 January 2027 18:00"
-    )
+def test_nothing_sends_it_by_itself():
+    """Lydia, 26 Dec: one of us releases it on the day, once the product is up."""
+    source = inspect.getsource(build_scheduled_jobs)
 
-    def run(now):
-        return asyncio.run(send_on_opening_evening(sessions, mailer, now=now))
-
-    for early_or_late in (datetime.now(UTC), OPENS - timedelta(minutes=1), CLOSES):
-        assert run(early_or_late) == "not the opening evening"
-    assert mailer.sent == []
-    assert run(OPENS) == "opening email: sent 1, refused 0, no answer 0"
-    assert run(OPENS + timedelta(minutes=15)) == "opening email: sent 0, refused 0, no answer 0"
-    assert [item["to"] for item in mailer.sent] == [email]
+    assert "me.waitlist_digest" in source
+    assert "waitlist_opening" not in source

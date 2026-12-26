@@ -13,6 +13,9 @@ from nevo.domain.accounts.vocabulary import UserRole
 from nevo.domain.ask_nevo.vocabulary import AskNevoRole
 from nevo.retention.purge import clear_identity, delete_learner_records
 
+#: Lydia, 26 Dec: long enough that an audit in any year can see the year before.
+RECEIPT_MONTHS = 24
+
 
 class SqlAlchemyRetentionRepository:
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
@@ -163,3 +166,20 @@ class SqlAlchemyRetentionRepository:
             if expired:
                 await session.execute(delete(AskNevoThread).where(AskNevoThread.id.in_(expired)))
         return len(expired)
+
+    async def expire_receipts(self, now: datetime) -> int:
+        """Delete each proof of a finished erasure RECEIPT_MONTHS after it was made.
+
+        One still pending or being retried stays: that erasure is not done, so
+        it is work owed rather than proof of anything.
+        """
+        async with self._sessions.begin() as session:
+            expired = await session.scalars(
+                delete(LearnerPurgeReceipt)
+                .where(
+                    LearnerPurgeReceipt.status == "completed",
+                    LearnerPurgeReceipt.created_at <= now - func.make_interval(0, RECEIPT_MONTHS),
+                )
+                .returning(LearnerPurgeReceipt.id)
+            )
+            return len(expired.all())

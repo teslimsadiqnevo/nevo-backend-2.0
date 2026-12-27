@@ -125,7 +125,6 @@ class MemoryConsentRepository:
         #: The parent's own spelling of their name, which the real repository
         #: keeps in preference to the school's. SCRUM-189.
         parent_name: str | None = None,
-        notice_version: str | None = None,
     ) -> ParentConsentCompletion | None:
         draft = self.requests.get(token_digest)
         if draft is None or token_digest in self.completed_tokens:

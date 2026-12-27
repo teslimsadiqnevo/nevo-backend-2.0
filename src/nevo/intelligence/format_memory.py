@@ -41,7 +41,10 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-FORMATS = ("text", "audio", "visual", "interactive")
+#: What a learner's lessons can open in. An activity is not one: no section
+#: offers a choice of it, so a learner moved to it would open every section on
+#: reading, Listen included (S180).
+FORMATS = ("text", "audio", "visual")
 #: How far back a learner's answers are read, at most.
 READ_LIMIT = 1000
 #: A section left for less than this is a pause: the bell went, or they come
@@ -116,13 +119,52 @@ def starting_format(baseline: Mapping[str, Any] | None) -> str:
     return "audio" if used else "text"
 
 
-def section_format(delivery: Mapping[str, Any], segment_id: UUID | str | None) -> str:
-    """The format a section was in when its check was answered."""
+def section_format(
+    delivery: Mapping[str, Any],
+    segment_id: UUID | str | None,
+    offered: Iterable[str] | None = None,
+) -> str | None:
+    """The format a section was in when its check was answered.
+
+    ``offered`` is what the section can be taken in. One without the opening
+    format opened on reading, so it counts for reading (S180). One worked
+    through as an activity or a calculation was in none of the formats, and
+    counts for none.
+    """
     chosen = ((delivery.get("segmentChoices") or {}).get(str(segment_id)) or {}).get("modality")
     if chosen in FORMATS:
         return str(chosen)
+    modes = None if offered is None else set(offered)
+    if chosen or (modes and modes.isdisjoint(FORMATS)):
+        return None
     opening = delivery.get("openingFormat")
-    return str(opening) if opening in FORMATS else "text"
+    if opening in FORMATS and (modes is None or opening in modes):
+        return str(opening)
+    return "text"
+
+
+async def _offered(
+    session: AsyncSession, segment_ids: Iterable[UUID | str]
+) -> dict[str, list[str]]:
+    """What each section can be taken in, by section id."""
+    from nevo.api.lesson_contracts import student_modalities
+    from nevo.db.models.content import LessonSegment
+
+    wanted = {UUID(str(item)) for item in segment_ids}
+    if not wanted:
+        return {}
+    rows = await session.execute(
+        select(
+            LessonSegment.id,
+            LessonSegment.content_type,
+            LessonSegment.available_modalities,
+            LessonSegment.audio_variant,
+            LessonSegment.visual_variant,
+            LessonSegment.calculation_variant,
+            LessonSegment.body.is_not(None).label("body"),
+        ).where(LessonSegment.id.in_(wanted))
+    )
+    return {str(row.id): student_modalities(row) for row in rows}  # type: ignore[no-untyped-call]
 
 
 def decide(
@@ -156,7 +198,8 @@ class Visit:
     order: int
     left_at: datetime
     duration_ms: int
-    fmt: str
+    #: Null for a section taken in none of the formats.
+    fmt: str | None
     #: The sitting was left, not finished and not still open.
     exited: bool
 
@@ -185,6 +228,7 @@ def quit_sections(
         (visit.left_at, visit.fmt)
         for lesson_id, visit in furthest.items()
         if visit.exited
+        and visit.fmt is not None
         and lesson_id not in finished_lessons
         and visit.segment_id not in passed
         and visit.order < last_order.get(lesson_id, 0)
@@ -241,6 +285,8 @@ async def _quits(
     ):
         orders[str(segment_id)] = order
         last_order[lesson_id] = max(order, last_order.get(lesson_id, 0))
+    seen = {str(row.event_data.get("segmentId")) for row in rows}
+    offered = await _offered(session, seen & orders.keys())
     visits = []
     for row in rows:
         section = str(row.event_data.get("segmentId"))
@@ -254,7 +300,7 @@ async def _quits(
                 order=orders[section],
                 left_at=row.timestamp,
                 duration_ms=int(duration),
-                fmt=section_format(row.delivery_state or {}, section),
+                fmt=section_format(row.delivery_state or {}, section, offered.get(section)),
                 exited=row.completion_status == LessonCompletionStatus.EXITED,
             )
         )
@@ -290,17 +336,21 @@ async def format_read(session: AsyncSession, student: Any) -> FormatRead:
             .limit(READ_LIMIT)
         )
     ).all()
-    evidence = [
-        (row.submitted_at, section_format(row.delivery_state or {}, row.segment_id), row.correct)
-        for row in rows
-        if row.attempt_number == 1
-    ]
+    first = [row for row in rows if row.attempt_number == 1]
+    offered = await _offered(session, {row.segment_id for row in first})
+    evidence: list[tuple[datetime, str, bool]] = []
+    for row in first:
+        fmt = section_format(
+            row.delivery_state or {}, row.segment_id, offered.get(str(row.segment_id))
+        )
+        if fmt is not None:
+            evidence.append((row.submitted_at, fmt, bool(row.correct)))
     passed = {str(row.segment_id) for row in rows if row.correct}
     evidence += [(when, fmt, False) for when, fmt in await _quits(session, student.id, passed)]
     evidence.sort(key=lambda item: item[0], reverse=True)
     return decide(
         starting_format(student.baseline_profile),
-        [(fmt, bool(carried)) for _, fmt, carried in evidence],
+        [(fmt, carried) for _, fmt, carried in evidence],
         await current_thresholds(session),
     )
 

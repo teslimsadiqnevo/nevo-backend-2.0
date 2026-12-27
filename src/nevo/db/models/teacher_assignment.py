@@ -130,6 +130,12 @@ class TeacherClassAssignment(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    #: Who ended it (S170). Null for one ended before 27 December 2026.
+    removed_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     replaced_by_assignment_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid,
         ForeignKey("teacher_class_assignments.id", ondelete="SET NULL"),

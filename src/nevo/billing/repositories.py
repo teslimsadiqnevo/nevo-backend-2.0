@@ -448,17 +448,24 @@ class SqlAlchemyBillingRepository:
                 raise InvoiceNotFoundError
             if invoice.status is InvoiceStatus.PAID:
                 raise InvoiceAlreadyPaidError
-            existing = await session.scalar(
-                select(PaymentTransaction).where(
-                    PaymentTransaction.school_id == school_id,
-                    PaymentTransaction.invoice_id == invoice.id,
-                    PaymentTransaction.provider == TRANSFER_REPORT_PROVIDER,
-                    PaymentTransaction.provider_reference == bank_reference,
+            earlier = list(
+                await session.scalars(
+                    select(PaymentTransaction).where(
+                        PaymentTransaction.school_id == school_id,
+                        PaymentTransaction.invoice_id == invoice.id,
+                        PaymentTransaction.provider == TRANSFER_REPORT_PROVIDER,
+                        PaymentTransaction.provider_reference == bank_reference,
+                    )
                 )
             )
+            # A report whose payment came back is finished: the same bank
+            # reference after it is money sent again, so a report of its own
+            # (S185). Otherwise a repeat press answers with the one on file.
+            existing = next((row for row in earlier if row.reversed_at is None), None)
             if existing is None:
+                again = f":{len(earlier)}" if earlier else ""
                 digest = hashlib.sha256(
-                    f"{school_id}:{invoice.id}:{bank_reference}".encode()
+                    f"{school_id}:{invoice.id}:{bank_reference}{again}".encode()
                 ).hexdigest()[:24]
                 existing = PaymentTransaction(
                     school_id=school_id,
@@ -489,6 +496,8 @@ class SqlAlchemyBillingRepository:
             invoice_id=invoice.id,
             bank_reference=bank_reference,
             status=existing.status,
+            reported_at=existing.created_at,
+            returned_at=existing.reversed_at,
         )
 
     async def transfer_reports(self, school_id: UUID) -> tuple[TransferReport, ...]:
@@ -509,6 +518,8 @@ class SqlAlchemyBillingRepository:
                 invoice_id=row.invoice_id,
                 bank_reference=row.provider_reference or "",
                 status=row.status,
+                reported_at=row.created_at,
+                returned_at=row.reversed_at,
             )
             for row in rows
             if row.invoice_id is not None

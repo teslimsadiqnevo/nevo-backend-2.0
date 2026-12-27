@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
+from nevo.compliance.documents import consent_version
 from nevo.consent.errors import (
     ConsentBelongsToAnotherGuardianError,
     GuardianAlreadyLinkedError,
@@ -258,7 +259,6 @@ class SqlAlchemyConsentRepository:
         child_date_of_birth: date | None = None,
         parent_relationship: str | None = None,
         parent_name: str | None = None,
-        notice_version: str | None = None,
     ) -> ParentConsentCompletion | None:
         try:
             async with self._sessions.begin() as session:
@@ -338,7 +338,7 @@ class SqlAlchemyConsentRepository:
                         # The definition of a consent record asks for these
                         # two, and the digital route never carried either.
                         record.parent_relationship = parent_relationship
-                        record.notice_version = notice_version
+                        record.notice_version = consent_version(consent_type)
                         if parent_name and parent_name.strip():
                             # The parent's own spelling, kept in preference to
                             # the school's: the two will not always agree, and

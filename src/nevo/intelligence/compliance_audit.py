@@ -144,17 +144,20 @@ def _record_text(value: object) -> str:
 
 
 def render_simple_pdf(lines: list[str]) -> bytes:
-    y = 760
+    # The page is 792 points high: the title sits inside it, and a long page
+    # closes its lines up rather than running off the bottom.
+    y = 748.0
+    step = min(22.0, (y - 40) / max(1, len(lines) - 1))
     content_lines = [
         "BT",
         "/F1 16 Tf",
-        "1 0 0 1 72 800 Tm",
+        "1 0 0 1 72 750 Tm",
         f"({_pdf_escape(lines[0])}) Tj",
     ]
     content_lines.extend(["/F1 11 Tf"])
     for line in lines[1:]:
-        y -= 22
-        content_lines.append(f"1 0 0 1 72 {y} Tm ({_pdf_escape(line[:110])}) Tj")
+        y -= step
+        content_lines.append(f"1 0 0 1 72 {y:.1f} Tm ({_pdf_escape(line[:110])}) Tj")
     content_lines.append("ET")
     stream = "\n".join(content_lines).encode("utf-8")
     objects = [

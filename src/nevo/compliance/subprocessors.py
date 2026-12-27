@@ -37,7 +37,13 @@ from typing import Literal
 
 #: While it is "draft" the app shows no count and no review date.
 REGISTER_STATUS: Literal["draft", "confirmed"] = "confirmed"
-LAST_REVIEWED = date(2026, 12, 26)
+
+#: The headings of document 07: 4.1, 4.2, 4.3, and 4.4 for a school's own tools.
+Group = Literal["running_nevo", "building_lessons", "contact_and_payment", "school_connected"]
+
+#: The day a row was last read off the provider, as document 07 dates it (3.5).
+READ_24_DEC = date(2026, 12, 24)
+READ_26_DEC = date(2026, 12, 26)
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +57,8 @@ class Subprocessor:
     #: Always: every school's data. When_connected: only a school that turns
     #: the connection on.
     applies: Literal["always", "when_connected"]
+    group: Group
+    last_checked: date
 
 
 SUBPROCESSORS: tuple[Subprocessor, ...] = (
@@ -60,6 +68,8 @@ SUBPROCESSORS: tuple[Subprocessor, ...] = (
         "All data, while it is processed",
         "Dublin, Ireland",
         "always",
+        "running_nevo",
+        READ_24_DEC,
     ),
     # S142: the database is Render's, not Supabase's (/health reports
     # databaseProvider render, a Frankfurt host).
@@ -69,6 +79,8 @@ SUBPROCESSORS: tuple[Subprocessor, ...] = (
         "All stored data, uploaded lesson files included",
         "Frankfurt, Germany",
         "always",
+        "running_nevo",
+        READ_24_DEC,
     ),
     Subprocessor(
         "Supabase",
@@ -76,6 +88,8 @@ SUBPROCESSORS: tuple[Subprocessor, ...] = (
         "Narration audio, lesson pictures and written consent forms",
         "London, United Kingdom",
         "always",
+        "running_nevo",
+        READ_24_DEC,
     ),
     Subprocessor(
         "Vercel",
@@ -84,6 +98,8 @@ SUBPROCESSORS: tuple[Subprocessor, ...] = (
         "Everything the app sends and receives, in transit",
         "Requests in Dublin, Ireland; pages from Vercel's worldwide network",
         "always",
+        "running_nevo",
+        READ_24_DEC,
     ),
     Subprocessor(
         "Anthropic",
@@ -92,13 +108,17 @@ SUBPROCESSORS: tuple[Subprocessor, ...] = (
         "working, which are read and not stored",
         "Any country Anthropic operates in; stored in the United States",
         "always",
+        "building_lessons",
+        READ_24_DEC,
     ),
     Subprocessor(
         "OpenAI",
         "Draws lesson pictures",
         "Descriptions of lesson content; no learner data",
-        "Global, not pinned to a region",
+        "Any country it operates in",
         "always",
+        "building_lessons",
+        READ_26_DEC,
     ),
     Subprocessor(
         "YarnGPT",
@@ -106,6 +126,8 @@ SUBPROCESSORS: tuple[Subprocessor, ...] = (
         "Lesson text; no learner data",
         "Netherlands (Azure West Europe)",
         "always",
+        "building_lessons",
+        READ_24_DEC,
     ),
     Subprocessor(
         "Resend",
@@ -113,6 +135,8 @@ SUBPROCESSORS: tuple[Subprocessor, ...] = (
         "Email addresses and the messages sent to them",
         "Sent from Ireland; stored in the United States",
         "always",
+        "contact_and_payment",
+        READ_24_DEC,
     ),
     Subprocessor(
         "Papertrail (SolarWinds)",
@@ -120,6 +144,8 @@ SUBPROCESSORS: tuple[Subprocessor, ...] = (
         "Which pages were requested and when, internet addresses, and error details",
         "United States",
         "always",
+        "running_nevo",
+        READ_26_DEC,
     ),
     Subprocessor(
         "Zoho",
@@ -127,6 +153,8 @@ SUBPROCESSORS: tuple[Subprocessor, ...] = (
         "Emails a school or parent writes to Nevo, and Nevo's replies",
         "United States",
         "always",
+        "contact_and_payment",
+        READ_24_DEC,
     ),
     Subprocessor(
         "WhatsApp (Meta)",
@@ -134,6 +162,8 @@ SUBPROCESSORS: tuple[Subprocessor, ...] = (
         "Messages a school sends to that number",
         "Meta's data centres, North America and the EU",
         "always",
+        "contact_and_payment",
+        READ_24_DEC,
     ),
     Subprocessor(
         "Paystack",
@@ -141,6 +171,8 @@ SUBPROCESSORS: tuple[Subprocessor, ...] = (
         "The school's billing contact and payment details",
         "Ireland (AWS)",
         "always",
+        "contact_and_payment",
+        READ_24_DEC,
     ),
     Subprocessor(
         "Google",
@@ -148,6 +180,8 @@ SUBPROCESSORS: tuple[Subprocessor, ...] = (
         "Staff and learner names and emails a school syncs; files a teacher picks",
         "Where the school's own Google account is held",
         "when_connected",
+        "school_connected",
+        READ_24_DEC,
     ),
     Subprocessor(
         "Microsoft",
@@ -155,5 +189,9 @@ SUBPROCESSORS: tuple[Subprocessor, ...] = (
         "Staff and learner names and emails a school syncs; files a teacher picks",
         "Where the school's own Microsoft account is held",
         "when_connected",
+        "school_connected",
+        READ_24_DEC,
     ),
 )
+
+LAST_REVIEWED = max(item.last_checked for item in SUBPROCESSORS)

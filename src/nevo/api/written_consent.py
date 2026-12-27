@@ -35,8 +35,10 @@ from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.product_common import require_school_actor
 from nevo.api.response_models import CamelResponse
+from nevo.compliance.documents import consent_version
+from nevo.compliance.documents import notice_version as current_notice_version
 from nevo.consent import written
-from nevo.consent.written import NOTICE_VERSION, render_consent_form
+from nevo.consent.written import render_consent_form
 from nevo.db.models.account import ConsentRecord, School
 from nevo.db.models.consent import ParentLink
 from nevo.domain.accounts.vocabulary import (
@@ -103,7 +105,7 @@ async def download_consent_form(
         media_type="application/pdf",
         headers={
             "Content-Disposition": 'attachment; filename="nevo-consent-form.pdf"',
-            "X-Nevo-Notice-Version": NOTICE_VERSION,
+            "X-Nevo-Notice-Version": current_notice_version(),
         },
     )
 
@@ -126,9 +128,17 @@ async def record_written_consent(
     consent_types: Annotated[list[ConsentType], Form(alias="consentTypes")],
     consent_holder_link_id: Annotated[UUID | None, Form(alias="consentHolderLinkId")] = None,
     notice_version: Annotated[
-        str,
-        Form(alias="noticeVersion", max_length=40),
-    ] = NOTICE_VERSION,
+        str | None,
+        Form(
+            alias="noticeVersion",
+            max_length=40,
+            description=(
+                "Printed on the form. Left out, each consent takes the version "
+                "in force on signedOn, so a form signed before new words came "
+                "in keeps the old version."
+            ),
+        ),
+    ] = None,
     form: Annotated[UploadFile | None, File()] = None,
 ) -> WrittenConsentResponse:
     """Record a signed form, with the parent named as the person who consented.
@@ -246,7 +256,7 @@ async def record_written_consent(
         record.consent_holder_parent_link_id = consent_holder_link_id
         record.parent_relationship = parent_relationship.strip()
         record.signed_on = signed_on
-        record.notice_version = notice_version
+        record.notice_version = notice_version or consent_version(consent_type, signed_on)
         record.evidence_storage_path = storage_path
         record.uploaded_by_user_id = actor.id
         record.uploaded_at = now
@@ -258,7 +268,7 @@ async def record_written_consent(
         parent_name=parent_name.strip(),
         parent_relationship=parent_relationship.strip(),
         signed_on=signed_on,
-        notice_version=notice_version,
+        notice_version=notice_version or current_notice_version(signed_on),
         method=ConsentMethod.WRITTEN,
         evidence_storage_path=storage_path,
         uploaded_by=actor.id,

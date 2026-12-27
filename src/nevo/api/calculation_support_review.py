@@ -10,13 +10,16 @@ What it writes is a proposal, kept on the step apart from what children
 see: a child's lesson never carries it. A teacher approves by saving it
 (edited or not) with PUT .../calculation-steps/{step}/support, as today.
 Each step says what happened: written, nothing_usable (Nevo tried and got
-nothing it could use), already_supported, or section_held (the section is
-held by the safety check, so nothing was tried).
+nothing it could use, now or on an earlier call), already_supported,
+already_proposed (written before and waiting for a teacher, so left as it
+is, S164), unavailable (the call failed; ask again), or section_held (the
+section is held by the safety check, so nothing was tried).
 """
 
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
@@ -28,6 +31,7 @@ from nevo.api.ai_gateway import AiGatewayDependency
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.response_models import CamelResponse
 from nevo.content_parsing import calculation_support
+from nevo.db.models.account import User
 from nevo.db.models.content import LessonSegment
 from nevo.lesson_review.wiring import LessonForReview
 
@@ -35,7 +39,14 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1", tags=["lesson review"])
 
-Outcome = Literal["written", "nothing_usable", "already_supported", "section_held"]
+Outcome = Literal[
+    "written",
+    "nothing_usable",
+    "already_supported",
+    "already_proposed",
+    "unavailable",
+    "section_held",
+]
 
 
 class ProposedSupport(CamelResponse):
@@ -54,6 +65,9 @@ class CalculationSupportStep(CamelResponse):
     status: Literal["approved", "proposed", "nothing_usable", "none"]
     #: What Nevo wrote, while status is proposed.
     proposal: ProposedSupport | None = None
+    #: S172: while status is approved. The name is null if the account is gone.
+    approved_by_name: str | None = None
+    approved_at: datetime | None = None
 
 
 class CalculationSupportRead(CamelResponse):
@@ -69,6 +83,13 @@ class GeneratedStep(CamelResponse):
 
 class CalculationSupportGenerated(CalculationSupportRead):
     outcomes: list[GeneratedStep]
+
+
+#: A step left as it is, by its status.
+LEFT_ALONE: dict[str, Outcome] = {
+    "proposed": "already_proposed",
+    "nothing_usable": "nothing_usable",
+}
 
 
 def _status(step: dict[str, Any]) -> str:
@@ -95,7 +116,28 @@ async def _segments(session: Any, lesson_id: UUID) -> list[LessonSegment]:
     ]
 
 
-def _read(lesson_id: UUID, segments: list[LessonSegment]) -> CalculationSupportRead:
+async def _approvers(session: Any, segments: list[LessonSegment]) -> dict[str, str | None]:
+    """The names behind supportApprovedBy, which a step keeps as an id."""
+
+    ids = {
+        str(step["supportApprovedBy"])
+        for segment in segments
+        for step in calculation_support._steps(segment.calculation_variant)
+        if isinstance(step, dict) and step.get("supportApprovedBy")
+    }
+    if not ids:
+        return {}
+    users = await session.scalars(select(User).where(User.id.in_([UUID(item) for item in ids])))
+    return {
+        str(user.id): " ".join(p for p in (user.first_name, user.last_name) if p) or None
+        for user in users
+    }
+
+
+async def _read(
+    session: Any, lesson_id: UUID, segments: list[LessonSegment]
+) -> CalculationSupportRead:
+    names = await _approvers(session, segments)
     steps = []
     for segment in segments:
         for step in calculation_support._steps(segment.calculation_variant):
@@ -111,6 +153,10 @@ def _read(lesson_id: UUID, segments: list[LessonSegment]) -> CalculationSupportR
                     prompt=str(step.get("prompt") or ""),
                     status=status,  # type: ignore[arg-type]
                     proposal=ProposedSupport.model_validate(proposal) if proposal else None,
+                    approved_by_name=names.get(str(step.get("supportApprovedBy")))
+                    if status == "approved"
+                    else None,
+                    approved_at=step.get("supportApprovedAt") if status == "approved" else None,
                 )
             )
     return CalculationSupportRead(lesson_id=lesson_id, steps=steps)
@@ -121,7 +167,7 @@ async def read_calculation_support(
     lesson_id: UUID, lesson_actor: LessonForReview, session: DatabaseSession
 ) -> CalculationSupportRead:
     lesson, _ = lesson_actor
-    return _read(lesson.id, await _segments(session, lesson.id))
+    return await _read(session, lesson.id, await _segments(session, lesson.id))
 
 
 @router.post(
@@ -134,7 +180,12 @@ async def generate_calculation_support(
     session: DatabaseSession,
     gateway: AiGatewayDependency,
 ) -> CalculationSupportGenerated:
-    """Write support for every calculation step that has none, as a proposal."""
+    """Write support, as a proposal, for each calculation step not yet tried.
+
+    A step with a proposal waiting, or one Nevo found nothing usable for, is
+    left as it is (S164): writing it again would replace what a teacher may be
+    reading.
+    """
 
     lesson, actor = lesson_actor
     outcomes: list[GeneratedStep] = []
@@ -144,14 +195,18 @@ async def generate_calculation_support(
             for step in calculation_support._steps(segment.calculation_variant)
             if isinstance(step, dict) and step.get("stepId")
         ]
-        wanted = [step for step in steps if calculation_support._lacks_support(step)]
+        wanted = [
+            step
+            for step in steps
+            if calculation_support._lacks_support(step) and _status(step) == "none"
+        ]
         for step in steps:
             if step not in wanted:
                 outcomes.append(
                     GeneratedStep(
                         segment_id=segment.id,
                         step_id=str(step["stepId"]),
-                        outcome="already_supported",
+                        outcome=LEFT_ALONE.get(_status(step), "already_supported"),
                     )
                 )
         if not wanted:
@@ -165,10 +220,19 @@ async def generate_calculation_support(
             )
             continue
         try:
-            support = await calculation_support._write(gateway, lesson, segment, actor.id)
-        except Exception as error:  # a failed call is nothing usable, said so
+            support = await calculation_support._write(
+                gateway, lesson, segment, actor.id, {str(step["stepId"]) for step in wanted}
+            )
+        except Exception as error:
+            # Not marked on the step: a marked step is never tried again.
             logger.warning("Calculation support not written segment=%s: %s", segment.id, error)
-            support = {}
+            outcomes.extend(
+                GeneratedStep(
+                    segment_id=segment.id, step_id=str(s["stepId"]), outcome="unavailable"
+                )
+                for s in wanted
+            )
+            continue
         updated = []
         for raw in calculation_support._steps(segment.calculation_variant):
             step = dict(raw) if isinstance(raw, dict) else raw
@@ -190,5 +254,5 @@ async def generate_calculation_support(
             updated.append(step)
         segment.calculation_variant = {**(segment.calculation_variant or {}), "steps": updated}
     await session.commit()
-    read = _read(lesson.id, await _segments(session, lesson.id))
+    read = await _read(session, lesson.id, await _segments(session, lesson.id))
     return CalculationSupportGenerated(lesson_id=lesson.id, steps=read.steps, outcomes=outcomes)

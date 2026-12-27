@@ -33,8 +33,8 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from sqlalchemy import delete, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from nevo.compliance.documents import notice_version
 from nevo.consent.guardian import digest
-from nevo.consent.written import NOTICE_VERSION
 from nevo.db.models.account import ConsentRecord, User
 from nevo.db.models.auth import AuthLoginAttempt
 from nevo.db.models.consent import GuardianInvitation
@@ -426,7 +426,7 @@ async def _account(
         email_confirmed_at=now - timedelta(days=30) if state.verified else None,
         date_of_birth=_born(state.adult, now.date()),
         terms_accepted_at=now - timedelta(days=30),
-        terms_version=NOTICE_VERSION,
+        terms_version=notice_version(),
         baseline_profile=(
             {"completed_modules": list(ONBOARDING_MODULES)} if state.onboarded else {}
         ),

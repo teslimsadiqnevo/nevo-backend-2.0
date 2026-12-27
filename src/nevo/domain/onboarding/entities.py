@@ -15,7 +15,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from nevo.domain.billing.vocabulary import PricingPlan
-from nevo.domain.onboarding.vocabulary import OnboardingStage
+from nevo.domain.onboarding.vocabulary import OnboardingRowKind, OnboardingStage
 
 
 @dataclass(slots=True)
@@ -26,6 +26,7 @@ class RejectedRowView:
     field: str
     value: str
     reason: str
+    kind: OnboardingRowKind
 
 
 @dataclass(slots=True)

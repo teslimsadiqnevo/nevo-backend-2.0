@@ -41,6 +41,7 @@ from nevo.domain.billing.entities import (
     PaymentMethodUpdate,
     PerStudentQuote,
     SubscriptionRecord,
+    TransferReport,
     UpcomingCharge,
 )
 from nevo.domain.billing.vocabulary import (
@@ -1071,8 +1072,31 @@ class TransferReportResponse(BaseModel):
     transaction_id: UUID = Field(alias="transactionId")
     invoice_id: UUID = Field(alias="invoiceId")
     bank_reference: str = Field(alias="bankReference")
-    status: Literal["awaiting_confirmation", "confirmed"] = "awaiting_confirmation"
+    #: returned: it was confirmed and the bank then sent the money back
+    #: (S185). The same reference reported after that is a new report.
+    status: Literal["awaiting_confirmation", "confirmed", "returned"] = "awaiting_confirmation"
+    reported_at: datetime = Field(alias="reportedAt")
+    returned_at: datetime | None = Field(default=None, alias="returnedAt")
     message: str
+
+    @classmethod
+    def from_report(cls, report: TransferReport) -> "TransferReportResponse":
+        if report.returned_at is not None:
+            state, message = "returned", "The bank returned this payment."
+        elif report.status is PaymentTransactionStatus.SUCCESS:
+            state, message = "confirmed", "Transfer confirmed."
+        else:
+            state = "awaiting_confirmation"
+            message = "Transfer reported. Nevo finance has not confirmed it yet."
+        return cls(
+            transactionId=report.transaction_id,
+            invoiceId=report.invoice_id,
+            bankReference=report.bank_reference,
+            status=state,  # type: ignore[arg-type]
+            reportedAt=report.reported_at,
+            returnedAt=report.returned_at,
+            message=message,
+        )
 
 
 @router.post("/payments/transfer-report", response_model=TransferReportResponse)
@@ -1099,17 +1123,7 @@ async def report_manual_transfer(
             status_code=409,
             detail={"code": error.code, "message": error.public_message},
         ) from error
-    return TransferReportResponse(
-        transactionId=report.transaction_id,
-        invoiceId=report.invoice_id,
-        bankReference=report.bank_reference,
-        status=(
-            "confirmed"
-            if report.status is PaymentTransactionStatus.SUCCESS
-            else "awaiting_confirmation"
-        ),
-        message="Transfer reported. Nevo finance will confirm it against the bank statement.",
-    )
+    return TransferReportResponse.from_report(report)
 
 
 @router.get("/payments/transfer-reports", response_model=list[TransferReportResponse])
@@ -1118,24 +1132,7 @@ async def list_transfer_reports(
     service: BillingDependency,
 ) -> list[TransferReportResponse]:
     reports = await service.transfer_reports(_school_id(actor))
-    return [
-        TransferReportResponse(
-            transactionId=report.transaction_id,
-            invoiceId=report.invoice_id,
-            bankReference=report.bank_reference,
-            status=(
-                "confirmed"
-                if report.status is PaymentTransactionStatus.SUCCESS
-                else "awaiting_confirmation"
-            ),
-            message=(
-                "Transfer confirmed."
-                if report.status is PaymentTransactionStatus.SUCCESS
-                else "Transfer reported. Nevo finance has not confirmed it yet."
-            ),
-        )
-        for report in reports
-    ]
+    return [TransferReportResponse.from_report(report) for report in reports]
 
 
 @router.post("/payments/manual-transfer", response_model=PaymentOutcomeResponse)

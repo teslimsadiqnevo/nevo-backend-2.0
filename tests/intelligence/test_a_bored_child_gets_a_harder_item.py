@@ -7,6 +7,8 @@ reached - and the ordinary attempts route marks it, so a miss opens hints
 exactly as it does on any other check.
 """
 
+import uuid
+
 import pytest
 
 from nevo.db.models.content import LessonSegment
@@ -88,6 +90,32 @@ def test_the_engine_delivers_a_harder_item_and_marks_it(runtime, monkeypatch):
     # S129: one step-up per section; asking again after the miss gets none.
     again = _step_up(runtime, sitting)
     assert again.status_code == 200 and again.json()["available"] is False
+
+
+def test_an_earlier_section_is_not_asked_again_after_a_later_one(runtime):
+    """S162: asked in A, then B, then back to A gets no second step-up in A."""
+    from nevo.db.models.signal_event import LessonSession
+
+    _add_harder(runtime)
+    sitting = start(runtime)
+    assert _step_up(runtime, sitting).json()["available"] is True
+
+    async def ask_elsewhere():
+        async with runtime.sessions.begin() as session:
+            row = await session.get(LessonSession, uuid.UUID(sitting))
+            kept = row.delivery_state["stepUp"]
+            elsewhere = str(uuid.uuid4())
+            row.delivery_state = {
+                **row.delivery_state,
+                "stepUp": {
+                    **kept,
+                    "askedIn": elsewhere,
+                    "askedInSections": [*kept["askedInSections"], elsewhere],
+                },
+            }
+
+    run(ask_elsewhere())
+    assert _step_up(runtime, sitting).json()["available"] is False
 
 
 def test_with_nothing_harder_it_says_so(runtime):

@@ -2,7 +2,7 @@ from datetime import date, datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +13,7 @@ from nevo.api.auth import PrincipalDependency
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.learning_support import require_learning_support
 from nevo.api.product_common import actor_user, require_student_access
+from nevo.api.response_models import CamelResponse
 from nevo.db.models.export import IepExport, IepExportShare
 from nevo.domain.accounts.vocabulary import UserRole
 from nevo.domain.exports.entities import IepExportRecord, IepExportShareRecord
@@ -476,6 +477,51 @@ async def _named_users(session: AsyncSession, *user_ids: UUID | None) -> list[st
 student_router = APIRouter(prefix="/api/v1", tags=["exports"])
 
 
+class IepExportListItem(CamelResponse):
+    id: UUID
+    status: IepExportStatus
+    period_start: date
+    period_end: date
+    created_at: datetime
+    requested_by_name: str | None = None
+    #: Null while it is a draft.
+    reviewed_at: datetime | None = None
+    reviewed_by_name: str | None = None
+
+
+@student_router.get("/students/{student_id}/iep-exports", response_model=list[IepExportListItem])
+async def list_iep_exports(
+    student_id: UUID, principal: PrincipalDependency, session: DatabaseSession
+) -> list[IepExportListItem]:
+    """S166: every report for this learner, newest first. Read one at /exports/iep/{id}."""
+
+    actor = await require_student_access(session, principal, student_id)
+    await require_learning_support(session, actor)
+    records = await session.scalars(
+        select(IepExport)
+        .where(IepExport.student_id == student_id)
+        .order_by(IepExport.created_at.desc())
+    )
+    items = []
+    for record in list(records):
+        requested, reviewed = await _named_users(
+            session, record.requested_by_user_id, record.reviewed_by_user_id
+        )
+        items.append(
+            IepExportListItem(
+                id=record.id,
+                status=record.status,
+                period_start=record.period_start,
+                period_end=record.period_end,
+                created_at=record.created_at,
+                requested_by_name=requested,
+                reviewed_at=record.reviewed_at,
+                reviewed_by_name=reviewed,
+            )
+        )
+    return items
+
+
 @student_router.get(
     "/students/{student_id}/iep-exports/latest",
     response_model=IepExportResponse,
@@ -486,6 +532,13 @@ async def latest_iep_export(
     principal: PrincipalDependency,
     service: IepExportDependency,
     session: DatabaseSession,
+    report_status: Annotated[
+        IepExportStatus | None,
+        Query(
+            alias="status",
+            description="S166: final gives the latest approved report, whatever draft is newer.",
+        ),
+    ] = None,
 ) -> IepExportResponse:
     """S93: a learner's most recent report, final or draft, with its sections."""
 
@@ -493,7 +546,10 @@ async def latest_iep_export(
     await require_learning_support(session, actor)
     latest = await session.scalar(
         select(IepExport.id)
-        .where(IepExport.student_id == student_id)
+        .where(
+            IepExport.student_id == student_id,
+            *([IepExport.status == report_status] if report_status else []),
+        )
         .order_by(IepExport.created_at.desc())
         .limit(1)
     )

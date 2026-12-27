@@ -20,8 +20,9 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from nevo.db.models.account import User
+from nevo.db.models.account import StudentClassEnrollment, User
 from nevo.db.models.permission import Admin, AdminScopeAssignment
+from nevo.db.models.teacher_assignment import TeacherClassAssignment
 from nevo.domain.accounts.vocabulary import (
     NotificationCategory,
     NotificationType,
@@ -48,6 +49,9 @@ ADMIN_SWITCH_SCOPE: dict[NotificationCategory, PermissionScope] = {
     NotificationCategory.BILLING: PermissionScope.BILLING,
     NotificationCategory.CONSENT: PermissionScope.ROSTER,
     NotificationCategory.REPORTS: PermissionScope.ROSTER,
+    #: A teacher asking for help with a learner's account
+    #: (nevo.student_support_requests), the one message an admin is sent.
+    NotificationCategory.MESSAGES: PermissionScope.ROSTER,
 }
 
 ADMIN_ROLES = (UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN)
@@ -115,8 +119,57 @@ async def admin_receives(
     since then the fallback sends it to every admin.
     """
 
+    if category in {NotificationCategory.SAFEGUARDING, NotificationCategory.ATTENTION}:
+        return await _receives_learning_support(session, school_id, user_id, category)
     scope = ADMIN_SWITCH_SCOPE.get(category)
     if scope is None:
         return True
     holders = await holders_of(session, school_id, scope)
     return not holders or user_id in holders
+
+
+async def _receives_learning_support(
+    session: AsyncSession, school_id: UUID, user_id: UUID, category: NotificationCategory
+) -> bool:
+    """S182: the two streams that follow Learning Support, as their senders do.
+
+    Safeguarding goes to its holders and nobody else
+    (nevo.notifications.safeguarding). A concern goes to its holders, or to one
+    named administrator where there are none; and a learner whom no teacher
+    teaches is every administrator's to hear about
+    (nevo.intelligence.comprehension.notify_teacher).
+    """
+
+    from nevo.learning_support.grants import fallback_school_admin, holders
+
+    held_by = {grant.holder_user_id for grant in await holders(session, school_id)}
+    if user_id in held_by:
+        return True
+    if category is NotificationCategory.SAFEGUARDING:
+        return False
+    if not held_by:
+        fallback = await fallback_school_admin(session, school_id)
+        if fallback is not None and fallback.id == user_id:
+            return True
+    taught = (
+        select(StudentClassEnrollment.id)
+        .join(
+            TeacherClassAssignment,
+            TeacherClassAssignment.class_id == StudentClassEnrollment.class_id,
+        )
+        .where(
+            StudentClassEnrollment.student_id == User.id,
+            TeacherClassAssignment.removed_at.is_(None),
+        )
+    )
+    untaught = await session.scalar(
+        select(User.id)
+        .where(
+            User.school_id == school_id,
+            User.role == UserRole.STUDENT,
+            User.status == UserStatus.ACTIVE,
+            ~taught.exists(),
+        )
+        .limit(1)
+    )
+    return untaught is not None

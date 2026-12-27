@@ -101,7 +101,7 @@ class SqlAlchemyStudentSupportRequestRepository:
                             + (f" Teacher's note: {note.strip()}" if note and note.strip() else "")
                         ),
                         navigates_to=target,
-                        category=NotificationCategory.ACCOUNT.value,
+                        category=NotificationCategory.MESSAGES.value,
                     )
                 )
             if pending:

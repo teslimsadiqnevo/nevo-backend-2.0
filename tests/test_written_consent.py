@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import pytest
 
-from nevo.consent.written import NOTICE_VERSION, consent_form_lines, render_consent_form
+from nevo.compliance.documents import notice_version
+from nevo.consent.written import consent_form_lines, render_consent_form
 from nevo.db.models.account import ConsentRecord
 from nevo.main import app
 
@@ -53,11 +54,12 @@ def test_the_form_carries_the_cross_border_transfer_as_its_own_permission() -> N
     # which is the reason Nevo supplies the form at all.
     assert "SEPARATE PERMISSION" in text
     assert "outside" in text
-    assert "Anthropic" in text and "OpenAI" in text and "YarnGPT" in text
+    # Lydia's words, never a shorter list of companies (S194).
+    assert "provider page" in text and "Anthropic" not in text
 
 
 def test_the_form_names_the_notice_version_a_parent_signed_against() -> None:
-    assert NOTICE_VERSION in "\n".join(consent_form_lines(school_name="Sunrise Academy"))
+    assert notice_version() in "\n".join(consent_form_lines(school_name="Sunrise Academy"))
 
 
 def test_the_form_says_withdrawal_is_no_harder_than_consenting() -> None:

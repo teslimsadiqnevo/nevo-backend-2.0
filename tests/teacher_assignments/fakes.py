@@ -117,6 +117,7 @@ class MemoryTeacherAssignmentRepository:
         school_id: UUID,
         assignment_id: UUID,
         removed_at: datetime,
+        removed_by_user_id: UUID,
     ) -> bool:
         current = self.assignments.get(assignment_id)
         if current is None or current.school_id != school_id or current.removed_at is not None:

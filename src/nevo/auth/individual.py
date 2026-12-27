@@ -19,8 +19,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.api.account_scope import AccountType
+from nevo.compliance.documents import notice_version
 from nevo.consent import guardian
-from nevo.consent.written import NOTICE_VERSION
 from nevo.db.models.account import User
 from nevo.db.models.auth import AuthLoginAttempt, EmailConfirmation
 from nevo.domain.accounts.vocabulary import AuthMethod, UserRole, UserStatus
@@ -321,7 +321,7 @@ async def register(
         password_hash=password_hash,
         date_of_birth=date_of_birth,
         terms_accepted_at=now,
-        terms_version=NOTICE_VERSION,
+        terms_version=notice_version(),
     )
     session.add(user)
     try:

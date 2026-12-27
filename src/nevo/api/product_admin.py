@@ -16,8 +16,8 @@ from fastapi import (
     UploadFile,
     status,
 )
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
-from sqlalchemy import delete, func, select, update
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, ValidationError, field_validator
+from sqlalchemy import ColumnElement, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -53,6 +53,7 @@ from nevo.api.response_models import (
 )
 from nevo.class_roster.errors import ClassNotFoundError, DuplicateClassError
 from nevo.class_roster.service import ClassRosterService
+from nevo.compliance.documents import DATA_SHARING_VERSION, EFFECTIVE
 from nevo.consent.errors import ConsentError
 from nevo.consent.service import DEFAULT_REQUESTED_CONSENT
 from nevo.consent.summary import empty_consent_summary, student_consent_summaries
@@ -67,10 +68,11 @@ from nevo.domain.accounts.vocabulary import (
     UserRole,
     UserStatus,
 )
+from nevo.domain.auth.entities import AuthPrincipal
 from nevo.domain.class_roster.entities import ClassWriteRequest
 from nevo.domain.consent.entities import ConsentActor
 from nevo.domain.consent.vocabulary import ParentContactMethod
-from nevo.domain.permissions.vocabulary import AdminAccessLevel
+from nevo.domain.permissions.vocabulary import AdminAccessLevel, PermissionScope
 from nevo.domain.school_profile.entities import DpaAcceptanceRecord, SchoolProfile
 from nevo.domain.student_roster.entities import EnrollStudentRequest
 from nevo.domain.teacher_directory.entities import LearningSupportMetadata
@@ -78,6 +80,7 @@ from nevo.feedback.service import FeedbackService
 from nevo.learning_support.grants import refuse_last_holder_change
 from nevo.notification_inbox.errors import NotificationNotFoundError
 from nevo.notification_inbox.service import NotificationInboxService
+from nevo.permissions.errors import PermissionDeniedError
 from nevo.personal_settings.errors import LearningStyleNotStoredError
 from nevo.personal_settings.service import PersonalSettingsService
 from nevo.school_profile.errors import SchoolNotFoundError
@@ -447,9 +450,6 @@ class DpaAcceptanceResponse(BaseModel):
     accepted_at: datetime = Field(alias="acceptedAt")
 
 
-DPA_CURRENT_VERSION = "2026-10"
-
-
 class DpaAgreementResponse(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
@@ -459,8 +459,16 @@ class DpaAgreementResponse(BaseModel):
     school_address: str | None = Field(alias="schoolAddress")
     contract_start: datetime | None = Field(alias="contractStart")
     contract_end: datetime | None = Field(alias="contractEnd")
-    controller: str = "The school"
-    processor: str = "Nevo Learning Limited"
+    #: When this version takes effect (S193).
+    effective_date: date = Field(alias="effectiveDate")
+    #: Lydia's agreement, 1.1: each is a controller in its own right, and
+    #: Nevo is not the school's processor.
+    controllers: list[str]
+    controller: str
+    processor: str | None = Field(
+        default=None,
+        description="Always null: the agreement is not a processor arrangement (S193).",
+    )
     summary: list[str]
 
 
@@ -699,6 +707,29 @@ async def school_overview(
     }
 
 
+def _half_term(academic_config: dict[str, object], today: date) -> str | None:
+    """Where today is against this term's own break (S167).
+
+    Only the current term's: in the first term, after its break, the second
+    term's is still ahead and says nothing about this one. Null where the
+    school set no term dates, or no break in this term.
+    """
+
+    from nevo.parents.subject_reader import BREAKS_KEY, TERM_DATES_KEY, _breaks, _dates
+
+    starts = _dates(academic_config.get(TERM_DATES_KEY))
+    if not starts:
+        return None
+    begun = max((start for start in starts if start <= today), default=starts[0])
+    following = min((start for start in starts if start > begun), default=date.max)
+    for start, end in _breaks(academic_config.get(BREAKS_KEY)):
+        if begun <= start < following:
+            if start <= today <= end:
+                return "half_term_break"
+            return "before_half_term" if today < start else "after_half_term"
+    return None
+
+
 async def _this_week(session: AsyncSession, school_id: UUID | None) -> dict[str, object]:
     """S98 (AO-042, SCRUM-39): this week's learners, and where the term is.
 
@@ -709,7 +740,6 @@ async def _this_week(session: AsyncSession, school_id: UUID | None) -> dict[str,
 
     from nevo.db.models.signal_event import LessonSession
     from nevo.onboarding.service import _current_term_label
-    from nevo.parents.subject_reader import BREAKS_KEY, _breaks
     from nevo.student_roster.class_moves import school_today
 
     school = await session.get(School, school_id)
@@ -725,12 +755,7 @@ async def _this_week(session: AsyncSession, school_id: UUID | None) -> dict[str,
     term_label: str | None = None
     if school is not None:
         term_label = _current_term_label(school, today)
-        breaks = _breaks((school.academic_config or {}).get(BREAKS_KEY))
-        if any(start <= today <= end for start, end in breaks):
-            half_term = "half_term_break"
-        elif breaks:
-            upcoming = [start for start, _ in breaks if start > today]
-            half_term = "before_half_term" if upcoming else "after_half_term"
+        half_term = _half_term(school.academic_config or {}, today)
     return {"activeThisWeek": int(active or 0), "termLabel": term_label, "halfTerm": half_term}
 
 
@@ -817,19 +842,36 @@ async def current_dpa_agreement(
     else:
         address = str(raw_address).strip() if raw_address else None
     return DpaAgreementResponse(
-        version=DPA_CURRENT_VERSION,
+        version=DATA_SHARING_VERSION,
+        effectiveDate=EFFECTIVE,
+        controllers=[school.name, "Nevo Learning Limited"],
+        controller=f"{school.name} and Nevo Learning Limited, each in its own right",
         schoolId=school.id,
         schoolName=school.name,
         schoolAddress=address,
         contractStart=school.contract_start,
         contractEnd=school.contract_end,
         summary=[
-            "The school remains the data controller for its learners and staff.",
-            "Nevo processes school data only to provide the contracted learning service.",
+            # The agreement's own clauses, by number: 1.1, 1.1, 4.2, 7, 8.
             (
-                "Access, retention, deletion and subprocessors follow the "
-                "school's configured agreement."
+                "Nevo Learning Limited and the school are each a data controller in "
+                "their own right. This is not a processor arrangement."
             ),
+            (
+                "The school decides which learners use Nevo, what they are taught, and "
+                "in what order. Nevo decides how the platform works, how a lesson is "
+                "adapted to a learner, and what is needed to run and secure the service."
+            ),
+            (
+                "Nevo processes learner data only to provide, run and secure the "
+                "platform, and for nothing else. It does not sell personal data."
+            ),
+            (
+                "What a learner did in a lesson is kept for 180 days, and safety records "
+                "for twelve months. Lesson material and roster data go when the "
+                "agreement ends."
+            ),
+            "Nevo uses the providers listed on its provider page, and keeps that page current.",
         ],
     )
 
@@ -1187,6 +1229,77 @@ class TeachingHistoryEntry(BaseModel):
     assigned_at: datetime = Field(alias="assignedAt")
     removed_at: datetime | None = Field(alias="removedAt")
     current: bool
+    teacher_id: UUID = Field(alias="teacherId")
+    teacher_name: str = Field(alias="teacherName")
+    #: S170: who gave the class, and who ended it. Null where a roster sync
+    #: did, or for one ended before 27 December 2026, when it wasn't recorded.
+    assigned_by_name: str | None = Field(default=None, alias="assignedByName")
+    removed_by_name: str | None = Field(default=None, alias="removedByName")
+    #: roster_sync: the school's connected roster made it, not a person.
+    source: str
+
+
+async def _teaching_history(
+    session: AsyncSession, school_id: UUID, *conditions: ColumnElement[bool]
+) -> list[TeachingHistoryEntry]:
+    """Assignments, ended ones included, newest first. Rows are never rewritten."""
+
+    from nevo.db.models.account import Class
+    from nevo.db.models.subject import SchoolSubject
+    from nevo.db.models.teacher_assignment import TeacherClassAssignment
+
+    teacher, assigner, remover = aliased(User), aliased(User), aliased(User)
+    rows = await session.execute(
+        select(TeacherClassAssignment, Class, SchoolSubject.name, teacher, assigner, remover)
+        .join(Class, Class.id == TeacherClassAssignment.class_id)
+        .join(teacher, teacher.id == TeacherClassAssignment.teacher_id)
+        .outerjoin(SchoolSubject, SchoolSubject.id == TeacherClassAssignment.school_subject_id)
+        .outerjoin(assigner, assigner.id == TeacherClassAssignment.assigned_by_user_id)
+        .outerjoin(remover, remover.id == TeacherClassAssignment.removed_by_user_id)
+        .where(TeacherClassAssignment.school_id == school_id, *conditions)
+        .order_by(TeacherClassAssignment.assigned_at.desc())
+    )
+    return [
+        TeachingHistoryEntry(
+            classId=school_class.id,
+            className=school_class.name,
+            yearGroup=school_class.year_group,
+            academicSession=school_class.academic_session,
+            subject=subject,
+            role=getattr(assignment.role, "value", str(assignment.role)),
+            assignedAt=assignment.assigned_at,
+            removedAt=assignment.removed_at,
+            current=assignment.removed_at is None,
+            teacherId=person.id,
+            teacherName=_name(person),
+            assignedByName=_name(by) if by else None,
+            removedByName=_name(ended_by) if ended_by else None,
+            source=getattr(assignment.source, "value", str(assignment.source)),
+        )
+        for assignment, school_class, subject, person, by, ended_by in rows
+    ]
+
+
+@router.get("/classes/{class_id}/teaching-history", response_model=list[TeachingHistoryEntry])
+async def class_teaching_history(
+    class_id: UUID,
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+) -> list[TeachingHistoryEntry]:
+    """S170: every teacher this class has had, newest first. For an administrator."""
+
+    from nevo.db.models.account import Class
+    from nevo.db.models.teacher_assignment import TeacherClassAssignment
+
+    actor = await require_school_actor(
+        session, principal, roles={UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}
+    )
+    school_class = await session.get(Class, class_id)
+    if school_class is None or school_class.school_id != actor.school_id:
+        raise HTTPException(status_code=404, detail="Class not found")
+    return await _teaching_history(
+        session, _school_of(actor), TeacherClassAssignment.class_id == class_id
+    )
 
 
 @router.get("/teachers/{teacher_id}/teaching-history", response_model=list[TeachingHistoryEntry])
@@ -1202,8 +1315,6 @@ async def teaching_history(
     or the teacher reading their own.
     """
 
-    from nevo.db.models.account import Class
-    from nevo.db.models.subject import SchoolSubject
     from nevo.db.models.teacher_assignment import TeacherClassAssignment
 
     actor = await require_school_actor(session, principal)
@@ -1212,30 +1323,9 @@ async def teaching_history(
     teacher = await session.get(User, teacher_id)
     if teacher is None or teacher.school_id != actor.school_id:
         raise HTTPException(status_code=404, detail="Teacher not found")
-    rows = await session.execute(
-        select(TeacherClassAssignment, Class, SchoolSubject.name)
-        .join(Class, Class.id == TeacherClassAssignment.class_id)
-        .outerjoin(SchoolSubject, SchoolSubject.id == TeacherClassAssignment.school_subject_id)
-        .where(
-            TeacherClassAssignment.teacher_id == teacher_id,
-            TeacherClassAssignment.school_id == actor.school_id,
-        )
-        .order_by(TeacherClassAssignment.assigned_at.desc())
+    return await _teaching_history(
+        session, _school_of(actor), TeacherClassAssignment.teacher_id == teacher_id
     )
-    return [
-        TeachingHistoryEntry(
-            classId=school_class.id,
-            className=school_class.name,
-            yearGroup=school_class.year_group,
-            academicSession=school_class.academic_session,
-            subject=subject,
-            role=getattr(assignment.role, "value", str(assignment.role)),
-            assignedAt=assignment.assigned_at,
-            removedAt=assignment.removed_at,
-            current=assignment.removed_at is None,
-        )
-        for assignment, school_class, subject in rows
-    ]
 
 
 @router.post(
@@ -1369,7 +1459,7 @@ async def enroll_student(
             status_code=status.HTTP_409_CONFLICT,
             detail={"code": error.code, "message": error.public_message},
         ) from error
-    consent_requested = await _ask_this_parent_now(
+    consent_requested = await _may_ask_parents(request, principal) and await _ask_this_parent_now(
         request,
         actor=actor,
         student_id=result.student_id,
@@ -1385,6 +1475,177 @@ async def enroll_student(
         "loginIdentifier": result.login_identifier,
         "consentRequested": consent_requested,
     }
+
+
+class ReadStudentRow(CamelResponse):
+    """One line that read cleanly, in the fields POST /students/bulk takes."""
+
+    row_number: int
+    first_name: str
+    last_name: str
+    class_id: UUID
+    class_name: str
+    admission_number: str
+    date_of_birth: date
+    parent_email: str
+    parent_first_name: str | None = None
+    parent_last_name: str | None = None
+
+
+class RejectedStudentRow(CamelResponse):
+    row_number: int
+    field: str
+    value: str
+    reason: str
+
+
+class StudentFileRead(CamelResponse):
+    file_name: str | None
+    rows: list[ReadStudentRow]
+    rejected: list[RejectedStudentRow]
+
+
+@router.post("/students/bulk/read", response_model=StudentFileRead)
+async def read_student_file(
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+    file: Annotated[UploadFile, File()],
+) -> StudentFileRead:
+    """S169: read and check a class list at a school that is already running.
+
+    Setup's own reading and checks, and two a running school adds: the class
+    has to be one it has, and the admission number has to be free. Creates
+    nothing and keeps nothing; send ``rows`` to POST /students/bulk, at most
+    500 a call.
+    """
+
+    from nevo.db.models.account import Class
+    from nevo.domain.accounts.classes import school_academic_session
+    from nevo.domain.onboarding.vocabulary import OnboardingRowKind
+    from nevo.onboarding.service import MAX_UPLOAD_BYTES, _parse_date, _read_rows
+    from nevo.student_roster.class_moves import school_today
+
+    actor = await require_school_actor(
+        session, principal, roles={UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}
+    )
+    school_id = _school_of(actor)
+    raw = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail={
+                "code": "file_too_large",
+                "message": "That file is larger than a school roster. "
+                "Check you picked the right one.",
+            },
+        )
+    lines = _read_rows(raw, OnboardingRowKind.STUDENT)
+    school = await session.get(School, school_id)
+    current = school_academic_session(school.academic_config if school else None, school_today())
+    classes: dict[str, Class] = {}
+    for school_class in await session.scalars(
+        select(Class).where(Class.school_id == school_id, Class.archived_at.is_(None))
+    ):
+        held = classes.get(school_class.normalised_name)
+        # The same name in two school years: this year's class is the one meant.
+        if held is None or school_class.academic_session == current:
+            classes[school_class.normalised_name] = school_class
+    numbers = {
+        " ".join(str((line.values or {}).get("admission_number", "")).split()).casefold()
+        for line in lines
+    }
+    taken: set[str | None] = set(
+        await session.scalars(
+            select(func.lower(User.admission_number)).where(
+                User.school_id == school_id, func.lower(User.admission_number).in_(numbers)
+            )
+        )
+    )
+
+    rows: list[ReadStudentRow] = []
+    rejected: list[RejectedStudentRow] = []
+    for line in lines:
+        values = {key: str(value or "") for key, value in (line.values or {}).items()}
+        number = " ".join(values.get("admission_number", "").split())
+        found = classes.get(line.normalised_class_name or "")
+
+        def refuse(
+            field: str, reason: str, line: Any = line, values: dict[str, str] = values
+        ) -> None:
+            rejected.append(
+                RejectedStudentRow(
+                    row_number=line.row_number,
+                    field=field,
+                    value=values.get(field, ""),
+                    reason=reason,
+                )
+            )
+
+        if line.rejected:
+            refuse(line.rejection_field or "", line.rejection_reason or "")
+        elif found is None:
+            refuse(
+                "class",
+                f"There is no class called {values['class']} at your school. "
+                "Add the class first, or correct its name in the file.",
+            )
+        elif number.casefold() in taken:
+            refuse(
+                "admission_number",
+                f"A student at your school already has the admission number {number}.",
+            )
+        else:
+            born = _parse_date(values["date_of_birth"])
+            assert born is not None  # an unreadable date was refused above
+            try:
+                # What /students/bulk would say of this row, said now.
+                student = StudentEnroll.model_validate(
+                    {
+                        "firstName": values["first_name"],
+                        "lastName": values["last_name"],
+                        "classId": found.id,
+                        "admissionNumber": number,
+                        "dateOfBirth": born,
+                        "parentEmail": values["guardian_email"],
+                        "parentFirstName": values.get("guardian_first_name") or None,
+                        "parentLastName": values.get("guardian_last_name") or None,
+                    }
+                )
+            except ValidationError as error:
+                field = _FILE_COLUMNS.get(str(error.errors()[0]["loc"][0]), "")
+                refuse(
+                    field,
+                    f"Row {line.row_number}'s {field.replace('_', ' ')} is not one Nevo can use. "
+                    "Correct it in the file.",
+                )
+                continue
+            rows.append(
+                ReadStudentRow(
+                    row_number=line.row_number,
+                    first_name=student.first_name,
+                    last_name=student.last_name,
+                    class_id=found.id,
+                    class_name=found.name,
+                    admission_number=number,
+                    date_of_birth=born,
+                    parent_email=str(student.parent_email),
+                    parent_first_name=student.parent_first_name,
+                    parent_last_name=student.parent_last_name,
+                )
+            )
+    return StudentFileRead(file_name=file.filename, rows=rows, rejected=rejected)
+
+
+#: The file's column behind each field of StudentEnroll.
+_FILE_COLUMNS = {
+    "firstName": "first_name",
+    "lastName": "last_name",
+    "admissionNumber": "admission_number",
+    "dateOfBirth": "date_of_birth",
+    "parentEmail": "guardian_email",
+    "parentFirstName": "guardian_first_name",
+    "parentLastName": "guardian_last_name",
+}
 
 
 class BulkStudentRejected(BaseModel):
@@ -1440,6 +1701,25 @@ async def enroll_students_in_bulk(
                 }
             )
     return {"created": created, "rejected": rejected}
+
+
+async def _may_ask_parents(request: Request, principal: AuthPrincipal) -> bool:
+    """S163: the consent request route's own rule, for the request enrolment sends.
+
+    An administrator with neither Roster nor Learning Support adds the child
+    and the parent's address; consentRequested false says the parent is still
+    to be asked, by somebody who may.
+    """
+
+    service = getattr(request.app.state, "permission_service", None)
+    if service is None:
+        logger.warning("Parent consent not requested: permission service is not configured")
+        return False
+    try:
+        snapshot = await service.permissions_for(principal)
+    except PermissionDeniedError:
+        return False
+    return bool({PermissionScope.ROSTER, PermissionScope.SENCO} & set(snapshot.assigned_scopes))
 
 
 async def _ask_this_parent_now(

@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.access import accessible_lessons
 from nevo.api import me_responses
+from nevo.api.ai_gateway import AiGatewayDependency
 from nevo.api.auth import OptionalPrincipalDependency, PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.consent import StudentLearningConsent
@@ -362,10 +363,11 @@ class ClassCodeConnectionRequest(BaseModel):
 class UploadRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
-    title: str = Field(min_length=1, max_length=255)
-    filename: str = Field(min_length=1, max_length=255)
+    #: The parser gives the lesson a better name than this.
+    title: str = Field(default="Pasted text", min_length=1, max_length=255)
+    filename: str = Field(default="pasted-text.txt", min_length=1, max_length=255)
     scope: str = Field(default="lesson", pattern="^(lesson|unit|term)$")
-    source_type: LessonSourceType = Field(alias="sourceType")
+    source_type: LessonSourceType = Field(default=LessonSourceType.TEXT, alias="sourceType")
     source_text: str = Field(alias="sourceText", min_length=1)
     subject: str | None = Field(default=None, max_length=120)
 
@@ -2784,11 +2786,15 @@ async def step_up(
     segment = await session.get(LessonSegment, payload.segment_id)
     if segment is None or segment.lesson_id != lesson_id:
         raise HTTPException(404, detail="Lesson segment not found")
-    # S129: one step-up per section. A second ask after a miss would return
-    # the same item while delivery_state keeps one stepUp.
+    # S129: one step-up per section. S162: every section it was asked in is
+    # kept, so going back to an earlier one does not bring a second.
     state = cast(dict[str, object], sitting.delivery_state or {})
     previous = cast(dict[str, object], state.get(DELIVERY_KEY) or {})
-    if str(previous.get("askedIn") or previous.get("segmentId")) == str(segment.id):
+    asked = list(cast(list[str], previous.get("askedInSections") or []))
+    latest = previous.get("askedIn") or previous.get("segmentId")
+    if latest and str(latest) not in asked:
+        asked.append(str(latest))
+    if str(segment.id) in asked:
         return StepUpResponse(session_id=sitting.id, available=False)
     item = await harder_item(session, sitting, segment)
     if item is None:
@@ -2820,6 +2826,7 @@ async def step_up(
         **(sitting.delivery_state or {}),
         DELIVERY_KEY: {
             "askedIn": str(segment.id),
+            "askedInSections": [*asked, str(segment.id)],
             "segmentId": str(item.segment.id),
             "questionId": str(item.question.get("id")),
             "level": item.level,
@@ -3839,16 +3846,23 @@ async def offline_package(
 
 
 @router.post(
-    "/uploads/text", response_model=UploadCreatedResponse, status_code=status.HTTP_201_CREATED
+    "/uploads/text",
+    response_model=UploadCreatedResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses=me_responses.UPLOAD,
 )
 async def staged_upload(
     payload: UploadRequest,
     principal: PrincipalDependency,
     session: DatabaseSession,
 ) -> dict[str, object]:
-    actor = await require_school_actor(
-        session, principal, roles={UserRole.TEACHER, UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN}
-    )
+    """Text pasted into a box. A /me learner needs to send only sourceText (S179)."""
+
+    actor = await _uploading_actor(session, principal)
+    if len(payload.source_text.encode("utf-8")) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Lesson text exceeds 50 MB")
+    if not has_lesson_text(payload.source_text):
+        raise HTTPException(status_code=400, detail="No readable lesson text was found")
     return await _queue_upload(
         payload,
         actor=actor,
@@ -3856,6 +3870,112 @@ async def staged_upload(
         source_content=payload.source_text.encode("utf-8"),
         content_type="text/plain; charset=utf-8",
         source_is_extracted_text=True,
+    )
+
+
+@router.post(
+    "/uploads/photo",
+    response_model=UploadCreatedResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        **me_responses.UPLOAD,
+        413: {"description": "photo_too_large"},
+        415: {"description": "photo_kind_not_accepted: image/jpeg, image/png or image/webp"},
+        422: {
+            "description": (
+                "photo_missing; person_in_photo: not read, take another; "
+                "photo_unreadable: take another; photo_not_used: the safety check "
+                "stopped it and would again, so offer pasting the text"
+            )
+        },
+        503: {"description": "photo_reader_unavailable: Nevo failed, not the photo; send it again"},
+    },
+)
+async def staged_photo_upload(
+    request: Request,
+    principal: PrincipalDependency,
+    session: DatabaseSession,
+    gateway: AiGatewayDependency,
+    scope: Annotated[str, Query(pattern="^(lesson|unit|term)$")] = "lesson",
+    subject: Annotated[str | None, Query(max_length=120)] = None,
+) -> dict[str, object]:
+    """S179, /me only: a photographed page, as the request body.
+
+    The body rather than a file field, because a file field is written to disk
+    on its way in. The photo is held for the read and then gone; only the text
+    Nevo read from it is kept, as the lesson's source.
+    """
+
+    from nevo.domain.ai_gateway.entities import MAX_IMAGE_BYTES, ProviderImage
+    from nevo.me import page_photo
+
+    if principal.account_type != "individual":
+        raise HTTPException(status_code=403, detail={"code": "individual_account_required"})
+    kind = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+    if kind not in {"image/jpeg", "image/png", "image/webp"}:
+        raise HTTPException(status_code=415, detail={"code": "photo_kind_not_accepted"})
+    actor = await _uploading_actor(session, principal)
+    # Before the photo goes anywhere: a guardian's consent, and a lesson left
+    # this month. _queue_upload asks again when the lesson is really begun.
+    try:
+        await require_upload_allowed(session, actor)
+    except UploadRefused as refusal:
+        raise _upload_refusal(refusal) from refusal
+    learner_id = actor.id
+    # Lets go of the learner's upload lock and the connection while Nevo reads.
+    await session.commit()
+    held = bytearray()
+    async for chunk in request.stream():
+        held += chunk
+        if len(held) > MAX_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail={"code": "photo_too_large"})
+    if not held:
+        raise HTTPException(status_code=422, detail={"code": "photo_missing"})
+    try:
+        page = await page_photo.read_page(
+            gateway,
+            learner_id=learner_id,
+            image=ProviderImage(data=bytes(held), media_type=kind),
+            subject=subject,
+        )
+    except page_photo.PageNotRead as error:
+        raise HTTPException(status_code=422, detail={"code": error.code}) from error
+    except page_photo.PageReaderUnavailable as error:
+        raise HTTPException(status_code=503, detail={"code": "photo_reader_unavailable"}) from error
+    finally:
+        held.clear()
+    if not has_lesson_text(page):
+        raise HTTPException(status_code=422, detail={"code": "photo_unreadable"})
+    return await _queue_upload(
+        UploadRequest(
+            title="Photographed page",
+            filename="photographed-page.txt",
+            scope=scope,
+            sourceText=page,
+            subject=subject,
+        ),
+        actor=await _uploading_actor(session, principal),
+        session=session,
+        source_content=page.encode("utf-8"),
+        content_type="text/plain; charset=utf-8",
+        source_is_extracted_text=True,
+    )
+
+
+async def _uploading_actor(session: AsyncSession, principal: PrincipalDependency) -> User:
+    """Who may start a lesson: a school's staff, or a /me learner for themselves."""
+
+    if principal.account_type == "individual":
+        # /me: a learner uploads for an audience of one. The gate is in
+        # _queue_upload, where a new preparation actually begins.
+        actor = await actor_user(session, principal)
+        if actor.role is not UserRole.STUDENT:
+            raise HTTPException(status_code=403, detail={"code": "student_required"})
+        return actor
+    return await require_school_actor(
+        session,
+        principal,
+        roles={UserRole.TEACHER, UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN},
     )
 
 
@@ -4086,18 +4206,7 @@ async def _ingest_one_file(
         raise HTTPException(status_code=400, detail="Could not read lesson file") from error
     if not has_lesson_text(source_text):
         raise HTTPException(status_code=400, detail="No readable lesson text was found")
-    if principal.account_type == "individual":
-        # /me: a learner uploads for an audience of one. The gate is in
-        # _queue_upload, where a new preparation actually begins.
-        actor = await actor_user(session, principal)
-        if actor.role is not UserRole.STUDENT:
-            raise HTTPException(status_code=403, detail={"code": "student_required"})
-    else:
-        actor = await require_school_actor(
-            session,
-            principal,
-            roles={UserRole.TEACHER, UserRole.SENCO_ADMIN, UserRole.OTHER_ADMIN},
-        )
+    actor = await _uploading_actor(session, principal)
     reused = await find_reusable_upload(
         session,
         actor_id=actor.id,

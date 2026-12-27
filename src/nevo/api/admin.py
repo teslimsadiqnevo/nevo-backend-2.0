@@ -333,6 +333,10 @@ class SubprocessorRow(BaseModel):
     data: str
     region: str | None = None
     applies: Literal["always", "when_connected"]
+    #: S191: the provider page's headings, 4.1 to 4.4, in that order.
+    group: Literal["running_nevo", "building_lessons", "contact_and_payment", "school_connected"]
+    #: S191: the day this row was last read off the provider.
+    last_checked: date = Field(alias="lastChecked")
 
 
 class SubprocessorRegisterResponse(BaseModel):
@@ -370,6 +374,8 @@ def provider_register() -> SubprocessorRegisterResponse:
                 data=item.data,
                 region=item.region,
                 applies=item.applies,
+                group=item.group,
+                lastChecked=item.last_checked,
             )
             for item in SUBPROCESSORS
         ],

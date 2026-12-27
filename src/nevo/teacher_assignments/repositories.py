@@ -237,7 +237,7 @@ class SqlAlchemyTeacherAssignmentRepository:
             await session.execute(
                 update(TeacherClassAssignmentModel)
                 .where(TeacherClassAssignmentModel.id == current.id)
-                .values(removed_at=assigned_at)
+                .values(removed_at=assigned_at, removed_by_user_id=assigned_by_user_id)
             )
             replacement = TeacherClassAssignmentModel(
                 id=uuid4(),
@@ -265,6 +265,7 @@ class SqlAlchemyTeacherAssignmentRepository:
         school_id: UUID,
         assignment_id: UUID,
         removed_at: datetime,
+        removed_by_user_id: UUID,
     ) -> bool:
         async with self._sessions.begin() as session:
             result = await session.execute(
@@ -274,7 +275,7 @@ class SqlAlchemyTeacherAssignmentRepository:
                     TeacherClassAssignmentModel.school_id == school_id,
                     TeacherClassAssignmentModel.removed_at.is_(None),
                 )
-                .values(removed_at=removed_at)
+                .values(removed_at=removed_at, removed_by_user_id=removed_by_user_id)
                 .returning(TeacherClassAssignmentModel.id)
             )
             return result.scalar_one_or_none() is not None

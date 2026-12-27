@@ -28,6 +28,8 @@ from nevo.notifications.admin_recipients import admin_recipients
 from nevo.notifications.dispatch import notify_each
 
 MANUAL_PROVIDER = "manual_transfer"
+#: A school's own word that it has sent a transfer (nevo.billing.repositories).
+TRANSFER_REPORT_PROVIDER = "bank_transfer_report"
 """Distinguishes money confirmed by a human from money the processor saw."""
 
 #: S97: how long a school keeps full access after a payment is reversed.
@@ -262,6 +264,9 @@ class SqlAlchemyPaymentRepository:
                     PaymentTransaction.invoice_id == invoice_id,
                     PaymentTransaction.school_id == school_id,
                     PaymentTransaction.reversed_at.is_(None),
+                    # A school's own report is a claim, not a payment. Once
+                    # confirmed it is a success row too, and a later one.
+                    PaymentTransaction.provider != TRANSFER_REPORT_PROVIDER,
                 ).order_by(PaymentTransaction.paid_at.desc())
             else:
                 return None
@@ -282,6 +287,20 @@ class SqlAlchemyPaymentRepository:
             now = datetime.now(UTC)
             record.reversed_at = now
             record.last_error = reason[:1000]
+            if record.provider == MANUAL_PROVIDER:
+                # S185: the report this payment was confirmed from says so too.
+                await session.execute(
+                    update(PaymentTransaction)
+                    .where(
+                        PaymentTransaction.school_id == record.school_id,
+                        PaymentTransaction.invoice_id == record.invoice_id,
+                        PaymentTransaction.provider == TRANSFER_REPORT_PROVIDER,
+                        PaymentTransaction.provider_reference == record.provider_reference,
+                        PaymentTransaction.status == PaymentTransactionStatus.SUCCESS,
+                        PaymentTransaction.reversed_at.is_(None),
+                    )
+                    .values(reversed_at=now)
+                )
             if invoice.status is InvoiceStatus.PAID:
                 invoice.status = InvoiceStatus.PENDING
                 invoice.paid_at = None
@@ -382,6 +401,9 @@ class SqlAlchemyPaymentRepository:
                 select(PaymentTransaction).where(
                     PaymentTransaction.provider_reference == bank_reference,
                     PaymentTransaction.provider == MANUAL_PROVIDER,
+                    # One the bank returned is finished; the same reference
+                    # after it is a new payment (S185).
+                    PaymentTransaction.reversed_at.is_(None),
                 )
             )
             if existing is not None:

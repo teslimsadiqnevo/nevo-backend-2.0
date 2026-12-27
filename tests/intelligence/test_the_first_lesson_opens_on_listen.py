@@ -141,6 +141,19 @@ def test_an_answer_counts_for_the_format_its_section_was_in() -> None:
     assert section_format({}, "b") == "text"
 
 
+def test_a_section_with_no_recording_counts_for_reading() -> None:
+    """S180: Listen is never credited with an answer that was read."""
+    listening = {"openingFormat": "audio"}
+    assert section_format(listening, "b", ["text"]) == "text"
+    assert section_format(listening, "b", ["text", "audio"]) == "audio"
+
+
+def test_an_activity_counts_for_no_format() -> None:
+    picked = {"segmentChoices": {"a": {"modality": "interactive"}}}
+    assert section_format(picked, "a") is None
+    assert section_format({"openingFormat": "audio"}, "c", ["interactive"]) is None
+
+
 def test_pace_and_wording_are_never_read() -> None:
     import inspect
 

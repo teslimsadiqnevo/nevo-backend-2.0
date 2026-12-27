@@ -120,3 +120,55 @@ async def test_a_refusal_is_reported_as_not_asked_and_not_raised() -> None:
 @pytest.mark.asyncio
 async def test_an_unconfigured_consent_service_does_not_fail_the_enrolment() -> None:
     assert await _ask(None, "guardian@example.test") is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("scopes", "asked"),
+    [({"roster"}, True), ({"senco"}, True), ({"billing"}, False), (set(), False)],
+)
+async def test_only_an_admin_who_may_ask_parents_asks_them(scopes: set[str], asked: bool) -> None:
+    """S163: the same rule as the consent request route."""
+
+    from nevo.domain.permissions.vocabulary import PermissionScope
+
+    held = frozenset(PermissionScope(item) for item in scopes)
+    service = SimpleNamespace(
+        permissions_for=AsyncMock(return_value=SimpleNamespace(assigned_scopes=held))
+    )
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(permission_service=service))
+    )
+    assert await product_admin._may_ask_parents(request, SimpleNamespace()) is asked  # type: ignore[arg-type]
+
+
+def test_half_term_is_the_current_terms_own() -> None:
+    """S167: past the first term's break, the second term's says nothing yet."""
+
+    from datetime import date
+
+    from nevo.parents.subject_reader import BREAKS_KEY, TERM_DATES_KEY
+
+    config: dict[str, object] = {
+        TERM_DATES_KEY: ["2026-09-14", "2027-01-11"],
+        BREAKS_KEY: [
+            {"start": "2026-10-26", "end": "2026-10-30"},
+            {"start": "2027-02-22", "end": "2027-02-26"},
+        ],
+    }
+    said = {
+        day: product_admin._half_term(config, day)
+        for day in (
+            date(2026, 10, 1),
+            date(2026, 10, 28),
+            date(2026, 12, 1),
+            date(2027, 1, 20),
+        )
+    }
+    assert list(said.values()) == [
+        "before_half_term",
+        "half_term_break",
+        "after_half_term",
+        "before_half_term",
+    ]
+    assert product_admin._half_term({BREAKS_KEY: config[BREAKS_KEY]}, date(2026, 10, 1)) is None

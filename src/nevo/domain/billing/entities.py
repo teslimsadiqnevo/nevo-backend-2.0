@@ -200,3 +200,6 @@ class TransferReport:
     invoice_id: UUID
     bank_reference: str
     status: PaymentTransactionStatus
+    reported_at: datetime
+    #: S185: when the bank returned the payment this report was confirmed as.
+    returned_at: datetime | None = None

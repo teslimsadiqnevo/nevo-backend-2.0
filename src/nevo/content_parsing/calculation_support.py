@@ -80,7 +80,15 @@ async def add_calculation_support(
     return written
 
 
-async def _write(gateway: Any, lesson: Any, segment: Any, actor_id: UUID) -> dict[str, Any]:
+async def _write(
+    gateway: Any,
+    lesson: Any,
+    segment: Any,
+    actor_id: UUID,
+    wanted: set[str] | None = None,
+) -> dict[str, Any]:
+    """Support for the steps in ``wanted``, or for every step that has none."""
+
     from nevo.content_parsing.depth import _json_payload
     from nevo.domain.ai_gateway.entities import AiGenerationRequest
     from nevo.domain.ai_gateway.vocabulary import AiService
@@ -94,7 +102,10 @@ async def _write(gateway: Any, lesson: Any, segment: Any, actor_id: UUID) -> dic
             "hint": step.get("hint"),
         }
         for step in _steps(segment.calculation_variant)
-        if isinstance(step, dict) and step.get("stepId") and _lacks_support(step)
+        if isinstance(step, dict)
+        and step.get("stepId")
+        and _lacks_support(step)
+        and (wanted is None or str(step["stepId"]) in wanted)
     ]
     result = await gateway.generate(
         AiGenerationRequest(

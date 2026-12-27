@@ -46,6 +46,7 @@ class TeacherAssignmentRepository(Protocol):
         school_id: UUID,
         assignment_id: UUID,
         removed_at: datetime,
+        removed_by_user_id: UUID,
     ) -> bool: ...
 
     async def teacher_classes(

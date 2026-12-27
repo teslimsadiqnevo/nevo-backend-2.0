@@ -76,12 +76,18 @@ def test_only_the_ops_login_and_only_numbers_that_work(runtime):
     assert _in_force(runtime) == DEFAULTS
 
 
-def test_a_section_quit_on_audio_is_read_from_what_the_player_logged(runtime):
-    """The logged leaving of a section, through the real tables."""
+@pytest.mark.parametrize(("recorded", "credited"), [(True, "audio"), (False, "text")])
+def test_a_section_quit_on_audio_is_read_from_what_the_player_logged(runtime, recorded, credited):
+    """The logged leaving of a section, through the real tables.
+
+    S180: one with no recording opened on reading, so it counts for reading.
+    """
 
     async def seed_and_read():
         async with runtime.sessions.begin() as session:
             segment = await session.get(LessonSegment, runtime.ids["segment"])
+            if recorded:
+                segment.audio_variant = {"audioUrl": "https://example.invalid/a.mp3"}
             session.add(
                 LessonSegment(
                     id=uuid4(),
@@ -120,4 +126,4 @@ def test_a_section_quit_on_audio_is_read_from_what_the_player_logged(runtime):
         async with runtime.sessions() as session:
             return await format_read(session, await session.get(User, runtime.ids["student"]))
 
-    assert run(seed_and_read()).rates["audio"] == (0.0, 1)
+    assert run(seed_and_read()).rates == {credited: (0.0, 1)}

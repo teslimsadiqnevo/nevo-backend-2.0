@@ -90,6 +90,7 @@ class TeacherAssignmentService:
             school_id=self._school_id(actor),
             assignment_id=assignment_id,
             removed_at=self._now(),
+            removed_by_user_id=actor.user_id,
         )
         if not removed:
             raise AssignmentNotFoundError

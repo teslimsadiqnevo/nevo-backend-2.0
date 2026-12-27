@@ -395,6 +395,7 @@ def _state(
                 field=row.rejection_field or "",
                 value=row.rejection_value or "",
                 reason=row.rejection_reason or "",
+                kind=row.kind,
             )
             for row in rows
             if row.rejected
@@ -481,10 +482,11 @@ def _reject_incomplete(
             "take it from the school's own record rather than asking the child."
         )
         return
-    email = values.get("parent_email") or values.get("email") or ""
+    email_column = "guardian_email" if "guardian_email" in values else "email"
+    email = values.get(email_column) or ""
     if email and "@" not in email:
         row.rejected = True
-        row.rejection_field = "parent_email" if "parent_email" in values else "email"
+        row.rejection_field = email_column
         row.rejection_value = email
         row.rejection_reason = f"{email} is not an email address."
 

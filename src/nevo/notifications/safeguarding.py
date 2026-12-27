@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.db.models.account import User
 from nevo.db.models.permission import LearningSupportGrant
-from nevo.domain.accounts.vocabulary import NotificationType, UserStatus
+from nevo.domain.accounts.vocabulary import NotificationType, UserRole, UserStatus
 from nevo.notifications.dispatch import notify
 
 logger = logging.getLogger(__name__)
@@ -32,8 +32,9 @@ NOT_ACTIONABLE_ALONE = "privacy_abuse"
 #: Staff-facing words, pending Lydia. Neutral, and naming no child.
 TITLE = "Something new on the safeguarding list"
 DESCRIPTION = "A new entry is waiting on your school's safeguarding list."
-#: Where the app shows the list. Unknown until Yinka confirms the path.
-NAVIGATES_TO: str | None = None
+#: Where the app shows the list (S197). A teacher holding Learning Support has
+#: no page for it, so theirs opens nothing.
+ADMIN_PATH = "/admin/safeguarding"
 
 
 def appears_on_the_list(event) -> bool:
@@ -73,6 +74,6 @@ async def notify_learning_support(session: AsyncSession, event) -> int:
             notification_type=NotificationType.SAFEGUARDING_FLAG,
             title=TITLE,
             description=DESCRIPTION,
-            navigates_to=NAVIGATES_TO,
+            navigates_to=None if role is UserRole.TEACHER else ADMIN_PATH,
         )
     return len(holders)

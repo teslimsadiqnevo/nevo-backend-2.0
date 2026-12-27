@@ -14,29 +14,20 @@ Nigeria, and that is exactly the line a school cannot be left to draft.
 from __future__ import annotations
 
 import hashlib
+import textwrap
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.api.product_common import can_access_student
+from nevo.compliance.documents import consent_version, notice_version
+from nevo.consent.cross_border import WHERE
 from nevo.db.models.account import User
 from nevo.db.models.consent import ParentLink
+from nevo.domain.accounts.vocabulary import ConsentType
 from nevo.intelligence.compliance_audit import render_simple_pdf
 from nevo.storage import StorageError, SupabaseStorage
-
-#: The version of the privacy notice this form carries. Stored on every
-#: consent record taken against it, because "the parent consented" means
-#: nothing without what they were shown when they did.
-NOTICE_VERSION = "2026-09-v1"
-
-#: Where lesson content is processed. Named rather than described, because a
-#: parent consenting to a transfer out of Nigeria is entitled to know to whom.
-PROCESSORS_OUTSIDE_NIGERIA = (
-    "Anthropic (United States) - writes and adapts lesson material",
-    "OpenAI (United States) - draws lesson illustrations",
-    "YarnGPT - reads lesson text aloud",
-)
 
 
 def consent_form_lines(*, school_name: str, student_name: str | None = None) -> list[str]:
@@ -62,10 +53,10 @@ def consent_form_lines(*, school_name: str, student_name: str | None = None) -> 
         "1. I give permission for my child to use Nevo.",
         "   Signed: ______________________  Date: ______________",
         "",
-        "2. SEPARATE PERMISSION - processing outside Nigeria.",
-        "   Some lesson text is sent to these companies, which are outside",
-        "   Nigeria, to write and read lesson material:",
-        *[f"   - {processor}" for processor in PROCESSORS_OUTSIDE_NIGERIA],
+        # Lydia's words, the same ones the email carries (S194). This listed
+        # three companies, the shorter list she ruled out.
+        "2. SEPARATE PERMISSION - handling outside Nigeria.",
+        *textwrap.wrap(WHERE, 68, initial_indent="   ", subsequent_indent="   "),
         "   Tick and sign only if you agree to this.",
         "   [ ] I agree    Signed: ______________________  Date: ____________",
         "",
@@ -76,8 +67,10 @@ def consent_form_lines(*, school_name: str, student_name: str | None = None) -> 
         "Parent's name (please print): ______________________________",
         "Relationship to the child: _________________________________",
         "",
-        f"Privacy notice version {NOTICE_VERSION}. Keep the top copy; return",
-        "this page to the school office.",
+        f"Privacy notice version {notice_version()}. Handling outside Nigeria",
+        f"version {consent_version(ConsentType.CROSS_BORDER_TRANSFER)}. Keep the top copy; "
+        "return this page to the",
+        "school office.",
     ]
 
 

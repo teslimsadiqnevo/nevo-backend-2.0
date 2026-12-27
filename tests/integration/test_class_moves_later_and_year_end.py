@@ -165,6 +165,10 @@ def test_the_year_end_plan_commit_and_undo(me, monkeypatch):
             return run.id
 
     run_id = asyncio.run(commit())
+    # S173: a second press is refused while this one stands.
+    with pytest.raises(class_moves.YearEndConflict) as refused:
+        asyncio.run(commit())
+    assert refused.value.code == "year_end_already_run"
     assert _class_of(sessions, kids["Ayo"]) == classes["JSS 2A"]
     assert _class_of(sessions, kids["Bisi"]) == classes["JSS 1A"]
     assert _class_of(sessions, kids["Chidi"]) is None
@@ -177,6 +181,9 @@ def test_the_year_end_plan_commit_and_undo(me, monkeypatch):
             result = await class_moves.undo_year_end(session, run, actor_user_id=admin_id)
         async with sessions() as session:
             chidi = await session.get(User, kids["Chidi"])
+            kept = await session.get(YearEndRun, run_id)
+            # S175: still there after a reload.
+            assert (kept.undone_count, kept.skipped_count) == (2, 0)
             return result, chidi.status.value, chidi.deactivated_at
 
     (undone, skipped), status, deactivated = asyncio.run(undo())
@@ -184,6 +191,7 @@ def test_the_year_end_plan_commit_and_undo(me, monkeypatch):
     assert status == "active" and deactivated is None
     assert _class_of(sessions, kids["Ayo"]) == classes["JSS 1A"]
     assert _class_of(sessions, kids["Chidi"]) == classes["SS 3A"]
+    assert asyncio.run(commit()) != run_id  # undone, so it can be run again
 
 
 def test_year_steps_read_the_ways_schools_write_them():

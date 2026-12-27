@@ -94,6 +94,9 @@ class RejectedRow(CamelResponse):
     field: str
     value: str
     reason: str
+    #: S168: the file it came from, teacher or student, as
+    #: PATCH /onboarding/rows/{kind}/{row_number} takes it.
+    kind: OnboardingRowKind
 
     @classmethod
     def from_view(cls, view: RejectedRowView) -> RejectedRow:
@@ -102,6 +105,7 @@ class RejectedRow(CamelResponse):
             field=view.field,
             value=view.value,
             reason=view.reason,
+            kind=view.kind,
         )
 
 

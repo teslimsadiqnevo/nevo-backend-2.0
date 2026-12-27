@@ -86,7 +86,10 @@ def test_each_step_says_what_happened(me, monkeypatch):
 
     lesson, teacher = asyncio.run(seed())
 
-    async def write(gateway, lesson, segment, actor_id):
+    asked = []
+
+    async def write(gateway, lesson, segment, actor_id, wanted):
+        asked.append(wanted)
         return {"a": {"conceptExplanation": "Interest is what the bank adds."}}
 
     monkeypatch.setattr(route.calculation_support, "_write", write)
@@ -104,6 +107,11 @@ def test_each_step_says_what_happened(me, monkeypatch):
     assert statuses == {"a": "proposed", "b": "nothing_usable", "c": "approved"}
     proposed = next(item for item in result.steps if item.step_id == "a")
     assert proposed.proposal.concept_explanation == "Interest is what the bank adds."
+
+    # S164: a second call leaves the waiting proposal, and tries nothing again.
+    again = {item.step_id: item.outcome for item in asyncio.run(run()).outcomes}
+    assert again == {"a": "already_proposed", "b": "nothing_usable", "c": "already_supported"}
+    assert asked == [{"a", "b"}]
 
     async def child_view():
         from nevo.api.lesson_contracts import CalculationStep

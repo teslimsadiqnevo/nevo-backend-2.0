@@ -3,7 +3,7 @@
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime, ForeignKey, Index, String, Uuid, func, text
+from sqlalchemy import Date, DateTime, ForeignKey, Index, Integer, String, Uuid, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -72,6 +72,11 @@ class YearEndRun(Base):
     )
     undo_until: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     undone_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    #: S175: what the undo put back, and what it left alone.
+    undone_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    skipped_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    #: S173: the academic year this run closed; one standing run a year.
+    academic_session: Mapped[str | None] = mapped_column(String(20), nullable=True)
     moves: Mapped[list[dict[str, object]]] = mapped_column(
         JSONB, nullable=False, server_default=text("'[]'::jsonb")
     )

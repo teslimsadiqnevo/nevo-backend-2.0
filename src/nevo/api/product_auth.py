@@ -1391,6 +1391,7 @@ async def reissue_teacher_invite(
     user.email = record.email
     for assignment in assignments:
         assignment.removed_at = None
+        assignment.removed_by_user_id = None
     await session.commit()
     delivery_status = "not_requested"
     from nevo.auth.email_confirmation import school_name_of
@@ -1483,7 +1484,7 @@ async def revoke_invite(
                 TeacherClassAssignment.teacher_id == reserved_teacher.id,
                 TeacherClassAssignment.removed_at.is_(None),
             )
-            .values(removed_at=now)
+            .values(removed_at=now, removed_by_user_id=actor.id)
         )
     await session.commit()
 

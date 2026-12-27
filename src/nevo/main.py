@@ -23,6 +23,7 @@ from nevo.ai_gateway.config import AiGatewaySettings
 from nevo.ai_gateway.wiring import build_ai_gateway
 from nevo.api.admin import router as admin_router
 from nevo.api.age_checks import router as age_check_router
+from nevo.api.agreements import router as agreements_router
 from nevo.api.ai_gateway import router as ai_gateway_router
 from nevo.api.application_attention import router as application_attention_router
 from nevo.api.ask_nevo import router as ask_nevo_router
@@ -569,6 +570,7 @@ app.include_router(format_ops_router)
 app.include_router(harness_seed_router)
 app.include_router(licences_router)
 app.include_router(providers_router)
+app.include_router(agreements_router)
 app.include_router(deferred_media_router)
 
 

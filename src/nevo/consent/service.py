@@ -18,7 +18,6 @@ from nevo.consent.errors import (
     StudentConsentAccessError,
 )
 from nevo.consent.ports import ConsentRepository, ConsentTokenService
-from nevo.consent.written import NOTICE_VERSION
 from nevo.domain.accounts.vocabulary import (
     ConsentMethod,
     ConsentStatus,
@@ -201,7 +200,6 @@ class ConsentService:
             child_date_of_birth=child_date_of_birth,
             parent_relationship=parent_relationship,
             parent_name=parent_name,
-            notice_version=NOTICE_VERSION,
         )
         if completion is not None and ConsentType.DATA_PROCESSING in completion.confirmed_types:
             await self._ask_cross_border(completion)

@@ -326,6 +326,21 @@ async def commit_year_end(
     class and their account is deactivated, exactly as removing them would.
     """
 
+    # Held until the commit, so two administrators pressing at once are one run.
+    school = await session.scalar(select(School).where(School.id == school_id).with_for_update())
+    current = school_academic_session(school.academic_config if school else None, school_today())
+    standing = await session.scalar(
+        select(YearEndRun.id).where(
+            YearEndRun.school_id == school_id,
+            YearEndRun.academic_session == current,
+            YearEndRun.undone_at.is_(None),
+        )
+    )
+    if standing is not None:
+        raise YearEndConflict(
+            "year_end_already_run",
+            f"The year-end move for {current} has already been made. Undo it to make another.",
+        )
     school_classes = set(
         await session.scalars(select(Class.id).where(Class.school_id == school_id))
     )
@@ -346,6 +361,7 @@ async def commit_year_end(
         committed_by_user_id=actor_user_id,
         committed_at=now,
         undo_until=now + YEAR_END_UNDO_WINDOW,
+        academic_session=current,
         moves=[],
     )
     session.add(run)
@@ -432,4 +448,5 @@ async def undo_year_end(
             pupil.deactivated_at = None
         undone += 1
     run.undone_at = now
+    run.undone_count, run.skipped_count = undone, skipped
     return undone, skipped

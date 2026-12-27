@@ -20,16 +20,17 @@ from nevo.db.models.billing import BillingEmailDelivery
 
 
 def test_every_contact_is_queued_not_only_the_primary() -> None:
-    source = inspect.getsource(issuance.queue_billing_emails)
+    assert "invoice_emails(session, invoice.school_id, kind)" in inspect.getsource(
+        issuance.queue_billing_emails
+    )
+    source = inspect.getsource(issuance.invoice_emails)
     assert "BillingContact.email" in source
-    assert "BillingContact.school_id == invoice.school_id" in source
+    assert "BillingContact.school_id == school_id" in source
     # No primary filter: narrowing to the primary contact would quietly undo
     # the reason the screen allows several in the first place. Checked
     # against the query rather than the whole function, so the docstring
     # explaining why is free to use the word.
-    query = source.split("existing =")[0]
-    assert "is_primary" not in query
-    assert "primary" not in query.split('"""')[-1]
+    assert "primary" not in source.split('"""')[-1]
 
 
 def test_a_school_with_no_contact_is_reported_rather_than_skipped() -> None:

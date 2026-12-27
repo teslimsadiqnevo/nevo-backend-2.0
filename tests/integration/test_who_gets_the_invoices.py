@@ -1,8 +1,10 @@
 """S97: who a school's billing emails go to, and the founding admin by default."""
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import update
 
 from tests.integration.test_me_identity import URL
 from tests.integration.test_payment_reversal_and_scoped_notices import _school_with_admins
@@ -16,6 +18,7 @@ pytestmark = [
 def test_contacts_get_what_they_are_set_to_and_somebody_always_gets_the_invoice(me):
     from nevo.billing.issuance import invoice_emails
     from nevo.billing.repositories import SqlAlchemyBillingRepository
+    from nevo.db.models.permission import Admin
     from nevo.domain.billing.entities import BillingContactUpdate
 
     _, _, sessions = me
@@ -25,6 +28,12 @@ def test_contacts_get_what_they_are_set_to_and_somebody_always_gets_the_invoice(
             school, admins = await _school_with_admins(session, billing_holder=True)
             school_id, founder = school.id, admins[0]
             founder_id, founder_email = founder.id, founder.email
+            # Both were made in the same moment here, so say who came first.
+            await session.execute(
+                update(Admin)
+                .where(Admin.user_id == founder_id)
+                .values(created_at=datetime.now(UTC) - timedelta(days=1))
+            )
 
         async def sent(kind):
             async with sessions() as session:

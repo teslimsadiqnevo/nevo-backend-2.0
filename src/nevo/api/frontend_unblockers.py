@@ -2,7 +2,7 @@ import hashlib
 import logging
 import re
 import statistics
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from io import BytesIO
 from typing import Annotated, Any, Literal, cast
 from uuid import UUID, uuid4
@@ -3299,24 +3299,56 @@ async def school_health(
 @router.get("/api/analytics/outcomes", response_model=OutcomesResponse, tags=["admin"])
 async def outcomes(
     actor: OversightScope,
+    session: DatabaseSession,
     analytics_service: SchoolAnalyticsServiceDependency,
     school_id: SchoolIdQuery = None,
+    year_group: str | None = Query(default=None, alias="yearGroup"),
+    interval: Literal["month", "week"] = "month",
+    first: Annotated[date | None, Query(alias="from")] = None,
+    last: Annotated[date | None, Query(alias="to")] = None,
 ) -> dict[str, object]:
+    """Lessons over time, for the school or one year group (S94, L148).
+
+    A year group is given as rates, without counts: taking the others' counts
+    from the school's would give those of a group too small to report. One
+    with too few learners in a month or week carries withheldLabel alone.
+    """
+
+    from nevo.api.reports import checked_period, cohort_of, day_start
+    from nevo.transformation_metrics.service import REPORTING_FLOOR, WITHHELD_LABEL
+
     target_school_id = school_id or actor.school_id
     if target_school_id is None or target_school_id != actor.school_id:
         raise HTTPException(status_code=404, detail="School not found")
-    rows = await analytics_service.monthly_outcomes(target_school_id)
+    checked_period(first, last)
+    label: str | None = None
+    learners: list[UUID] | None = None
+    if year_group is not None:
+        label, learners = await cohort_of(session, target_school_id, year_group)
+    rows = await analytics_service.outcomes(
+        target_school_id,
+        interval=interval,
+        learners=learners,
+        since=day_start(first) if first else None,
+        until=day_start(last + timedelta(days=1)) if last else None,
+    )
     return {
         "schoolId": str(target_school_id),
+        "yearGroup": label,
+        "interval": interval,
         "outcomes": [
-            {
+            {"period": row.period.isoformat(), "withheldLabel": WITHHELD_LABEL}
+            if label is not None and row.learners < REPORTING_FLOOR
+            else {
                 "period": row.period.isoformat(),
-                "sessions": row.sessions,
-                "completedSessions": row.completed_sessions,
-                "completionRate": round(row.completed_sessions / row.sessions, 4)
+                "sessions": row.sessions if label is None else None,
+                "completedSessions": row.completed_sessions if label is None else None,
+                "completionRate": round(
+                    row.completed_sessions / row.sessions, 4 if label is None else 2
+                )
                 if row.sessions
                 else 0.0,
-                "averageAdaptations": round(row.average_adaptations, 3),
+                "averageAdaptations": round(row.average_adaptations, 3 if label is None else 1),
             }
             for row in rows
         ],

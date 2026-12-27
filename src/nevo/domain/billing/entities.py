@@ -25,6 +25,9 @@ class BillingContactRecord:
     region: str | None
     postal_code: str | None
     country: str
+    name: str | None = None
+    role: str | None = None
+    receives: str = "every_invoice"
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,6 +164,11 @@ class BillingContactUpdate:
     region: str | None
     postal_code: str | None
     country: str
+    #: S97. None leaves what is held as it is, since an app that does not know
+    #: these yet sends the rest without them; "" clears a name or role.
+    name: str | None = None
+    role: str | None = None
+    receives: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

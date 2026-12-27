@@ -1,13 +1,14 @@
 from datetime import UTC, datetime, timedelta
+from typing import Any, Literal
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.db.models.account import User
 from nevo.db.models.signal_event import LessonSession
 from nevo.domain.accounts.vocabulary import UserRole
-from nevo.domain.school_analytics.entities import MonthlyOutcome, SchoolHealthSnapshot
+from nevo.domain.school_analytics.entities import PeriodOutcome, SchoolHealthSnapshot
 
 
 class SqlAlchemySchoolAnalyticsRepository:
@@ -53,30 +54,51 @@ class SqlAlchemySchoolAnalyticsRepository:
             completed_lesson_sessions=int(completed_sessions),
         )
 
-    async def monthly_outcomes(self, school_id: UUID) -> list[MonthlyOutcome]:
+    async def outcomes(
+        self,
+        school_id: UUID,
+        *,
+        interval: Literal["month", "week"],
+        learners: list[UUID] | None,
+        since: datetime | None,
+        until: datetime | None,
+    ) -> list[PeriodOutcome]:
+        """Lessons by month or week (from its Monday), in school time.
+
+        ``learners`` narrows it to a year group; None is the whole school.
+        """
+
+        period = func.date_trunc(
+            interval, func.timezone("Africa/Lagos", LessonSession.started_at)
+        ).label("period")
+        query: Select[Any] = (
+            select(
+                period,
+                func.count(LessonSession.id),
+                func.count(LessonSession.id).filter(LessonSession.completion_status == "completed"),
+                func.avg(LessonSession.proactive_adjustments_count),
+                func.count(func.distinct(LessonSession.student_id)),
+            )
+            .join(User, User.id == LessonSession.student_id)
+            .where(User.school_id == school_id)
+            .group_by(period)
+            .order_by(period)
+        )
+        if learners is not None:
+            query = query.where(LessonSession.student_id.in_(learners))
+        if since is not None:
+            query = query.where(LessonSession.started_at >= since)
+        if until is not None:
+            query = query.where(LessonSession.started_at < until)
         async with self._sessions() as session:
-            rows = (
-                await session.execute(
-                    select(
-                        func.date_trunc("month", LessonSession.started_at).label("period"),
-                        func.count(LessonSession.id).label("sessions"),
-                        func.count(LessonSession.id)
-                        .filter(LessonSession.completion_status == "completed")
-                        .label("completed"),
-                        func.avg(LessonSession.proactive_adjustments_count).label("adaptations"),
-                    )
-                    .join(User, User.id == LessonSession.student_id)
-                    .where(User.school_id == school_id)
-                    .group_by("period")
-                    .order_by("period")
-                )
-            ).all()
+            rows = (await session.execute(query)).all()
         return [
-            MonthlyOutcome(
-                period=period.date(),
+            PeriodOutcome(
+                period=start.date(),
                 sessions=int(sessions),
                 completed_sessions=int(completed),
                 average_adaptations=float(adaptations or 0),
+                learners=int(seen),
             )
-            for period, sessions, completed, adaptations in rows
+            for start, sessions, completed, adaptations, seen in rows
         ]

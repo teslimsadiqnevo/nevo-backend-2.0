@@ -14,6 +14,8 @@ with its commit when it ships.
 
 | Ask | Commit | Date |
 |-----|--------|------|
+| S94, S97: the school's reports and their exports, outcomes by period, week and year group; who receives each invoice, the founding admin by default, and the PO and tax ID | the commit adding this row | 27 Dec 2026 |
+| Yinka's December asks: S162 to S164, S166 to S170, S172 to S175, S179, S180, S182, S185, S191 to S194 (1, 2), S197 | 1fa8cea | 27 Dec 2026 |
 | The opening email is sent by a person, not a job; deletion receipts are deleted after 24 months | the commit adding this row | 26 Dec 2026 |
 | The provider list is confirmed and public; Lydia's words in the cross-border email; the opening email is dated and skips account holders | the commit adding this row | 26 Dec 2026 |
 | The school admin provider list corrected, Papertrail added; the blocked photo has Lydia's own words | the commit adding this row | 26 Dec 2026 |

@@ -231,6 +231,10 @@ class School(TimestampMixin, Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    #: S97: the school's own references, as its bursar wants them kept.
+    purchase_order_number: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    purchase_order_valid_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    tax_identification_number: Mapped[str | None] = mapped_column(String(60), nullable=True)
     contract_end: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,

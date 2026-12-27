@@ -12,8 +12,11 @@ class SchoolHealthSnapshot:
 
 
 @dataclass(frozen=True, slots=True)
-class MonthlyOutcome:
+class PeriodOutcome:
+    """One month's or week's lessons, and how many learners they are."""
+
     period: date
     sessions: int
     completed_sessions: int
     average_adaptations: float
+    learners: int

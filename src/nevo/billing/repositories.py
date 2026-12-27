@@ -237,6 +237,7 @@ class SqlAlchemyBillingRepository:
                 "region": update_data.region,
                 "postal_code": update_data.postal_code,
                 "country": update_data.country,
+                **_said(update_data),
                 "updated_by_user_id": actor_user_id,
                 "updated_at": datetime.now(UTC),
             }
@@ -301,6 +302,7 @@ class SqlAlchemyBillingRepository:
                 region=update_data.region,
                 postal_code=update_data.postal_code,
                 country=update_data.country,
+                **_said(update_data),
                 updated_by_user_id=actor_user_id,
             )
             session.add(record)
@@ -353,6 +355,8 @@ class SqlAlchemyBillingRepository:
                 "country",
             ):
                 setattr(record, field, getattr(update_data, field))
+            for field, value in _said(update_data).items():
+                setattr(record, field, value)
             record.updated_by_user_id = actor_user_id
             record.updated_at = datetime.now(UTC)
             try:
@@ -582,7 +586,21 @@ def _contact_record(record: BillingContact) -> BillingContactRecord:
         region=record.region,
         postal_code=record.postal_code,
         country=record.country,
+        name=record.name,
+        role=record.role,
+        receives=record.receives,
     )
+
+
+def _said(update_data: BillingContactUpdate) -> dict[str, str | None]:
+    """The name, role and receives an update gave; blank clears a name or role."""
+
+    given = {
+        "name": update_data.name,
+        "role": update_data.role,
+        "receives": update_data.receives,
+    }
+    return {field: value or None for field, value in given.items() if value is not None}
 
 
 def _payment_method_record(record: BillingPaymentMethod) -> PaymentMethodRecord:

@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.permissions import RequireScope
+from nevo.api.response_models import CamelResponse
 from nevo.billing.config import BankTransferSettings
 from nevo.billing.errors import (
     BillingContactExistsError,
@@ -73,6 +74,11 @@ from nevo.payments.service import PaymentService
 router = APIRouter(prefix="/api/billing", tags=["billing"])
 
 
+#: every_invoice: invoices, reminders and returned payments. attention_only:
+#: overdue reminders and returned payments.
+ContactReceives = Literal["every_invoice", "attention_only"]
+
+
 class BillingContactResponse(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
@@ -85,6 +91,9 @@ class BillingContactResponse(BaseModel):
     region: str | None
     postal_code: str | None = Field(alias="postalCode")
     country: str
+    name: str | None = None
+    role: str | None = None
+    receives: ContactReceives = "every_invoice"
 
     @classmethod
     def from_record(cls, record: BillingContactRecord) -> "BillingContactResponse":
@@ -98,6 +107,9 @@ class BillingContactResponse(BaseModel):
             region=record.region,
             postal_code=record.postal_code,
             country=record.country,
+            name=record.name,
+            role=record.role,
+            receives=record.receives,  # type: ignore[arg-type]
         )
 
 
@@ -483,6 +495,15 @@ class BillingContactRequest(BaseModel):
     region: str | None = Field(default=None, max_length=120)
     postal_code: str | None = Field(default=None, alias="postalCode", max_length=40)
     country: str = Field(min_length=2, max_length=120)
+    #: S97. Left out, what is held stays; "" clears a name or role.
+    name: str | None = Field(default=None, max_length=200)
+    role: str | None = Field(default=None, max_length=120)
+    receives: ContactReceives | None = None
+
+    @field_validator("name", "role")
+    @classmethod
+    def tidy(cls, value: str | None) -> str | None:
+        return None if value is None else " ".join(value.split())
 
     @field_validator("phone")
     @classmethod
@@ -784,16 +805,7 @@ async def update_billing_contact(
         record = await service.update_billing_contact(
             school_id=_school_id(actor),
             actor_user_id=actor.user_id,
-            update_data=BillingContactUpdate(
-                email=str(payload.email),
-                phone=payload.phone,
-                address_line1=payload.address_line1,
-                address_line2=payload.address_line2,
-                city=payload.city,
-                region=payload.region,
-                postal_code=payload.postal_code,
-                country=payload.country,
-            ),
+            update_data=_billing_contact_request_update(payload),
         )
     except BillingError as error:
         raise public_billing_error(error) from error
@@ -810,7 +822,79 @@ def _billing_contact_request_update(payload: BillingContactRequest) -> BillingCo
         region=payload.region,
         postal_code=payload.postal_code,
         country=payload.country,
+        name=payload.name,
+        role=payload.role,
+        receives=payload.receives,
     )
+
+
+class DefaultRecipientResponse(CamelResponse):
+    """The founding admin, who is sent the invoices no contact is set to receive."""
+
+    name: str | None
+    email: str | None
+    #: True while no billing contact receives every invoice.
+    in_use: bool
+
+
+@router.get("/billing-contacts/default", response_model=DefaultRecipientResponse)
+async def default_billing_recipient(
+    actor: BillingScopeDependency, session: DatabaseSession
+) -> DefaultRecipientResponse:
+    """S97: who gets the invoices when nobody on the contacts list does."""
+
+    from nevo.billing.issuance import invoice_emails
+    from nevo.learning_support.grants import fallback_school_admin
+
+    school_id = _school_id(actor)
+    admin = await fallback_school_admin(session, school_id)
+    _, defaulted = await invoice_emails(session, school_id, "issued")
+    return DefaultRecipientResponse(
+        name=" ".join(p for p in (admin.first_name, admin.last_name) if p) or None
+        if admin
+        else None,
+        email=admin.email if admin else None,
+        in_use=defaulted,
+    )
+
+
+class BillingReferences(CamelResponse):
+    """S97: what the school's own bursar files a payment under."""
+
+    purchase_order_number: str | None = Field(default=None, max_length=80)
+    purchase_order_valid_until: date | None = None
+    tax_identification_number: str | None = Field(default=None, max_length=60)
+
+    @field_validator("purchase_order_number", "tax_identification_number")
+    @classmethod
+    def tidy(cls, value: str | None) -> str | None:
+        return " ".join(value.split()) or None if value else None
+
+
+@router.get("/references", response_model=BillingReferences)
+async def read_billing_references(
+    actor: BillingScopeDependency, session: DatabaseSession
+) -> BillingReferences:
+    school = await session.get_one(School, _school_id(actor))
+    return BillingReferences(
+        purchase_order_number=school.purchase_order_number,
+        purchase_order_valid_until=school.purchase_order_valid_until,
+        tax_identification_number=school.tax_identification_number,
+    )
+
+
+@router.put("/references", response_model=BillingReferences)
+async def save_billing_references(
+    payload: BillingReferences, actor: BillingScopeDependency, session: DatabaseSession
+) -> BillingReferences:
+    """All three together: one left out is cleared."""
+
+    school = await session.get_one(School, _school_id(actor))
+    school.purchase_order_number = payload.purchase_order_number
+    school.purchase_order_valid_until = payload.purchase_order_valid_until
+    school.tax_identification_number = payload.tax_identification_number
+    await session.commit()
+    return payload
 
 
 @router.get("/billing-contacts", response_model=list[BillingContactResponse])

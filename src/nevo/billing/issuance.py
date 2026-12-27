@@ -2,6 +2,7 @@ import logging
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -322,6 +323,32 @@ async def _notify_billing_contacts(
     )
 
 
+#: The messages somebody set to attention_only is not sent: the invoice itself,
+#: and the reminders before it is late.
+ROUTINE_KINDS = frozenset({"issued", "reminder_7d", "reminder_due"})
+
+
+async def invoice_emails(
+    session: AsyncSession, school_id: UUID, kind: str
+) -> tuple[set[str], bool]:
+    """Who is emailed this kind of message, and whether that is the default.
+
+    The contacts set to receive it. With none, the founding admin (S97): an
+    invoice always goes to somebody.
+    """
+
+    from nevo.learning_support.grants import fallback_school_admin
+
+    query = select(BillingContact.email).where(BillingContact.school_id == school_id)
+    if kind in ROUTINE_KINDS:
+        query = query.where(BillingContact.receives == "every_invoice")
+    emails = set(await session.scalars(query))
+    if emails:
+        return emails, False
+    admin = await fallback_school_admin(session, school_id)
+    return ({admin.email} if admin and admin.email else set()), True
+
+
 async def queue_billing_emails(session: AsyncSession, *, invoice: Invoice, kind: str) -> int:
     """Queue each invoice message once per listed address and milestone.
 
@@ -331,17 +358,11 @@ async def queue_billing_emails(session: AsyncSession, *, invoice: Invoice, kind:
     screen.
     """
 
-    emails = set(
-        await session.scalars(
-            select(BillingContact.email).where(BillingContact.school_id == invoice.school_id)
-        )
-    )
+    emails, _ = await invoice_emails(session, invoice.school_id, kind)
     if not emails:
-        # A school that has never filled the contacts screen in. Nothing is
-        # queued, so the invoice reaches nobody by email - the in-app notice
-        # is all there is, and it goes to admins who may be exactly the
-        # people who cannot act on it. Said out loud because the alternative
-        # is an unpaid invoice nobody was ever sent.
+        # No contact and no active admin with an address either, so the
+        # invoice reaches nobody by email. Said out loud because the
+        # alternative is an unpaid invoice nobody was ever sent.
         logger.warning(
             "Invoice %s for school %s has no billing contact to email",
             invoice.invoice_number,

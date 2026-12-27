@@ -88,6 +88,7 @@ from nevo.api.product_admin import router as product_admin_router
 from nevo.api.product_auth import router as product_auth_router
 from nevo.api.product_learning import router as product_learning_router
 from nevo.api.providers import router as providers_router
+from nevo.api.reports import router as reports_router
 from nevo.api.request_context import set_request
 from nevo.api.safety_retention import router as safety_retention_router
 from nevo.api.scheduler import router as scheduler_router
@@ -571,6 +572,7 @@ app.include_router(harness_seed_router)
 app.include_router(licences_router)
 app.include_router(providers_router)
 app.include_router(agreements_router)
+app.include_router(reports_router)
 app.include_router(deferred_media_router)
 
 

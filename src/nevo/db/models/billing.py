@@ -312,6 +312,10 @@ class BillingContact(Base):
     __tablename__ = "billing_contacts"
     __table_args__ = (
         UniqueConstraint("school_id", "email", name="uq_billing_contacts_school_email"),
+        CheckConstraint(
+            "receives IN ('every_invoice', 'attention_only')",
+            name="billing_contact_receives_known",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -325,6 +329,14 @@ class BillingContact(Base):
         nullable=False,
     )
     email: Mapped[str] = mapped_column(String(255), nullable=False)
+    #: S97: who they are to the school. Null until somebody says.
+    name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    role: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    #: every_invoice, or attention_only: overdue reminders and a payment the
+    #: bank sent back, and not the invoices themselves.
+    receives: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="every_invoice", server_default="every_invoice"
+    )
     phone: Mapped[str | None] = mapped_column(String(50), nullable=True)
     address_line1: Mapped[str] = mapped_column(String(255), nullable=False)
     address_line2: Mapped[str | None] = mapped_column(String(255), nullable=True)

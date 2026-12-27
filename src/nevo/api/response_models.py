@@ -1892,15 +1892,22 @@ class SchoolHealthResponse(CamelResponse):
 
 
 class OutcomePeriodResponse(CamelResponse):
+    #: The month's first day, or the week's Monday.
     period: date
-    sessions: int
-    completed_sessions: int
-    completion_rate: float
-    average_adaptations: float
+    #: The two counts are given for the whole school only. The rates are null
+    #: where a year group has too few learners to report.
+    sessions: int | None = None
+    completed_sessions: int | None = None
+    completion_rate: float | None = None
+    average_adaptations: float | None = None
+    withheld_label: str | None = None
 
 
 class OutcomesResponse(CamelResponse):
     school_id: UUID
+    #: Null for the whole school.
+    year_group: str | None = None
+    interval: Literal["month", "week"] = "month"
     outcomes: list[OutcomePeriodResponse]
 
 

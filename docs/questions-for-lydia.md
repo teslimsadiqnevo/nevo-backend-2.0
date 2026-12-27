@@ -8,6 +8,8 @@ her ruling and the date, and build it.
 |---|-----|--------------|---------------|-------|
 | 5 | Share feedback, teacher lines | Six messages teachers read end "use Share feedback in the sidebar" (a lesson that could not be prepared, a picture or file held back by the safety check). Under the 19 Dec rule a line names the control and its screen, but in the teacher app Share feedback is on every screen. Should they end "use Share feedback" alone, or name somewhere specific? | Words a teacher reads, and her rule. | 19 Dec |
 | 10 | Handover 9 | Of the failures that reach nobody (error screens, pictures/narration not made, safety holds, Ask Nevo down, card payment failed, notification email undelivered), should any email support so its line may say so? | Which failures we promise to act on. | 19 Dec |
+| 30 | S97: a renewal the school has agreed | The renewal screen shows agreed terms and a new start date, and nothing records either. Who records that a school has agreed: the school's admin in the app, or one of us? And can the price per student change at renewal, or does it carry over? | A contract, and its price. | 27 Dec |
+| 31 | S97: a student added in the middle of a term | The designs disagree. D24b puts the full term price on the next invoice. D11b charges ₦150,000 each and the student is active only once it is paid. Today adding a student charges nothing, and the next scheduled invoice counts them. Which is right, and is a school on the annual plan charged the full year for a student who joins in month eight? | Real money, and whether a child waits for a payment. | 27 Dec |
 
 
 

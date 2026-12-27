@@ -140,6 +140,14 @@ def me_sign_up_url(base_url: str) -> str:
     return _url(base_url, ME_SIGN_UP_PATH)
 
 
+#: Document 07, the page Lydia's consent sentence points to. Checked live on 27 Dec.
+PROVIDERS_PATH = "/legal/providers"
+
+
+def providers_url(base_url: str) -> str:
+    return _url(base_url, PROVIDERS_PATH)
+
+
 #: Each school-side sign-in page, from the app's route list (11 Dec), every
 #: one checked live that day. One door per kind of account: every admin role
 #: shares one, a parent signs in with an emailed code, a child with a PIN.

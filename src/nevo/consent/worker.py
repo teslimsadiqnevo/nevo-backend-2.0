@@ -22,6 +22,7 @@ from nevo.domain.consent.vocabulary import (
 )
 from nevo.notifications.branding import render_email
 from nevo.notifications.email import ResendEmailDelivery
+from nevo.notifications.links import providers_url
 
 MAX_ATTEMPTS = 6
 EMAIL_SUBJECT = "Review your child's Nevo consent request"
@@ -219,10 +220,11 @@ class ConsentDeliveryWorker:
         elif cross_border_ask:
             expiry = expiry_line(expires_at)
             subject = cross_border.SUBJECT
-            message = cross_border.text(consent_url, child_name, expiry)
+            providers = providers_url(self._email.frontend_base_url)
+            message = cross_border.text(consent_url, child_name, expiry, providers)
             html = render_email(
                 heading=cross_border.HEADING,
-                paragraphs=cross_border.paragraphs(child_name),
+                paragraphs=cross_border.paragraphs(child_name, providers),
                 cta=(cross_border.CTA, consent_url),
                 footnote=cross_border.footnote(expiry),
             )

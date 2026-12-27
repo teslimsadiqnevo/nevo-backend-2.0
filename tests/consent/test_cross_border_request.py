@@ -1,7 +1,7 @@
 """S65: the cross-border request goes as its own link once data processing is given.
 
 Lydia, 10 Dec: unheld, its own request, and withdrawing it keeps the child's
-access. The automatic send waits for the provider page (cross_border.REQUEST_ON).
+access. The automatic send waits for L241 (cross_border.REQUEST_ON).
 """
 
 from datetime import UTC, datetime
@@ -18,6 +18,7 @@ from nevo.domain.consent.vocabulary import ParentContactMethod
 
 from .fakes import FixedConsentTokenService, MemoryConsentRepository
 
+PROVIDERS = "https://app.nevo.test/legal/providers"
 NOW = datetime(2026, 12, 11, 9, 0, tzinfo=UTC)
 
 
@@ -73,7 +74,7 @@ async def test_a_parent_who_declined_is_not_asked_the_next_question(monkeypatch)
 
 @pytest.mark.parametrize("name", ["Tobi", None])
 def test_its_email_makes_no_promise_that_learning_waits_on_it(name) -> None:
-    words = cross_border.text("https://app.nevo.test/parent/consent/t", name, "")
+    words = cross_border.text("https://app.nevo.test/parent/consent/t", name, "", PROVIDERS)
 
     # Lydia's words whole, and no shorter list of countries beside them.
     assert words.count(cross_border.WHERE) == 1
@@ -91,6 +92,8 @@ async def test_the_worker_sends_a_cross_border_link_with_its_own_email() -> None
     sent: list[dict[str, str]] = []
 
     class Mailer:
+        frontend_base_url = "https://app.nevo.test"
+
         async def send(self, **email: str) -> None:
             sent.append(email)
 
@@ -118,4 +121,8 @@ async def test_the_worker_sends_a_cross_border_link_with_its_own_email() -> None
 
     assert sent[0]["subject"] == cross_border.SUBJECT
     assert "Ireland" in sent[0]["text"] and "Ireland" in sent[0]["html"]
+    # The provider page's link sits beneath her sentence, in this email only.
+    for body in ("text", "html"):
+        assert sent[0][body].index("handled in this way") < sent[0][body].index(PROVIDERS)
+        assert PROVIDERS not in sent[1][body]
     assert sent[1]["subject"] != cross_border.SUBJECT

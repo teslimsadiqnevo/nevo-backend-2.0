@@ -14,14 +14,14 @@ now it has begun, and this answer does not change that.
 
 WHERE is Lydia's, word for word (26 Dec; section 1.1 of document 07). It stays
 true when a provider moves because the provider page carries the detail, so
-never name a shorter list of countries here. She wants a link to that page
-beneath it. The page is not on the website yet, so the link and the automatic
-send wait for it: no parent is sent to a page that is not there.
+never name a shorter list of countries here. The link to that page goes beneath
+it, as she asked. The automatic send waits for her answer to L241, what a no
+should change.
 """
 
 from __future__ import annotations
 
-#: The automatic send after data processing. Off until the provider page is live.
+#: The automatic send after data processing. Off until L241 is answered.
 REQUEST_ON = False
 
 SUBJECT = "One more question about your child's Nevo account"
@@ -37,13 +37,14 @@ WHERE = (
 )
 
 
-def paragraphs(child_name: str | None) -> list[str]:
+def paragraphs(child_name: str | None, providers_url: str) -> list[str]:
     opening = child_name or "Your child"
     later = child_name or "your child"
     return [
         f"Thank you for your answer. {opening} can now use Nevo.",
         "We have one more question, asked separately. We need to know whether you agree to this:",
         WHERE,
+        f"Our provider page: {providers_url}",
         f"Saying no does not stop {later} using Nevo.",
     ]
 
@@ -52,9 +53,14 @@ def footnote(expiry: str) -> str:
     return f"{expiry}If you did not expect this, you can ignore this message."
 
 
-def text(consent_url: str, child_name: str | None, expiry: str) -> str:
+def text(consent_url: str, child_name: str | None, expiry: str, providers_url: str) -> str:
     return (
-        "\n\n".join([*paragraphs(child_name), f"Review and respond here: {consent_url}"])
+        "\n\n".join(
+            [
+                *paragraphs(child_name, providers_url),
+                f"Review and respond here: {consent_url}",
+            ]
+        )
         + "\n\n"
         + footnote(expiry)
     )

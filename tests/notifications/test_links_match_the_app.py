@@ -50,7 +50,7 @@ APP_ROUTES = """
 /admin/settings
 /parent-sign-in /parent-portal /parent-portal/data /parent-portal/changes
 /parent-portal/date-check /parent-portal/settings /parent/* /parent/withdraw/*
-/parent /reset-password /auth/forgot-password
+/parent /reset-password /auth/forgot-password /legal/providers
 """.split()
 
 

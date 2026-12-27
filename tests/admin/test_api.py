@@ -213,7 +213,7 @@ def test_s96_the_subprocessor_register_is_served() -> None:
     region = {row["name"]: row["region"] for row in body["subprocessors"]}
     # Neither is held to one country, so the list must not name one alone.
     assert region["Anthropic"].startswith("Any country")
-    assert region["OpenAI"] == "Global, not pinned to a region"
+    assert region["OpenAI"] == "Any country it operates in"
     assert {row["applies"] for row in body["subprocessors"]} == {"always", "when_connected"}
 
 

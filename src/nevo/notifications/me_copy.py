@@ -304,6 +304,27 @@ def lapsed_paragraphs(*, first_name: str | None) -> list[str]:
     ]
 
 
+# -- A child who may be at risk ----------------------------------------------
+
+
+def child_at_risk_subject(*, learner_first_name: str | None) -> str:
+    """PROPOSED, not Lydia's yet: question 35. Not to go live without her yes."""
+
+    return f"Please check in with {learner_first_name or 'your child'}"
+
+
+def child_at_risk_paragraphs(*, learner_first_name: str | None, day: str) -> list[str]:
+    """Never what was typed, nor what the check called it."""
+
+    name = learner_first_name or "your child"
+    return [
+        f"On {day}, Nevo's safety check stopped something {name} typed, because it may mean "
+        f"they are worried or not safe. The check can be wrong, and {name} is not in trouble.",
+        "Please find a quiet moment to ask how they are. We do not pass on what was typed.",
+        f"If you think {name} is in danger now, call 112.",
+    ]
+
+
 # -- Lessons -----------------------------------------------------------------
 
 #: ME-K28 / ME-K39: the "send it to us" clauses. Lydia confirmed on 16 Dec

@@ -83,6 +83,11 @@ def build_scheduled_jobs(
 
         return await tell_of_missed_entries(sessions)
 
+    async def tell_me_guardians() -> str:
+        from nevo.notifications.safeguarding import tell_guardians
+
+        return await tell_guardians(sessions, email_delivery)
+
     async def invoice_reminders() -> str:
         today = datetime.now(UTC).date()
         queued = 0
@@ -221,6 +226,9 @@ def build_scheduled_jobs(
         ),
         ScheduledJob(
             name="safety.tell_missed_entries", interval=HOURLY, run=tell_missed_safeguarding
+        ),
+        ScheduledJob(
+            name="safety.tell_me_guardians", interval=timedelta(minutes=5), run=tell_me_guardians
         ),
         ScheduledJob(name="scheduler.refresh_due_dates", interval=DAILY, run=refresh_due_dates),
         ScheduledJob(name="sso.roster_sync", interval=DAILY, run=roster_sync),

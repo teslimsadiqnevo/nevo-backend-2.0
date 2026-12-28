@@ -109,7 +109,8 @@ class SafeguardingNotice(Base):
     event_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("content_safety_events.id", ondelete="CASCADE"), nullable=False
     )
-    #: told (Learning Support), told_founding_admin, told_on_screen (/me), or
+    #: told (Learning Support), told_founding_admin, told_on_screen or
+    #: told_guardian (/me), or
     #: nobody_to_tell when the school had neither.
     outcome: Mapped[str] = mapped_column(String(20), nullable=False)
     recipient_user_id: Mapped[uuid.UUID | None] = mapped_column(

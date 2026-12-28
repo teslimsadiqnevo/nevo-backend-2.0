@@ -13,26 +13,35 @@ finding on its own. No child is named in it; the list is where that is read.
 Each one told is recorded (Lydia, 28 December). At a school where nobody holds
 Learning Support the founding admin is told, and Learning Support as well once
 somebody holds it. On /me a learner of eighteen or over is told themselves, by
-the line Ask Nevo answers them with. For a learner under eighteen it is their
-guardian, whose email waits on Lydia's words, so nothing is recorded for them.
+the line Ask Nevo answers them with. For a learner under eighteen the guardian
+who gave consent is emailed, never with what was typed.
 """
 
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
+from collections import defaultdict
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.db.models.account import User
+from nevo.db.models.consent import GuardianInvitation
 from nevo.db.models.permission import LearningSupportGrant
 from nevo.db.models.safety import ContentSafetyEvent, SafeguardingNotice
 from nevo.domain.accounts.vocabulary import NotificationType, UserRole, UserStatus
+from nevo.notifications import me_copy
+from nevo.notifications.branding import render_email
 from nevo.notifications.dispatch import notify
+from nevo.notifications.email import ResendEmailDelivery
 
 logger = logging.getLogger(__name__)
+
+LAGOS = ZoneInfo("Africa/Lagos")
 
 #: Shared with safety_retention.actionable_by_an_adult: a privacy finding on
 #: its own is a name in a question, not something an adult acts on.
@@ -249,3 +258,112 @@ async def tell_of_missed_entries(sessions: async_sessionmaker[AsyncSession]) -> 
         except Exception:
             logger.exception("Safeguarding entry %s could not be sent", event_id)
     return f"{len(missed)} untold, {told} notices sent"
+
+
+#: One email to a guardian in this time. What is flagged meanwhile goes in the next.
+GUARDIAN_INTERVAL = timedelta(days=1)
+
+
+async def tell_guardians(
+    sessions: async_sessionmaker[AsyncSession], delivery: object, *, now: datetime | None = None
+) -> str:
+    """Email the guardian of each /me learner under eighteen who may be at risk."""
+
+    from nevo.consent.guardian import is_minor
+
+    if not isinstance(delivery, ResendEmailDelivery):
+        return "skipped: no email delivery"
+    now = now or datetime.now(UTC)
+    told_already = select(SafeguardingNotice.id).where(
+        SafeguardingNotice.event_id == ContentSafetyEvent.id,
+        SafeguardingNotice.outcome != "nobody_to_tell",
+    )
+    waiting: dict[UUID, list[ContentSafetyEvent]] = defaultdict(list)
+    async with sessions() as session:
+        for event in await session.scalars(
+            select(ContentSafetyEvent)
+            .where(
+                ContentSafetyEvent.created_at >= RECORDED_FROM,
+                ContentSafetyEvent.action.in_(["block", "safeguard"]),
+                ContentSafetyEvent.school_id.is_(None),
+                ContentSafetyEvent.student_id.is_not(None),
+                ~told_already.exists(),
+            )
+            .order_by(ContentSafetyEvent.created_at)
+        ):
+            if event.student_id is not None and about_an_individual_learner(event):
+                waiting[event.student_id].append(event)
+    told = failed = 0
+    for learner_id, events in waiting.items():
+        try:
+            async with sessions.begin() as session:
+                learner = await session.get(User, learner_id)
+                if learner is None or not is_minor(learner, now.date()):
+                    continue
+                told += await _tell_guardian(session, delivery, learner, events, now)
+        except Exception:
+            failed += 1
+            logger.exception("The guardian of %s could not be told", learner_id)
+    return f"{told} guardians told, {failed} failed"
+
+
+async def _tell_guardian(
+    session: AsyncSession,
+    delivery: ResendEmailDelivery,
+    learner: User,
+    events: list[ContentSafetyEvent],
+    now: datetime,
+) -> int:
+    latest = await session.scalar(
+        select(func.max(SafeguardingNotice.created_at))
+        .join(ContentSafetyEvent, ContentSafetyEvent.id == SafeguardingNotice.event_id)
+        .where(
+            ContentSafetyEvent.student_id == learner.id,
+            SafeguardingNotice.outcome == "told_guardian",
+        )
+    )
+    if latest is not None and latest + GUARDIAN_INTERVAL > now:
+        return 0
+    # The address whose link was opened, so never one that was only typed.
+    guardian = await session.scalar(
+        select(GuardianInvitation)
+        .where(
+            GuardianInvitation.student_id == learner.id,
+            GuardianInvitation.superseded_at.is_(None),
+            GuardianInvitation.consented_at.is_not(None),
+        )
+        .order_by(GuardianInvitation.created_at.desc())
+        .limit(1)
+    )
+    if guardian is None:
+        for event in events:
+            await session.execute(
+                insert(SafeguardingNotice)
+                .values(event_id=event.id, outcome="nobody_to_tell")
+                .on_conflict_do_nothing()
+            )
+        logger.error("/me learner %s has no guardian to tell", learner.id)
+        return 0
+    for event in events:
+        session.add(
+            SafeguardingNotice(
+                event_id=event.id,
+                outcome="told_guardian",
+                recipient_name=guardian.guardian_name,
+                created_at=now,
+            )
+        )
+    await session.flush()
+    day = events[-1].created_at.astimezone(LAGOS)
+    subject = me_copy.child_at_risk_subject(learner_first_name=learner.first_name)
+    paragraphs = me_copy.child_at_risk_paragraphs(
+        learner_first_name=learner.first_name, day=f"{day.day} {day:%B}"
+    )
+    # Last, so a failed send leaves no record that it was made.
+    await delivery.send(
+        to=guardian.contact,
+        subject=subject,
+        text="\n\n".join(paragraphs) + "\n",
+        html=render_email(heading=subject, paragraphs=paragraphs),
+    )
+    return 1

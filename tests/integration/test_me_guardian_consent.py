@@ -7,6 +7,7 @@ an unanswered invite goes dormant at fourteen days without losing any action.
 
 import asyncio
 import re
+import uuid
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -269,3 +270,87 @@ def test_a_guardian_confirmation_must_name_the_guardian(me):
 
     with pytest.raises(IntegrityError):
         asyncio.run(nameless())
+
+
+def test_the_guardian_is_told_once_a_day_and_never_what_was_typed(me):
+    """Lydia, 28 December: under eighteen on /me, the parent or guardian is told."""
+
+    from nevo.db.models.consent import GuardianInvitation
+    from nevo.db.models.safety import ContentSafetyEvent, SafeguardingNotice
+    from nevo.notifications.safeguarding import tell_guardians
+
+    _, mailer, sessions = me
+    now = datetime.now(UTC)
+    tag = uuid.uuid4().hex[:8]
+
+    async def child(contact, *, consented):
+        async with sessions.begin() as session:
+            learner = User(
+                role="student",
+                status="active",
+                auth_method="email_password",
+                email=f"child-{contact}",
+                first_name="Ada",
+                date_of_birth=date.today() - timedelta(days=15 * 366),
+            )
+            session.add(learner)
+            await session.flush()
+            session.add(
+                GuardianInvitation(
+                    student_id=learner.id,
+                    contact=contact,
+                    contact_method="email",
+                    token_digest=uuid.uuid4().hex * 2,
+                    created_at=now,
+                    last_sent_at=now,
+                    consented_at=now if consented else None,
+                    guardian_name="Ngozi" if consented else None,
+                )
+            )
+            return learner.id
+
+    async def flag(learner_id):
+        async with sessions.begin() as session:
+            session.add(
+                ContentSafetyEvent(
+                    student_id=learner_id,
+                    phase="input:ask_nevo.individual",
+                    action="safeguard",
+                    categories=["self_harm"],
+                    policy_version="t",
+                    model="t",
+                )
+            )
+
+    async def outcomes(learner_id):
+        async with sessions() as session:
+            return list(
+                await session.scalars(
+                    select(SafeguardingNotice.outcome)
+                    .join(ContentSafetyEvent)
+                    .where(ContentSafetyEvent.student_id == learner_id)
+                )
+            )
+
+    async def run():
+        named, unopened = f"g-{tag}@example.com", f"u-{tag}@example.com"
+        ada = await child(named, consented=True)
+        other = await child(unopened, consented=False)
+        for learner_id in (ada, ada, other):
+            await flag(learner_id)
+
+        await tell_guardians(sessions, mailer, now=now)
+        await flag(ada)
+        await tell_guardians(sessions, mailer, now=now + timedelta(hours=1))
+        sent = [m for m in mailer.sent if m["to"] == named]
+        assert len(sent) == 1 and sent[0]["subject"] == "Please check in with Ada"
+        assert "harm" not in sent[0]["text"]
+        assert await outcomes(ada) == ["told_guardian", "told_guardian"]
+
+        await tell_guardians(sessions, mailer, now=now + timedelta(hours=25))
+        assert len([m for m in mailer.sent if m["to"] == named]) == 2
+        # An address nobody has opened the link from is never written to.
+        assert await outcomes(other) == ["nobody_to_tell"]
+        assert not [m for m in mailer.sent if m["to"] == unopened]
+
+    asyncio.run(run())

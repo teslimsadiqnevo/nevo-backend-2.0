@@ -71,15 +71,18 @@ def permission_paragraphs(child_name: str | None, providers: str) -> list[str]:
 
     Lydia, 28 December: handling outside Nigeria is part of the single
     permission, and a no means the child cannot use Nevo, said plainly before
-    the parent answers.
+    the parent answers. Her words, but "their work" for her "her work": Nevo
+    does not hold whether a child is a girl or a boy.
     """
 
+    child = child_name or "your child"
     return [
         opening_line(child_name),
-        "This is one permission, and it includes where the work is handled:",
+        f"This is one permission. It covers {child} using Nevo to study, and it covers "
+        "their work being handled outside Nigeria.",
         WHERE,
         f"Our provider page: {providers}",
-        f"If you say no, {child_name or 'your child'} cannot use Nevo.",
+        f"If you do not agree, {child} cannot use Nevo.",
     ]
 
 

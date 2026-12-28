@@ -156,19 +156,12 @@ async def send_renewal_reminders(
                 # Frame 56: the seven-day email has the button and the line
                 # under it; the lapsed one has neither (ME-K25).
                 cta = (me_copy.RENEWAL_CTA, link) if kind == "ending" else None
-                if (
-                    kind == "ending"
-                    and renewal is not None
-                    and renewal.on
-                    and tier is not None
-                    and tier.total_naira is not None
-                ):
+                if kind == "ending" and renewal is not None and renewal.on and tier is not None:
                     date = ends_on(purchase.period_end)
                     subject = me_copy.renewing_subject(renews_on=date)
                     paragraphs = me_copy.renewing_paragraphs(
-                        first_name=learner.first_name,
                         renews_on=date,
-                        total_naira=tier.total_naira,
+                        tier=tier,
                         card_last_four=renewal.card_last_four,
                     )
                     footnote = None

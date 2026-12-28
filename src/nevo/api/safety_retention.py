@@ -140,9 +140,11 @@ async def label_lesson_safety_finding(
 class SafeguardingNoticeResponse(CamelResponse):
     """The record that Nevo told the school, one for each person told."""
 
-    #: "nobody_to_tell": the school had no active Learning Support then. Once
-    #: it has, they are told within the hour and that is added beside it.
-    outcome: Literal["told", "nobody_to_tell"]
+    #: "told": Learning Support was. "told_founding_admin": nobody held
+    #: Learning Support then. "nobody_to_tell": nor was there an active admin.
+    #: After either, Learning Support is told within the hour of somebody
+    #: holding it, and that is added beside it.
+    outcome: Literal["told", "told_founding_admin", "nobody_to_tell"]
     name: str | None = None
     at: datetime
     #: When the email left Nevo. Null while it is queued, and for somebody

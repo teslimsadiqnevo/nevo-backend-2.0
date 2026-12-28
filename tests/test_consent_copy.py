@@ -53,13 +53,15 @@ def test_the_email_says_what_the_permission_covers_and_what_a_no_means() -> None
     text = consent_message(URL, "Zainab", providers=PROVIDERS)
     for body in (text, unescape(consent_html(URL, "Zainab", providers=PROVIDERS))):
         assert WHERE in body and PROVIDERS in body
-        assert "If you say no, Zainab cannot use Nevo." in body
+        assert "If you do not agree, Zainab cannot use Nevo." in body
     # Before the link, so before they answer.
     assert text.index("cannot use Nevo") < text.index(URL)
     # Never a shorter list of countries beside Lydia's words.
     rest = text.replace(WHERE, "")
     assert not any(place in rest for place in ("Ireland", "Germany", "United", "Netherlands"))
-    assert "If you say no, your child cannot use Nevo." in consent_message(URL, providers=PROVIDERS)
+    assert "If you do not agree, your child cannot use Nevo." in consent_message(
+        URL, providers=PROVIDERS
+    )
 
 
 def test_the_old_ask_is_gone() -> None:

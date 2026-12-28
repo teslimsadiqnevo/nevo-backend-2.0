@@ -60,8 +60,19 @@ def _school_with_people(sessions):
             session.add(
                 StudentClassEnrollment(student_id=people["child"].id, class_id=school_class.id)
             )
-            from nevo.db.models.permission import LearningSupportGrant
+            from nevo.db.models.permission import Admin, LearningSupportGrant
 
+            founder = Admin(user_id=people["plain_admin"].id, school_id=school.id)
+            session.add(founder)
+            await session.flush()
+            session.add(
+                Admin(
+                    user_id=people["ls_admin"].id,
+                    school_id=school.id,
+                    created_by_user_id=people["plain_admin"].id,
+                    created_at=datetime.now(UTC) + timedelta(minutes=1),
+                )
+            )
             session.add(
                 LearningSupportGrant(
                     school_id=school.id,
@@ -167,7 +178,7 @@ def test_a_new_safeguarding_entry_notifies_each_holder_and_no_one_else(me):
             row = _event(session, school_id, people["child"])
             session.add(row)
             await session.flush()
-            await ContentSafetyGuard._tell_learning_support(session, row)
+            await ContentSafetyGuard._tell_somebody(session, row)
 
     asyncio.run(record())
 
@@ -211,7 +222,9 @@ def test_telling_learning_support_is_recorded_and_happens_once(me):
     assert len(_notices(sessions, people["ls_admin"], "safeguarding_flag")) == 1
 
 
-def test_nobody_to_tell_is_recorded_and_they_are_told_once_there_is_somebody(me):
+def test_with_no_learning_support_the_founding_admin_is_told_then_learning_support(me):
+    """Lydia, 28 December."""
+
     from sqlalchemy import update
 
     from nevo.db.models.permission import LearningSupportGrant
@@ -234,17 +247,20 @@ def test_nobody_to_tell_is_recorded_and_they_are_told_once_there_is_somebody(me)
             row = _event(session, school_id, people["child"])
             session.add(row)
             await session.flush()
-            assert await notify_learning_support(session, row) == 0
-        await tell_of_missed_entries(sessions)  # still nobody, and one record of it
+            assert await notify_learning_support(session, row) == 1
+        await tell_of_missed_entries(sessions)  # still no Learning Support: told once
         return row.id
 
     event_id = asyncio.run(record())
-    assert [notice.outcome for notice in _told(sessions, event_id)] == ["nobody_to_tell"]
+    assert [n.outcome for n in _told(sessions, event_id)] == ["told_founding_admin"]
+    told = _notices(sessions, people["plain_admin"], "safeguarding_flag")
+    assert [n.navigates_to for n in told] == ["/admin/team"]
+    assert _notices(sessions, people["ls_admin"], "safeguarding_flag") == []
 
     asyncio.run(grant(None))
     asyncio.run(tell_of_missed_entries(sessions))
 
-    assert [notice.outcome for notice in _told(sessions, event_id)] == ["nobody_to_tell", "told"]
+    assert [n.outcome for n in _told(sessions, event_id)] == ["told_founding_admin", "told"]
     assert len(_notices(sessions, people["ls_admin"], "safeguarding_flag")) == 1
 
 
@@ -280,7 +296,7 @@ def test_a_failing_notification_never_loses_the_safety_record(me, monkeypatch):
             row = _event(session, school_id, people["child"])
             session.add(row)
             await session.flush()
-            await ContentSafetyGuard._tell_learning_support(session, row)
+            await ContentSafetyGuard._tell_somebody(session, row)
             return row.id
 
     event_id = asyncio.run(record())
@@ -348,3 +364,71 @@ def test_a_failing_sync_keeps_one_notice_until_a_sync_succeeds(me):
         ]
     )
     assert count == 2
+
+
+def test_nobody_at_all_to_tell_is_recorded(me):
+    from sqlalchemy import update
+
+    from nevo.db.models.account import User
+    from nevo.notifications.safeguarding import notify_learning_support
+
+    _, _, sessions = me
+    school_id, _, people = _school_with_people(sessions)
+
+    async def record():
+        async with sessions.begin() as session:
+            await session.execute(
+                update(User)
+                .where(User.id.in_([people["plain_admin"], people["ls_admin"]]))
+                .values(status="deactivated", deactivated_at=datetime.now(UTC))
+            )
+            row = _event(session, school_id, people["child"])
+            session.add(row)
+            await session.flush()
+            assert await notify_learning_support(session, row) == 0
+            return row.id
+
+    assert [n.outcome for n in _told(sessions, asyncio.run(record()))] == ["nobody_to_tell"]
+
+
+@pytest.mark.parametrize(
+    ("years", "phase", "action", "categories", "expected"),
+    [
+        (20, "input:ask_nevo.individual", "safeguard", ("self_harm",), ["told_on_screen"]),
+        (20, "input:ask_nevo.individual", "block", ("self_harm",), ["told_on_screen"]),
+        # Not about the learner: a refusal of something else, and lesson material.
+        (20, "input:ask_nevo.individual", "block", ("violence",), []),
+        (20, "lesson_source", "safeguard", ("self_harm",), []),
+        # Under eighteen it is their guardian who is told, never recorded as them.
+        (15, "input:ask_nevo.individual", "safeguard", ("self_harm",), []),
+    ],
+)
+def test_an_adult_on_me_is_told_themselves_and_it_is_recorded(
+    me, years, phase, action, categories, expected
+):
+    """Lydia, 28 December."""
+
+    from nevo.ai_gateway.safety import ContentSafetyGuard
+    from nevo.db.models.account import User
+
+    _, _, sessions = me
+
+    async def record():
+        async with sessions.begin() as session:
+            learner = User(
+                role="student",
+                status="active",
+                auth_method="email_password",
+                email=f"me-{uuid.uuid4().hex[:8]}@nevolearning-tests.com",
+                date_of_birth=(datetime.now(UTC) - timedelta(days=years * 366)).date(),
+            )
+            session.add(learner)
+            await session.flush()
+            row = _event(session, None, learner.id, action=action, categories=categories)
+            row.phase = phase
+            session.add(row)
+            await session.flush()
+            await ContentSafetyGuard._tell_somebody(session, row)
+            return row.id
+
+    assert [n.outcome for n in _told(sessions, asyncio.run(record()))] == expected

@@ -10,8 +10,11 @@ Exactly the list's own rule, so the alert and the list never disagree: a
 block or safeguard, about a student of this school, that is not a bare name
 finding on its own. No child is named in it; the list is where that is read.
 
-Each one told is recorded (Lydia, 28 December). A school with nobody holding
-Learning Support is recorded too, and the entry is sent once somebody does.
+Each one told is recorded (Lydia, 28 December). At a school where nobody holds
+Learning Support the founding admin is told, and Learning Support as well once
+somebody holds it. On /me a learner of eighteen or over is told themselves, by
+the line Ask Nevo answers them with. For a learner under eighteen it is their
+guardian, whose email waits on Lydia's words, so nothing is recorded for them.
 """
 
 from __future__ import annotations
@@ -19,7 +22,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -41,6 +44,21 @@ DESCRIPTION = "A new entry is waiting on your school's safeguarding list."
 #: Where the app shows the list (S197). A teacher holding Learning Support has
 #: no page for it, so theirs opens nothing.
 ADMIN_PATH = "/admin/safeguarding"
+
+#: The founding admin cannot open the list without holding Learning Support,
+#: and nobody can give it to themselves, so theirs opens Admin Team.
+FOUNDER_DESCRIPTION = (
+    "A new entry is waiting on your school's safeguarding list, and nobody at your "
+    "school has Learning Support. Give it to another member of staff in Admin Team so "
+    "that they can open the list."
+)
+TEAM_PATH = "/admin/team"
+
+#: On /me, what a learner typed to Ask Nevo. Everything else screened there is
+#: lesson material, which says nothing about the learner.
+OWN_WORDS_PHASE = "input:ask_nevo."
+#: A refusal, rather than a safeguard, that is still about the person asking.
+ABOUT_THE_LEARNER = {"self_harm", "grooming", "sexual_exploitation"}
 
 
 def appears_on_the_list(event) -> bool:
@@ -73,13 +91,7 @@ async def notify_learning_support(session: AsyncSession, event) -> int:
         )
     ).all()
     if not holders:
-        await session.execute(
-            insert(SafeguardingNotice)
-            .values(event_id=event.id, outcome="nobody_to_tell")
-            .on_conflict_do_nothing()
-        )
-        logger.error("Safeguarding entry %s has no Learning Support to tell", event.id)
-        return 0
+        return await _tell_founding_admin(session, event)
     already = set(
         await session.scalars(
             select(SafeguardingNotice.recipient_user_id).where(
@@ -114,13 +126,101 @@ async def notify_learning_support(session: AsyncSession, event) -> int:
     return told
 
 
+async def _tell_founding_admin(session: AsyncSession, event: ContentSafetyEvent) -> int:
+    from nevo.learning_support.grants import fallback_school_admin, name
+
+    admin = await fallback_school_admin(session, event.school_id) if event.school_id else None
+    if admin is None:
+        await session.execute(
+            insert(SafeguardingNotice)
+            .values(event_id=event.id, outcome="nobody_to_tell")
+            .on_conflict_do_nothing()
+        )
+        logger.error("Safeguarding entry %s has nobody to tell", event.id)
+        return 0
+    recorded = await session.scalar(
+        insert(SafeguardingNotice)
+        .values(
+            event_id=event.id,
+            outcome="told_founding_admin",
+            recipient_user_id=admin.id,
+            recipient_name=name(admin),
+        )
+        .on_conflict_do_nothing()
+        .returning(SafeguardingNotice.id)
+    )
+    if recorded is None:
+        return 0  # Told already.
+    notification = await notify(
+        session,
+        recipient_id=admin.id,
+        recipient_role=admin.role,
+        notification_type=NotificationType.SAFEGUARDING_FLAG,
+        title=TITLE,
+        description=FOUNDER_DESCRIPTION,
+        navigates_to=TEAM_PATH,
+    )
+    await session.flush()
+    await session.execute(
+        update(SafeguardingNotice)
+        .where(SafeguardingNotice.id == recorded)
+        .values(notification_id=notification.id)
+    )
+    return 1
+
+
+def about_an_individual_learner(event: ContentSafetyEvent) -> bool:
+    """Whether a /me event is about the learner's own safety."""
+
+    if event.school_id is not None or event.student_id is None:
+        return False
+    if not str(event.phase).startswith(OWN_WORDS_PHASE):
+        return False
+    return event.action == "safeguard" or (
+        event.action == "block" and bool(ABOUT_THE_LEARNER & set(event.categories or ()))
+    )
+
+
+async def record_individual_told(session: AsyncSession, event: ContentSafetyEvent) -> int:
+    """An adult on /me is told by the answer itself; keep the record that they were."""
+
+    from nevo.consent.guardian import is_minor
+
+    if not about_an_individual_learner(event):
+        return 0
+    learner = await session.get(User, event.student_id)
+    if learner is None or learner.date_of_birth is None or is_minor(learner):
+        return 0
+    recorded = await session.scalar(
+        insert(SafeguardingNotice)
+        .values(
+            event_id=event.id,
+            outcome="told_on_screen",
+            recipient_user_id=learner.id,
+            recipient_name=" ".join(filter(None, (learner.first_name, learner.last_name))) or None,
+        )
+        .on_conflict_do_nothing()
+        .returning(SafeguardingNotice.id)
+    )
+    return 0 if recorded is None else 1
+
+
+async def tell_whoever_should_know(session: AsyncSession, event: ContentSafetyEvent) -> int:
+    """The one door for a new entry: the school's people, or the /me learner."""
+
+    if event.school_id is None:
+        return await record_individual_told(session, event)
+    return await notify_learning_support(session, event)
+
+
 #: Entries from before this were notified and not recorded, and must not be
 #: sent a second time.
 RECORDED_FROM = datetime(2026, 12, 28, tzinfo=UTC)
 
 
 async def tell_of_missed_entries(sessions: async_sessionmaker[AsyncSession]) -> str:
-    """Send any entry whose notification failed, or had nobody to go to."""
+    """Send any school entry Learning Support has not been told of: its
+    notification failed, or nobody held Learning Support then."""
 
     told_already = select(SafeguardingNotice.id).where(
         SafeguardingNotice.event_id == ContentSafetyEvent.id,

@@ -8,9 +8,7 @@ her ruling and the date, and build it.
 |---|-----|--------------|---------------|-------|
 | 5 | Share feedback, teacher lines | Six messages teachers read end "use Share feedback in the sidebar" (a lesson that could not be prepared, a picture or file held back by the safety check). Under the 19 Dec rule a line names the control and its screen, but in the teacher app Share feedback is on every screen. Should they end "use Share feedback" alone, or name somewhere specific? | Words a teacher reads, and her rule. | 19 Dec |
 | 10 | Handover 9 | Of the failures that reach nobody (error screens, pictures/narration not made, safety holds, Ask Nevo down, card payment failed, notification email undelivered), should any email support so its line may say so? | Which failures we promise to act on. | 19 Dec |
-| 32 | A child at risk with nobody to tell | When a school has nobody holding Learning Support, Nevo records that nobody could be told, and tells them once somebody holds it. Should an admin be told meanwhile, and which? And a child on /me has no school: is anybody told? | A child's safety, and who learns of it. | 28 Dec |
-| 33 | /me renewal, the words | The email a week before a card is charged, and the one when a card is refused (`nevo.notifications.me_copy`). Are these the words? | What a learner is told about their money. | 28 Dec |
-| 34 | The one permission, the words | A parent's email and the paper form now say: "This is one permission, and it includes where the work is handled", then your handling outside Nigeria words, then "If you say no, [name] cannot use Nevo." Are these the words? | The email and form parents get once L241 goes live |
+| 35 | The email to a guardian when their child on /me may be at risk | It is sent when Ask Nevo stops something the child typed. The words are proposed on the branch `guardian-safeguarding`. Nevo cannot tell when the worry is about home, and then the parent told may be the person it is about. Are these the words, and is a guardian still told when the check names abuse or grooming? | A child's safety, and who learns of it. | 28 Dec |
 
 
 
@@ -18,6 +16,9 @@ her ruling and the date, and build it.
 
 | # | Ask | Ruling | Date |
 |---|-----|--------|------|
+| 34 | The one permission, the words | "This is one permission. It covers [name] using Nevo to study, and it covers her work being handled outside Nigeria." Then the handling words. Then: "If you do not agree, [name] cannot use Nevo." On the branch `single-parent-permission`, with "their work", since Nevo does not hold whether a child is a girl or a boy. | 28 Dec |
+| 33 | /me renewal, the words | Three emails, held word for word in `nevo.notifications.me_copy`. The screen is called Your Nevo month. The last one names the drop to the free three lessons a month: a renewal that fails is never a suspension. | 28 Dec |
+| 32 | A child at risk with nobody to tell | At a school with nobody in Learning Support, the founding admin. On /me, a learner of eighteen or over is told themselves; for one under eighteen, their parent or guardian. Nobody else, so there is no Nevo recipient. The guardian's email waits on her words. | 28 Dec |
 | 31 | S97: a student added partway | The full cost for that student, no pro rata. Built as one invoice for the students added, raised the day after, never a change to the period's own invoice. The child is not made to wait for it. | 28 Dec |
 | 30 | S97: a school's renewal | The paid year ends the day before the anniversary of the date they paid. Renewing is a flow the school goes through: is the roll the same; if not, upload the joiners and list the leavers; then the new price on the new number, in a different band if it crosses one. Not needed for January, to be built with in mind. | 28 Dec |
 | L241 | Is handling outside Nigeria a permission of its own? | No. It is part of the one permission a parent gives. The child is held until it is given, and a no means the child cannot use Nevo, said plainly before the parent answers. | 28 Dec |

@@ -41,8 +41,11 @@ async def test_the_worker_sends_the_permission_with_the_provider_page() -> None:
 
     (email,) = sent
     assert email["subject"] == EMAIL_SUBJECT
-    assert WHERE in email["text"]
+    assert (
+        "This is one permission. It covers Tobi using Nevo to study, and it covers their "
+        f"work being handled outside Nigeria.\n\n{WHERE}"
+    ) in email["text"]
     for body in (email["text"], email["html"]):
         assert "https://app.nevo.test/legal/providers" in body
-        assert "If you say no, Tobi cannot use Nevo." in body
+        assert "If you do not agree, Tobi cannot use Nevo." in body
         assert LINK in body

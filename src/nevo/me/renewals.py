@@ -47,7 +47,7 @@ from nevo.me.references import REFERENCE_PREFIX
 from nevo.notifications import me_copy
 from nevo.notifications.branding import render_email
 from nevo.notifications.email import ResendEmailDelivery
-from nevo.notifications.links import me_tiers_url
+from nevo.notifications.links import me_plan_url, me_tiers_url
 from nevo.payments.errors import PaymentProviderRejectedError
 from nevo.payments.paystack import to_minor_units
 from nevo.payments.service import PaymentService
@@ -279,19 +279,25 @@ async def _tell_declined(
 ) -> None:
     if not isinstance(delivery, ResendEmailDelivery) or not learner.email:
         return
-    paragraphs = me_copy.renewal_declined_paragraphs(
-        first_name=learner.first_name, card_last_four=renewal.card_last_four, last=last
-    )
-    link = me_tiers_url(delivery.frontend_base_url)
+    tier = tiers.by_key(renewal.tier_key) or tiers.TWELVE
+    if last:
+        paragraphs = me_copy.renewal_ended_paragraphs(tier_name=tier.name)
+        cta = (
+            me_copy.RENEWAL_ENDED_CTA.format(tier_name=tier.name),
+            me_tiers_url(delivery.frontend_base_url),
+        )
+    else:
+        paragraphs = me_copy.renewal_declined_paragraphs(card_last_four=renewal.card_last_four)
+        cta = (me_copy.RENEWAL_DECLINED_CTA, me_plan_url(delivery.frontend_base_url))
     try:
         await delivery.send(
             to=learner.email,
             subject=me_copy.RENEWAL_DECLINED_SUBJECT,
-            text="\n\n".join([*paragraphs, f"{me_copy.RENEWAL_CTA}: {link}"]) + "\n",
+            text="\n\n".join([*paragraphs, f"{cta[0]}: {cta[1]}"]) + "\n",
             html=render_email(
                 heading=me_copy.RENEWAL_DECLINED_SUBJECT,
                 paragraphs=paragraphs,
-                cta=(me_copy.RENEWAL_CTA, link),
+                cta=cta,
             ),
         )
     except Exception:

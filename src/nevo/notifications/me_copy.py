@@ -15,6 +15,8 @@ progress screen, calibration) are the app's, built from the same sheet.
 from dataclasses import dataclass
 from typing import Literal
 
+from nevo.me.tiers import Tier
+
 APPROVED = True
 
 # -- Identity ---------------------------------------------------------------
@@ -238,7 +240,9 @@ def renewal_paragraphs(*, first_name: str | None, ends_on: str) -> list[str]:
     ]
 
 
-RENEWING_CTA = "See your plan"
+#: The three renewal emails, in Lydia's words (28 December). The screen is
+#: called Your Nevo month. Changing them needs her approval again.
+RENEWING_CTA = "See Your Nevo month"
 
 
 def renewing_subject(*, renews_on: str) -> str:
@@ -247,32 +251,39 @@ def renewing_subject(*, renews_on: str) -> str:
     return f"Your Nevo month renews on {renews_on}"
 
 
-def renewing_paragraphs(
-    *, first_name: str | None, renews_on: str, total_naira: int, card_last_four: str
-) -> list[str]:
+def renewing_paragraphs(*, renews_on: str, tier: Tier, card_last_four: str) -> list[str]:
     return [
-        f"Hello {first_name or 'there'}, your Nevo month renews on {renews_on}. We will "
-        f"charge \u20a6{total_naira:,}, VAT included, to your card ending {card_last_four}.",
-        "If you do not want it to renew, cancel it in Your plan before then. You keep "
-        "the month you have paid for.",
+        f"Your Nevo month renews on {renews_on}. We will charge \u20a6{tier.total_naira:,} "
+        f"to your card ending {card_last_four}, which is \u20a6{tier.price_naira:,} plus "
+        f"\u20a6{tier.vat_naira:,} VAT.",
+        "If you do not want it to renew, cancel it in Your Nevo month before then, and "
+        "you keep the month you have already paid for.",
     ]
 
 
 RENEWAL_DECLINED_SUBJECT = "Nevo could not renew your month"
+RENEWAL_DECLINED_CTA = "Pay now"
+RENEWAL_ENDED_CTA = "Start {tier_name} again"
 
 
-def renewal_declined_paragraphs(
-    *, first_name: str | None, card_last_four: str, last: bool
-) -> list[str]:
+def renewal_declined_paragraphs(*, card_last_four: str) -> list[str]:
+    """The first refusal, while there are still tries to come."""
+
     return [
-        f"Hello {first_name or 'there'}, we could not charge your card ending "
-        f"{card_last_four}, so your Nevo month has not renewed. Your lessons are all "
-        "still here.",
-        (
-            "We will not try this card again. To carry on, buy another month."
-            if last
-            else "We will try again tomorrow. To carry on now, buy another month."
-        ),
+        f"We could not charge your card ending {card_last_four}, so your Nevo month has "
+        "not renewed. Your lessons are all still here.",
+        "We will try again tomorrow, or you can pay now from Your Nevo month.",
+    ]
+
+
+def renewal_ended_paragraphs(*, tier_name: str) -> list[str]:
+    """After the last try. It names the drop to the free plan, never a suspension."""
+
+    return [
+        f"We will not try this card again. Your {tier_name} month has ended, so you are on "
+        "the free three lessons a month for now.",
+        "Your lessons and your progress are still here, and you can start "
+        f"{tier_name} again whenever you are ready.",
     ]
 
 

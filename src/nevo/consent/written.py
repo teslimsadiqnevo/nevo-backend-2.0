@@ -52,11 +52,12 @@ def consent_form_lines(*, school_name: str, student_name: str | None = None) -> 
         "",
         # Lydia's words (S194). One permission and one signature, and what a
         # no means said before it (Lydia, 28 December).
-        "Where the work is handled.",
+        "This is one permission. It covers your child using Nevo to study, and",
+        "it covers their work being handled outside Nigeria.",
+        "",
         *textwrap.wrap(WHERE, 72),
         "",
-        "This is one permission. If you do not give it, your child cannot use",
-        "Nevo.",
+        "If you do not agree, your child cannot use Nevo.",
         "",
         "I give permission for my child to use Nevo, and for their information",
         "to be handled outside Nigeria as described above.",

@@ -77,10 +77,11 @@ class ContentSafetyEvent(Base):
 
 
 class SafeguardingNotice(Base):
-    """That Nevo told somebody at the school a child may be at risk.
+    """That Nevo told somebody a child may be at risk.
 
     Lydia, 28 December: Nevo tells the school's Learning Support promptly and
-    records that it did. One row for each person told, or one saying nobody
+    records that it did; with none, the founding admin; on /me, the adult
+    learner themselves. One row for each person told, or one saying nobody
     could be, which goes on the record rather than passing in silence. The
     notification itself is a message its reader can lose; this is not.
     """
@@ -108,7 +109,8 @@ class SafeguardingNotice(Base):
     event_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("content_safety_events.id", ondelete="CASCADE"), nullable=False
     )
-    #: told, or nobody_to_tell when the school had no active Learning Support.
+    #: told (Learning Support), told_founding_admin, told_on_screen (/me), or
+    #: nobody_to_tell when the school had neither.
     outcome: Mapped[str] = mapped_column(String(20), nullable=False)
     recipient_user_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True

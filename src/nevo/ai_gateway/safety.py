@@ -733,19 +733,19 @@ class ContentSafetyGuard:
         }
 
     @staticmethod
-    async def _tell_learning_support(session: AsyncSession, row) -> None:
-        """S16: alert the school's holders. Never at the record's expense.
+    async def _tell_somebody(session: AsyncSession, row) -> None:
+        """S16: alert whoever should know. Never at the record's expense.
 
         In a savepoint: a notification that fails is lost alone, and the
         safeguarding record it describes is kept. A convenience must never
         fail the thing it describes.
         """
 
-        from nevo.notifications.safeguarding import notify_learning_support
+        from nevo.notifications.safeguarding import tell_whoever_should_know
 
         try:
             async with session.begin_nested():
-                await notify_learning_support(session, row)
+                await tell_whoever_should_know(session, row)
         except Exception:
             logger.warning("Safeguarding notification for %s failed", row.id, exc_info=True)
 
@@ -810,7 +810,7 @@ class ContentSafetyGuard:
                 )
                 session.add(row)
                 await session.flush()
-                await self._tell_learning_support(session, row)
+                await self._tell_somebody(session, row)
                 return row.id
         except Exception as error:
             # A required safeguarding record must not disappear behind a delivered answer.

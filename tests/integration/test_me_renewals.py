@@ -230,8 +230,39 @@ def test_a_declined_card_is_tried_three_days_running_then_left(renewing, answer)
     assert after["autoRenews"] is False and after["renewal"]["stopped"] == "card_declined"
     told = [m for m in mailer.sent if m["to"] == email and "could not renew" in m["subject"]]
     assert len(told) == 2
-    assert "try again tomorrow" in told[0]["text"]
-    assert "not try this card again" in told[1]["text"]
+    first, last = (m["text"].split("\n\n") for m in told)
+    assert first[:2] == [
+        "We could not charge your card ending 4081, so your Nevo month has not renewed. "
+        "Your lessons are all still here.",
+        "We will try again tomorrow, or you can pay now from Your Nevo month.",
+    ]
+    assert first[2].startswith("Pay now: ") and first[2].strip().endswith("/me/plan")
+    assert last[:2] == [
+        "We will not try this card again. Your Standard month has ended, so you are on the "
+        "free three lessons a month for now.",
+        "Your lessons and your progress are still here, and you can start Standard again "
+        "whenever you are ready.",
+    ]
+    assert last[2].startswith("Start Standard again: ")
+
+
+def test_a_failed_renewal_ends_on_the_free_plan_and_nothing_is_taken_away(renewing):
+    """Lydia, 28 December: free three a month, never a suspension."""
+
+    client, mailer, sessions, fake, paystack = renewing
+    email, auth = _paid(client, mailer, fake)
+    # Tried as the month ended, and not paid for by the last try.
+    start = _end_the_month(sessions, email, ends_in=-timedelta(minutes=1))
+    paystack.answer = "failed"
+    for hours in (0, 25, 49):
+        paystack.run(sessions, mailer, now=start + timedelta(minutes=1, hours=hours))
+    assert len(paystack.charges) == 3
+
+    after = _subscription(client, auth)
+    assert after["tier"] == "free" and after["autoRenews"] is False
+    assert client.get("/api/v1/me/usage", headers=auth).json()["allowance"] == 3
+    for path in ("/api/v1/lessons", "/api/v1/me/mastery", "/api/v1/me/progress"):
+        assert client.get(path, headers=auth).status_code == 200, path
 
 
 def test_paying_by_transfer_does_not_renew(renewing):
@@ -333,8 +364,13 @@ def test_the_week_ahead_email_says_what_will_be_charged_and_how_to_stop_it(renew
     asyncio.run(send_renewal_reminders(sessions, mailer))
 
     message = next(m for m in mailer.sent if m["to"] == email and "renews on" in m["subject"])
-    assert "₦2,686, VAT included, to your card ending 4081" in message["text"]
-    assert "cancel it in Your plan" in message["text"]
+    renews_on = message["subject"].removeprefix("Your Nevo month renews on ")
+    assert message["text"].split("\n\n")[:2] == [
+        f"Your Nevo month renews on {renews_on}. We will charge ₦2,686 to your card ending "
+        "4081, which is ₦2,499 plus ₦187 VAT.",
+        "If you do not want it to renew, cancel it in Your Nevo month before then, and you "
+        "keep the month you have already paid for.",
+    ]
     assert "Nothing renews on its own" not in message["text"]
 
 

@@ -17,6 +17,7 @@ with its commit when it ships.
 
 | Ask | Commit | Date |
 |-----|--------|------|
+| A parent can give back a permission they withdrew, until the child's records are deleted. Every restore had been refused since 1 December | the commit adding this row | 28 Dec 2026 |
 | /me months renew by card until cancelled, VAT on top, an invoice for students added partway, and the record that Learning Support was told | the commit adding this row | 28 Dec 2026 |
 | The provider page's link in the cross-border email | the commit adding this row | 27 Dec 2026 |
 | S94, S97: the school's reports and their exports, outcomes by period, week and year group; who receives each invoice, the founding admin by default, and the PO and tax ID | the commit adding this row | 27 Dec 2026 |

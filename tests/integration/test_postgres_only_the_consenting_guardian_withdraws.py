@@ -243,17 +243,6 @@ async def _child_of_two_guardians(sessions) -> tuple[uuid.UUID, uuid.UUID, uuid.
     return child, guardians[0], guardians[1]
 
 
-async def _with_no_deletion_scheduled(sessions, child: uuid.UUID) -> None:
-    """The one state the restore route accepts (S44). Withdrawing leaves it."""
-
-    async with sessions.begin() as session:
-        await session.execute(
-            update(User)
-            .where(User.id == child)
-            .values(status=UserStatus.ACTIVE, deactivated_at=None, purpose_ended_at=None)
-        )
-
-
 @pytest.mark.parametrize("who", [0, 1])
 async def test_either_guardian_who_gave_part_of_the_permission_can_withdraw_it(who) -> None:
     """L241: asking for both would leave nobody able to take it back."""
@@ -273,7 +262,6 @@ async def test_either_guardian_who_gave_part_of_the_permission_can_withdraw_it(w
             student = await session.get(User, child)
             assert student is not None and student.status is UserStatus.DEACTIVATED
 
-        await _with_no_deletion_scheduled(sessions, child)
         # The one who took it back may give it again, and the other may not.
         async with sessions() as session:
             with pytest.raises(HTTPException) as refused:
@@ -310,7 +298,6 @@ async def test_giving_consent_back_does_not_agree_to_a_half_never_answered() -> 
             )
         async with sessions() as session:
             await withdraw_consent(WithdrawalRequest(student_id=child), parent, session)
-        await _with_no_deletion_scheduled(sessions, child)
         async with sessions() as session:
             assert await permission_status_of(session, child) is ConsentStatus.WITHDRAWN
             restored = await restore_consent(RestoreRequest(student_id=child), parent, session)

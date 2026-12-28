@@ -13,8 +13,9 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from nevo.db.models.account import User
+from nevo.db.models.account import ConsentRecord, User
 from nevo.db.models.retention import LearnerPurgeReceipt
+from nevo.domain.accounts.vocabulary import ConsentStatus
 
 
 class StudentNotFound(Exception):
@@ -36,10 +37,25 @@ async def end_purpose(
     student = await session.get(User, student_id, with_for_update=True)
     if student is None or student.school_id != school_id or student.role.value != "student":
         raise StudentNotFound()
+    # Read before anything is written: the lookup would save a half-made change.
+    stopped_by_parent = student.deactivated_at is not None and await session.scalar(
+        select(ConsentRecord.id)
+        .where(
+            ConsentRecord.subject_user_id == student.id,
+            ConsentRecord.status == ConsentStatus.WITHDRAWN,
+            ConsentRecord.last_changed_at == student.deactivated_at,
+        )
+        .limit(1)
+    )
+    now = datetime.now(UTC)
     if student.purpose_ended_at is None:
-        student.purpose_ended_at = datetime.now(UTC)
+        student.purpose_ended_at = now
     student.status = "deactivated"
-    student.deactivated_at = student.deactivated_at or student.purpose_ended_at
+    # Where a parent's withdrawal had already stopped the child, the school's
+    # own decision is a later one, so the parent cannot undo it.
+    student.deactivated_at = (
+        now if stopped_by_parent else student.deactivated_at or student.purpose_ended_at
+    )
     await session.flush()
     await session.refresh(student)
     result = RetentionCessation(

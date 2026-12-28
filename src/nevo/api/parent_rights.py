@@ -64,23 +64,55 @@ class ConsentHeld(CamelResponse):
     restorable: bool = False
 
 
-def restorable(status: ConsentStatus, student: User | None) -> bool:
+def _school_ended_it(student: User, records: list[ConsentRecord]) -> bool:
+    """Whether the school removed this child, before or after the withdrawal.
+
+    Withdrawing stops the child and starts the same deletion clock a removal
+    does (nevo_withdrawal_retention), writing one moment on both records. A
+    clock that started earlier, or a child stopped again later, is the
+    school's doing, and a parent's consent does not enrol a child.
+    """
+
+    if student.purpose_ended_at is None and student.deactivated_at is None:
+        return False
+    withdrawn_at = next(
+        (
+            record.last_changed_at
+            for record in records
+            if record.consent_type is REQUIRED_LEARNING_CONSENT
+            and record.status is ConsentStatus.WITHDRAWN
+        ),
+        None,
+    )
+    if withdrawn_at is None:
+        return True
+    return (student.purpose_ended_at or withdrawn_at) < withdrawn_at or (
+        student.deactivated_at or withdrawn_at
+    ) > withdrawn_at
+
+
+def restorable(
+    status: ConsentStatus,
+    student: User | None,
+    records: list[ConsentRecord],
+    *,
+    now: datetime,
+) -> bool:
     """Whether a consent in this state can still be given back.
 
-    A purge is scheduled once the learner's purpose ended (retention_due_at
-    is set by the database from purpose_ended_at) and done once it ran
-    (retention_purged_at), or the record was anonymised when an unanswered
-    request expired (anonymised_at). Restoring after any of those would put
-    a child back into processing whose data is going or gone.
+    Until the child's records are deleted. Withdrawing schedules that
+    deletion, so a scheduled one is no reason to refuse: refusing on it (S44,
+    1 December) meant no parent could ever give a consent back. Once it is
+    due it may have begun, and after that there is nothing to come back to.
     """
 
     if status is not ConsentStatus.WITHDRAWN or student is None:
         return False
-    return (
-        student.retention_due_at is None
-        and student.retention_purged_at is None
-        and student.anonymised_at is None
-    )
+    if student.retention_purged_at is not None or student.anonymised_at is not None:
+        return False
+    if student.retention_due_at is not None and student.retention_due_at <= now:
+        return False
+    return not _school_ended_it(student, records)
 
 
 class ChildConsents(CamelResponse):
@@ -229,7 +261,9 @@ async def my_consents(
                         can_withdraw=await _can_withdraw(
                             session, link.student_id, parent_id, record
                         ),
-                        restorable=restorable(record.status, student),
+                        restorable=restorable(
+                            record.status, student, records, now=datetime.now(UTC)
+                        ),
                     )
                     for record in records
                 ],
@@ -404,7 +438,7 @@ async def _refuse_restoring_another_parents_consent(
         409: {
             "description": (
                 "nothing_to_restore, or consent_not_restorable: the child's data "
-                "purge is scheduled or has run (S44)"
+                "is being or has been deleted, or the school removed the child"
             )
         }
     },
@@ -429,8 +463,15 @@ async def restore_consent(
     """
 
     student = await _own_child(session, parent_id, payload.student_id)
+    # Held against the deletion job, which takes the same lock.
+    await session.refresh(student, with_for_update=True)
     now = datetime.now(UTC)
-    if not restorable(ConsentStatus.WITHDRAWN, student):
+    records = list(
+        await session.scalars(
+            select(ConsentRecord).where(ConsentRecord.subject_user_id == student.id)
+        )
+    )
+    if not restorable(ConsentStatus.WITHDRAWN, student, records, now=now):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={
@@ -442,11 +483,6 @@ async def restore_consent(
             },
         )
     wanted = set(payload.consent_types or list(ConsentType))
-    records = list(
-        await session.scalars(
-            select(ConsentRecord).where(ConsentRecord.subject_user_id == student.id)
-        )
-    )
     await _refuse_restoring_another_parents_consent(
         session,
         records,
@@ -488,6 +524,8 @@ async def restore_consent(
     if resumes_access and student.status is UserStatus.DEACTIVATED:
         student.status = UserStatus.ACTIVE
         student.deactivated_at = None
+        # Stops the deletion the withdrawal started.
+        student.purpose_ended_at = None
     request = ParentDataRequest(
         student_id=student.id,
         parent_id=parent_id,

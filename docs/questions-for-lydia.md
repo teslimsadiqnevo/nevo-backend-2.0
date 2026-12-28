@@ -8,8 +8,8 @@ her ruling and the date, and build it.
 |---|-----|--------------|---------------|-------|
 | 5 | Share feedback, teacher lines | Six messages teachers read end "use Share feedback in the sidebar" (a lesson that could not be prepared, a picture or file held back by the safety check). Under the 19 Dec rule a line names the control and its screen, but in the teacher app Share feedback is on every screen. Should they end "use Share feedback" alone, or name somewhere specific? | Words a teacher reads, and her rule. | 19 Dec |
 | 10 | Handover 9 | Of the failures that reach nobody (error screens, pictures/narration not made, safety holds, Ask Nevo down, card payment failed, notification email undelivered), should any email support so its line may say so? | Which failures we promise to act on. | 19 Dec |
-| 30 | S97: a renewal the school has agreed | The renewal screen shows agreed terms and a new start date, and nothing records either. Who records that a school has agreed: the school's admin in the app, or one of us? And can the price per student change at renewal, or does it carry over? | A contract, and its price. | 27 Dec |
-| 31 | S97: a student added in the middle of a term | The designs disagree. D24b puts the full term price on the next invoice. D11b charges ₦150,000 each and the student is active only once it is paid. Today adding a student charges nothing, and the next scheduled invoice counts them. Which is right, and is a school on the annual plan charged the full year for a student who joins in month eight? | Real money, and whether a child waits for a payment. | 27 Dec |
+| 32 | A child at risk with nobody to tell | When a school has nobody holding Learning Support, Nevo records that nobody could be told, and tells them once somebody holds it. Should an admin be told meanwhile, and which? And a child on /me has no school: is anybody told? | A child's safety, and who learns of it. | 28 Dec |
+| 33 | /me renewal, the words | The email a week before a card is charged, and the one when a card is refused (`nevo.notifications.me_copy`). Are these the words? | What a learner is told about their money. | 28 Dec |
 
 
 
@@ -17,6 +17,12 @@ her ruling and the date, and build it.
 
 | # | Ask | Ruling | Date |
 |---|-----|--------|------|
+| 31 | S97: a student added partway | The full cost for that student, no pro rata. Built as one invoice for the students added, raised the day after, never a change to the period's own invoice. The child is not made to wait for it. | 28 Dec |
+| 30 | S97: a school's renewal | The paid year ends the day before the anniversary of the date they paid. Renewing is a flow the school goes through: is the roll the same; if not, upload the joiners and list the leavers; then the new price on the new number, in a different band if it crosses one. Not needed for January, to be built with in mind. | 28 Dec |
+| L241 | Is handling outside Nigeria a permission of its own? | No. It is part of the one permission a parent gives. The child is held until it is given, and a no means the child cannot use Nevo, said plainly before the parent answers. | 28 Dec |
+| | /me: does a month renew, and VAT | It renews until it is cancelled. The price is before VAT: N2,499 is charged as N2,686, with the VAT and the total shown before Paystack. This replaces her rule of 22 November for /me alone. | 28 Dec |
+| | A child who may be at risk | Nevo tells the school's Learning Support promptly and records that it did. The school tells the parent. | 28 Dec |
+| | How long lesson records are kept | 180 days after the child leaves, as the server already does. | 28 Dec |
 | 28 | How long the deletion receipts are kept | 24 months from the date each is made, then deleted. Held as `RECEIPT_MONTHS`. | 26 Dec |
 | 24, 25 | Waitlist, opening day (S187): when and who | Monday 4 January 2027, 6pm Lagos, but never by itself: one of us sends it on the day, when she says so and the product is confirmed up. Not to anyone who already has an account. Yes to the first waitlist, once each. | 26 Dec |
 | 26 | Cross-border request email | Section 1.1 of document 07, word for word, with a link to the provider page beneath it. Never a shorter list of countries. Held as `cross_border.WHERE`. | 26 Dec |

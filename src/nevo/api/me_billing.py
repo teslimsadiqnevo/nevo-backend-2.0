@@ -18,6 +18,7 @@ never on the learner's word.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, status
@@ -30,7 +31,8 @@ from nevo.api.dependencies import DatabaseSession
 from nevo.api.response_models import CamelResponse
 from nevo.consent.guardian import upload_blocked_by_consent
 from nevo.core.config import get_settings
-from nevo.me import billing, tiers
+from nevo.domain.billing.vat import VAT_RATE
+from nevo.me import billing, renewals, tiers
 from nevo.me.learners import load_learner
 from nevo.payments.errors import PaymentError
 from nevo.payments.service import PaymentService
@@ -43,8 +45,12 @@ class MeTierResponse(CamelResponse):
     #: Free, Standard or Full (ME-K7).
     name: str
     lessons_per_month: int
-    #: Whole naira; omitted for the free tier.
+    #: Whole naira before VAT; omitted for the free tier.
     price_naira: int | None = None
+    #: The VAT on top, and what Paystack will charge. Whole naira; show both
+    #: before checkout. Omitted for the free tier.
+    vat_naira: int | None = None
+    total_naira: int | None = None
     currency: Literal["NGN"] = "NGN"
     #: The one tier given the navy button (ME-K15).
     recommended: bool = False
@@ -57,6 +63,8 @@ class MeTierResponse(CamelResponse):
 
 class MeTiersResponse(CamelResponse):
     tiers: list[MeTierResponse]
+    #: VAT as a percentage: "7.50" is 7.5%.
+    vat_rate: Decimal = VAT_RATE
     #: Whether checkout is open. False until ME_BILLING_ENABLED is set.
     purchasable: bool
     #: Above the top tier a learner is routed to contact, not to a price.
@@ -119,10 +127,22 @@ class MeDoublePayment(CamelResponse):
     period_end: datetime | None = None
 
 
+class MeRenewalDetail(CamelResponse):
+    #: The plan it renews to, which is the last one bought by card.
+    tier: str
+    #: Whole naira, VAT included.
+    total_naira: int
+    card_brand: str | None = None
+    card_last_four: str
+    #: Why it is off: the learner cancelled, or the card was refused three
+    #: times. Omitted while it is on.
+    stopped: Literal["cancelled", "card_declined"] | None = None
+
+
 class MeSubscriptionResponse(CamelResponse):
     tier: str
     #: When paid access ends, renewals already bought included. Omitted on
-    #: the free tier. Nothing renews by itself.
+    #: the free tier.
     period_end: datetime | None = None
     renewal_reminder_sent_at: datetime | None = None
     #: On the free tier after a paid month ran out: when the last one ended,
@@ -133,7 +153,13 @@ class MeSubscriptionResponse(CamelResponse):
     #: and never without it, so "Buy another month" can go straight back to
     #: it (ME-K16).
     ended_tier: str | None = None
-    auto_renews: Literal[False] = False
+    #: Whether Nevo will charge the learner's card when periodEnd comes.
+    #: False for a month paid by transfer or USSD, which cannot renew, and
+    #: after a cancellation.
+    auto_renews: bool = False
+    #: What it will charge and to which card, present while autoRenews is true
+    #: and, so it can be turned back on, after a cancellation.
+    renewal: MeRenewalDetail | None = None
     #: A payment the learner made that Paystack has not confirmed yet, newest
     #: first. While it is present the app shows "Your payment is still being
     #: confirmed" in place of the upgrade prompt (Lydia, 26 November), and
@@ -159,6 +185,8 @@ async def me_tiers(principal: PrincipalDependency) -> MeTiersResponse:
                 name=tier.name,
                 lessons_per_month=tier.lessons_per_month,
                 price_naira=tier.price_naira,
+                vat_naira=tier.vat_naira,
+                total_naira=tier.total_naira,
                 recommended=tier == tiers.RECOMMENDED,
                 history=tier.history,
                 history_days=tier.history_days,
@@ -304,12 +332,25 @@ async def me_subscription(
     current = await billing.subscription_for(session, principal.user_id)
     twice = await billing.unseen_double_payment(session, principal.user_id)
     first = await billing.paired_with(session, twice) if twice else None
+    renewal = await renewals.renewal_for(session, principal.user_id)
     return MeSubscriptionResponse(
         tier=current.tier.key,
         period_end=current.period_end,
         renewal_reminder_sent_at=current.reminder_sent_at,
         ended_at=current.ended_at,
         ended_tier=current.ended_tier,
+        auto_renews=renewal is not None and renewal.on,
+        renewal=(
+            MeRenewalDetail(
+                tier=renewal.tier.key,
+                total_naira=renewal.tier.total_naira or 0,
+                card_brand=renewal.card_brand,
+                card_last_four=renewal.card_last_four,
+                stopped=renewal.stopped,
+            )
+            if renewal is not None
+            else None
+        ),
         pending_payment=(
             MePendingPayment(reference=still.reference, tier=still.tier_key) if still else None
         ),
@@ -323,6 +364,30 @@ async def me_subscription(
             else None
         ),
     )
+
+
+@router.post(
+    "/me/subscription/renewal/cancel",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={409: {"description": "nothing_to_cancel: this month was never going to renew"}},
+)
+async def me_cancel_renewal(principal: PrincipalDependency, session: DatabaseSession) -> None:
+    """Stop renewing. The paid month runs to its end. Idempotent."""
+
+    if not await renewals.cancel(session, principal.user_id):
+        raise HTTPException(status.HTTP_409_CONFLICT, detail={"code": "nothing_to_cancel"})
+
+
+@router.post(
+    "/me/subscription/renewal/resume",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={409: {"description": "renewal_not_resumable: buy a month by card instead"}},
+)
+async def me_resume_renewal(principal: PrincipalDependency, session: DatabaseSession) -> None:
+    """Undo a cancellation while the paid month still runs. Idempotent."""
+
+    if not await renewals.resume(session, principal.user_id):
+        raise HTTPException(status.HTTP_409_CONFLICT, detail={"code": "renewal_not_resumable"})
 
 
 @router.post("/me/subscription/double-payment/seen", status_code=status.HTTP_204_NO_CONTENT)

@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import Row, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.api.safety_retention import NOT_ACTIONABLE_ALONE
 from nevo.db.models.account import Class, StudentClassEnrollment, User
-from nevo.db.models.safety import ContentSafetyEvent, SafetyReviewAccess
+from nevo.db.models.frontend_support import NotificationEmailDelivery
+from nevo.db.models.safety import ContentSafetyEvent, SafeguardingNotice, SafetyReviewAccess
 
 WEEKLY_METRICS_POLICY_VERSION = "child-safety-2026-11-v2"
 
@@ -162,6 +163,27 @@ async def safety_event_names(
         " ".join(filter(None, (reviewer.first_name, reviewer.last_name))) if reviewer else None
     )
     return student_name, reviewer_name
+
+
+async def told_about(session: AsyncSession, event_id: UUID) -> list[Row[Any]]:
+    """The record of who Nevo told: outcome, name, when, and when emailed."""
+
+    return list(
+        await session.execute(
+            select(
+                SafeguardingNotice.outcome,
+                SafeguardingNotice.recipient_name,
+                SafeguardingNotice.created_at,
+                NotificationEmailDelivery.delivered_at,
+            )
+            .outerjoin(
+                NotificationEmailDelivery,
+                NotificationEmailDelivery.notification_id == SafeguardingNotice.notification_id,
+            )
+            .where(SafeguardingNotice.event_id == event_id)
+            .order_by(SafeguardingNotice.created_at)
+        )
+    )
 
 
 async def pending_safety_events(

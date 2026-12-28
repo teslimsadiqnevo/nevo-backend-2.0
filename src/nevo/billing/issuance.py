@@ -13,6 +13,7 @@ from nevo.db.models.account import School, User
 from nevo.db.models.billing import BillingContact, BillingEmailDelivery, Contract, Invoice
 from nevo.db.models.consent import ParentLink
 from nevo.domain.accounts.vocabulary import NotificationType, UserRole, UserStatus
+from nevo.domain.billing.entities import PerStudentQuote
 from nevo.domain.billing.vocabulary import (
     ContractStatus,
     InvoiceStatus,
@@ -86,7 +87,7 @@ class InvoiceIssuanceService:
             ).all()
 
             for contract, school in rows:
-                student_count, activation_ids = await self._billable_students(session, school.id)
+                billed_ids, activation_ids = await self._billable_students(session, school.id)
                 term_starts = self._configured_terms(school)
                 # Catch up year by year: a sweep that has not run in a while
                 # still bills every period it missed, in order.
@@ -109,7 +110,7 @@ class InvoiceIssuanceService:
                             continue
                         quote = quote_per_student(
                             plan=school.pricing_plan,
-                            student_count=student_count,
+                            student_count=len(billed_ids),
                             rate_type=(
                                 RateType.FOUNDING_PARTNER
                                 if contract.is_founding_partner or school.is_founding_partner
@@ -119,46 +120,154 @@ class InvoiceIssuanceService:
                             rate_locked_until=school.price_lock_expiry,
                             currency=self._billed_currency,
                         )
-                        invoice = Invoice(
-                            invoice_number=period.number,
-                            school_id=school.id,
-                            issued_at=issue_date,
-                            amount=quote.total_with_vat,
-                            currency=quote.currency,
-                            student_count=quote.student_count,
-                            activation_student_ids=activation_ids,
-                            per_student_rate=quote.per_student_rate,
-                            total_before_vat=quote.total_before_vat,
-                            vat_amount=quote.vat_amount,
-                            vat_rate=quote.vat_rate,
-                            period_label=period.label,
-                            status=InvoiceStatus.PENDING,
-                            due_at=issue_date + timedelta(days=PAYMENT_TERM_DAYS),
-                            pdf_url=(f"/api/billing/invoices/{school.id}/{period.number}.pdf"),
-                            school_name_at_issue=school.name,
-                            billing_address_at_issue=await address_at_issue(
-                                session, school.billing_contact_id
-                            ),
-                        )
-                        session.add(invoice)
-                        await session.flush()
-                        await queue_billing_emails(session, invoice=invoice, kind="issued")
-                        # An invoice nobody is told about is an invoice nobody
-                        # pays. invoice_issued had a category and a preference
-                        # switch and was never once raised.
-                        await _notify_billing_contacts(
+                        await self._raise(
                             session,
                             school=school,
                             number=period.number,
                             label=period.label,
-                            amount=quote.total_with_vat,
-                            currency=quote.currency,
-                            due_on=issue_date + timedelta(days=PAYMENT_TERM_DAYS),
+                            quote=quote,
+                            issue_date=issue_date,
+                            billed_ids=billed_ids,
+                            activation_ids=activation_ids,
                         )
                         issued += 1
                     if outstanding or not self._advance_contract_year(contract, issue_date):
                         break
         return IssuanceResult(considered=len(rows), issued=issued)
+
+    async def issue_addition_invoices(self, *, today: date | None = None) -> IssuanceResult:
+        """Bill the children a school has added since its last period invoice.
+
+        Lydia, 28 December: the full cost for that student, no pro rata. The
+        period invoice is never changed. The children added are one new
+        invoice, once a day, from the day after they were added, so a child
+        entered by mistake and removed the same day is not billed.
+
+        A child leaves no gap to fill: somebody joining after another has
+        left is still an addition, and pays in full.
+        """
+
+        issue_date = today or datetime.now(UTC).date()
+        day_start = datetime.combine(issue_date, datetime.min.time(), tzinfo=UTC)
+        issued = 0
+        async with self._sessions.begin() as session:
+            schools = list(await session.scalars(select(School).where(School.synthetic.is_(False))))
+            for school in schools:
+                base = await session.scalar(
+                    select(Invoice)
+                    .where(
+                        Invoice.school_id == school.id,
+                        Invoice.adds_to_invoice_id.is_(None),
+                        # Past a year the period itself is over, and what is
+                        # owed is a renewal and not an addition.
+                        Invoice.issued_at > issue_date - timedelta(days=DAYS_PER_CONTRACT_YEAR),
+                    )
+                    .order_by(Invoice.issued_at.desc(), Invoice.created_at.desc())
+                    .limit(1)
+                    .with_for_update()
+                )
+                if base is None or base.billed_student_ids is None:
+                    continue
+                earlier = list(
+                    await session.scalars(
+                        select(Invoice).where(Invoice.adds_to_invoice_id == base.id)
+                    )
+                )
+                paid_for = {
+                    student
+                    for item in [base, *earlier]
+                    for student in item.billed_student_ids or []
+                }
+                roster, invited = await self._billable_students(
+                    session, school.id, added_before=day_start
+                )
+                added = [student for student in roster if student not in paid_for]
+                if not added:
+                    continue
+                founding = school.is_founding_partner or bool(
+                    await session.scalar(
+                        select(Contract.contract_id).where(
+                            Contract.school_id == school.id,
+                            Contract.status == ContractStatus.ACTIVE,
+                            Contract.is_founding_partner.is_(True),
+                        )
+                    )
+                )
+                quote = quote_per_student(
+                    plan=school.pricing_plan,
+                    student_count=len(added),
+                    rate_type=RateType.FOUNDING_PARTNER if founding else RateType.STANDARD,
+                    per_student_rate=school.per_student_rate,
+                    rate_locked_until=school.price_lock_expiry,
+                    currency=self._billed_currency,
+                )
+                number = f"{base.invoice_number}-A{len(earlier) + 1}"
+                await self._raise(
+                    session,
+                    school=school,
+                    number=number,
+                    label=f"{base.period_label or base.invoice_number}, students added"[:80],
+                    quote=quote,
+                    issue_date=issue_date,
+                    billed_ids=added,
+                    activation_ids=[student for student in invited if student in set(added)],
+                    adds_to=base.id,
+                )
+                issued += 1
+        return IssuanceResult(considered=len(schools), issued=issued)
+
+    async def _raise(
+        self,
+        session: AsyncSession,
+        *,
+        school: School,
+        number: str,
+        label: str,
+        quote: PerStudentQuote,
+        issue_date: date,
+        billed_ids: list[str],
+        activation_ids: list[str],
+        adds_to: UUID | None = None,
+    ) -> None:
+        """Write one invoice, email it, and tell whoever handles the money."""
+
+        due_on = issue_date + timedelta(days=PAYMENT_TERM_DAYS)
+        invoice = Invoice(
+            invoice_number=number,
+            school_id=school.id,
+            issued_at=issue_date,
+            amount=quote.total_with_vat,
+            currency=quote.currency,
+            student_count=quote.student_count,
+            activation_student_ids=activation_ids,
+            billed_student_ids=billed_ids,
+            adds_to_invoice_id=adds_to,
+            per_student_rate=quote.per_student_rate,
+            total_before_vat=quote.total_before_vat,
+            vat_amount=quote.vat_amount,
+            vat_rate=quote.vat_rate,
+            period_label=label,
+            status=InvoiceStatus.PENDING,
+            due_at=due_on,
+            pdf_url=f"/api/billing/invoices/{school.id}/{number}.pdf",
+            school_name_at_issue=school.name,
+            billing_address_at_issue=await address_at_issue(session, school.billing_contact_id),
+        )
+        session.add(invoice)
+        await session.flush()
+        await queue_billing_emails(session, invoice=invoice, kind="issued")
+        # An invoice nobody is told about is an invoice nobody pays.
+        # invoice_issued had a category and a preference switch and was never
+        # once raised.
+        await _notify_billing_contacts(
+            session,
+            school=school,
+            number=number,
+            label=label,
+            amount=quote.total_with_vat,
+            currency=quote.currency,
+            due_on=due_on,
+        )
 
     @classmethod
     def _advance_contract_year(cls, contract: Contract, issue_date: date) -> bool:
@@ -177,7 +286,9 @@ class InvoiceIssuanceService:
         return True
 
     @staticmethod
-    async def _billable_students(session: AsyncSession, school_id):  # type: ignore[no-untyped-def]
+    async def _billable_students(
+        session: AsyncSession, school_id: UUID, *, added_before: datetime | None = None
+    ) -> tuple[list[str], list[str]]:
         """The children a school pays for this period, and which to activate.
 
         The roster, whether or not consent has come back: the school is the
@@ -200,6 +311,7 @@ class InvoiceIssuanceService:
                     User.school_id == school_id,
                     User.role == UserRole.STUDENT,
                     User.status.in_([UserStatus.ACTIVE, UserStatus.INVITED]),
+                    *([User.created_at < added_before] if added_before else []),
                     select(ParentLink.id)
                     .where(
                         ParentLink.student_id == User.id,
@@ -209,7 +321,10 @@ class InvoiceIssuanceService:
                 )
             )
         ).all()
-        return len(rows), [str(user_id) for user_id, state in rows if state == UserStatus.INVITED]
+        return (
+            [str(user_id) for user_id, _ in rows],
+            [str(user_id) for user_id, state in rows if state == UserStatus.INVITED],
+        )
 
     @classmethod
     def periods_for(

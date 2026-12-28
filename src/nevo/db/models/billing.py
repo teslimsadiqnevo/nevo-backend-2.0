@@ -507,6 +507,14 @@ class Invoice(Base):
     activation_student_ids: Mapped[list[str]] = mapped_column(
         JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
     )
+    #: Every child this invoice pays for, so one added later can be told from
+    #: one already billed. Null on an invoice raised before this was kept:
+    #: nothing is worked out from one of those.
+    billed_student_ids: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
+    #: The period invoice this one adds children to (Lydia, 28 December).
+    adds_to_invoice_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("invoices.id", ondelete="CASCADE"), nullable=True
+    )
     per_student_rate: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
     total_before_vat: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
     vat_amount: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)

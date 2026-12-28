@@ -123,6 +123,14 @@ def me_tiers_url(base_url: str) -> str:
     return _url(base_url, ME_TIERS_PATH)
 
 
+#: Where a learner sees, and cancels, their renewal.
+ME_PLAN_PATH = "/me/plan"
+
+
+def me_plan_url(base_url: str) -> str:
+    return _url(base_url, ME_PLAN_PATH)
+
+
 #: The /me sign-in page. Checked live on 10 Dec: /me/sign-in answers, while
 #: /login and /sign-in are 404 on nevolearning.com.
 ME_SIGN_IN_PATH = "/me/sign-in"

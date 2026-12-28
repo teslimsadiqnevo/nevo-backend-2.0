@@ -886,16 +886,15 @@ async def quote_addition(
     A school asks this before it asks for the people, and the answer for a
     teacher is nothing at all.
 
-    Advisory, and deliberately so. Nothing here charges anything and no other
-    route does either: enrolling a student has no billing side effect at all.
-    What happens is that the next scheduled invoice counts active students and
-    prices the term off that head count, so an addition reaches a school as a
-    bigger next invoice rather than as a charge of its own. ``billed`` says so
-    in the response, because a screen with a "charge now" button on this would
-    be promising something the backend never does.
+    Advisory, and deliberately so. Nothing here charges anything, and
+    enrolling a student has no billing side effect of its own. The day after,
+    the daily billing run raises one invoice for the students added
+    (InvoiceIssuanceService.issue_addition_invoices), sent like any other and
+    due in thirty days. ``billed`` says so, because a screen with a "charge
+    now" button on this would be promising something the backend never does.
 
-    The figure is also not prorated. It is the full per-student rate, so it is
-    what that student costs for a whole term, not the remainder of this one.
+    The figure is not prorated (Lydia, 28 December). It is the full
+    per-student rate for the school's plan, whenever in the period they join.
     """
 
     actor = await require_school_actor(session, principal, roles=ADMIN_ROLES)
@@ -919,7 +918,7 @@ async def quote_addition(
         applies_to=term,
         message=(
             f"{payload.students} students at {quote.per_student_rate} each, "
-            f"{quote.total_with_vat} including VAT, on your next invoice. "
+            f"{quote.total_with_vat} including VAT, on a new invoice. "
             f"{teacher_note}"
         ),
     )

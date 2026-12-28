@@ -67,6 +67,7 @@ from nevo.domain.intelligence.vocabulary import (
 from nevo.intelligence.learning_runtime import MASTERY_THRESHOLD, ONBOARDING_MODULES
 from nevo.intelligence.progression import LEVEL_INDEPENDENT_PASSES
 from nevo.mastery.engine import BORDERLINE_READING_THRESHOLD
+from nevo.me import tiers
 from nevo.me.references import REFERENCE_PREFIX
 from nevo.me.safety import AUDIENCE_KEY, INDIVIDUAL
 from nevo.synthetic import NotSynthetic, is_reserved_address
@@ -86,7 +87,7 @@ Reading = Literal["at", "support", "none"]
 Mechanism = Literal["explanation", "co_construction"]
 Refusal = Literal["hard", "flagged", "generated"]
 
-PRICES = {"monthly_12": 249_900, "monthly_25": 699_900}
+PRICES = {tier.key: (tier.total_naira or 0) * 100 for tier in tiers.TIERS}
 
 #: A worked calculation, raw, as the model would return it. The parser's own
 #: validator turns it into the stored co-construction (_co_construction).

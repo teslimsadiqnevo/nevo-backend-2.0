@@ -58,9 +58,8 @@ class FakePaystack:
                     provider_reference=f"ps-{reference}",
                     paid_at=datetime.now(UTC),
                     customer_email=None,
-                    # Paystack returns a reusable authorization; it must be ignored.
                     authorization=ProviderAuthorization(
-                        authorization_code="AUTH_should_never_be_kept",
+                        authorization_code="AUTH_never_on_a_purchase",
                         method_type=PaymentMethodType.CARD,
                         last_four="4081",
                         card_brand="visa",
@@ -115,7 +114,7 @@ def paying(me, monkeypatch):
     return client, mailer, sessions, fake
 
 
-def _buy(client, auth, fake, tier="monthly_12", verdict=("success", 249_900, "NGN")):
+def _buy(client, auth, fake, tier="monthly_12", verdict=("success", 268_600, "NGN")):
     checkout = client.post("/api/v1/me/checkout", headers=auth, json={"tier": tier})
     assert checkout.status_code == 201, checkout.json()
     reference = checkout.json()["reference"]
@@ -151,6 +150,13 @@ def test_tiers_are_the_configured_prices(paying):
         ("monthly_12", 12, 2499),
         ("monthly_25", 25, 6999),
     ]
+    # Lydia, 28 December: VAT on top, shown before the learner goes to pay.
+    assert [(t.get("vatNaira"), t.get("totalNaira")) for t in body["tiers"]] == [
+        (None, None),
+        (187, 2686),
+        (525, 7524),
+    ]
+    assert body["vatRate"] == "7.50"
     assert body["purchasable"] is True
     assert body["aboveTopTier"] == "contact"
     # ME-K7, ME-K15, ME-K29: names, the one recommended, and how far back.
@@ -167,9 +173,9 @@ def test_checkout_is_pending_until_the_webhook_grants_the_month(paying):
     client, mailer, _, fake = paying
     _, auth = _signed_in(client, mailer)
 
-    reference = _buy(client, auth, fake, verdict=("ongoing", 249_900, "NGN"))
+    reference = _buy(client, auth, fake, verdict=("ongoing", 268_600, "NGN"))
     sent = fake.initialized[-1]
-    assert sent["amount"] == 2499 and sent["channels"] == ["card", "bank", "ussd", "bank_transfer"]
+    assert sent["amount"] == 2686 and sent["channels"] == ["card", "bank", "ussd", "bank_transfer"]
     # Returned to the app before Paystack has confirmed - nothing is granted.
     assert client.get("/api/v1/me/subscription", headers=auth).json() == {
         "tier": "free",
@@ -178,7 +184,7 @@ def test_checkout_is_pending_until_the_webhook_grants_the_month(paying):
     }
     assert client.get("/api/v1/me/usage", headers=auth).json()["allowance"] == 3
 
-    fake.verdicts[reference] = ("success", 249_900, "NGN")
+    fake.verdicts[reference] = ("success", 268_600, "NGN")
     granted = _webhook(client, reference)
 
     assert granted.status_code == 200
@@ -220,7 +226,7 @@ def test_an_unsigned_webhook_grants_nothing(paying):
     _, auth = _signed_in(client, mailer)
     # Paystack has not confirmed it; a forged callback claiming it has must
     # not be believed.
-    reference = _buy(client, auth, fake, verdict=("ongoing", 249_900, "NGN"))
+    reference = _buy(client, auth, fake, verdict=("ongoing", 268_600, "NGN"))
 
     forged = _webhook(client, reference, secret="not-the-secret-" + "y" * 30)
 
@@ -250,8 +256,8 @@ def test_renewing_early_queues_the_next_month_behind_this_one(paying):
 @pytest.mark.parametrize(
     ("first", "second"),
     [
-        (("monthly_25", ("success", 699_900, "NGN")), ("monthly_12", ("success", 249_900, "NGN"))),
-        (("monthly_12", ("success", 249_900, "NGN")), ("monthly_25", ("success", 699_900, "NGN"))),
+        (("monthly_25", ("success", 752_400, "NGN")), ("monthly_12", ("success", 268_600, "NGN"))),
+        (("monthly_12", ("success", 268_600, "NGN")), ("monthly_25", ("success", 752_400, "NGN"))),
     ],
 )
 def test_a_different_plan_waits_its_turn_and_no_day_is_lost(paying, first, second):
@@ -319,7 +325,7 @@ def test_the_top_tier_lifts_the_allowance_to_twenty_five(paying):
     client, mailer, _, fake = paying
     _, auth = _signed_in(client, mailer)
 
-    _webhook(client, _buy(client, auth, fake, "monthly_25", ("success", 699_900, "NGN")))
+    _webhook(client, _buy(client, auth, fake, "monthly_25", ("success", 752_400, "NGN")))
 
     assert client.get("/api/v1/me/usage", headers=auth).json()["allowance"] == 25
 
@@ -336,7 +342,7 @@ def test_an_under_18_without_consent_cannot_buy(paying):
     assert fake.initialized == []
 
 
-def test_nothing_from_the_authorization_is_kept(paying):
+def test_a_purchase_keeps_nothing_from_the_authorization(paying):
     client, mailer, sessions, fake = paying
     _, auth = _signed_in(client, mailer)
     reference = _buy(client, auth, fake)
@@ -351,7 +357,7 @@ def test_nothing_from_the_authorization_is_kept(paying):
     purchase = asyncio.run(row())
     columns = MePurchase.__table__.columns
     stored = " ".join(str(getattr(purchase, column.name)) for column in columns)
-    assert "AUTH_should_never_be_kept" not in stored
+    assert "AUTH_never_on_a_purchase" not in stored
     assert "4081" not in stored
 
 
@@ -369,7 +375,7 @@ def _status(client, auth, reference):
 def test_a_transfer_waiting_on_the_bank_reads_pending(paying):
     client, mailer, _, fake = paying
     _, auth = _signed_in(client, mailer)
-    reference = _buy(client, auth, fake, verdict=("ongoing", 249_900, "NGN"))
+    reference = _buy(client, auth, fake, verdict=("ongoing", 268_600, "NGN"))
 
     waiting = _status(client, auth, reference)
 
@@ -380,10 +386,10 @@ def test_a_transfer_waiting_on_the_bank_reads_pending(paying):
 def test_once_paystack_confirms_the_status_grants_the_month(paying):
     client, mailer, _, fake = paying
     _, auth = _signed_in(client, mailer)
-    reference = _buy(client, auth, fake, verdict=("pending", 249_900, "NGN"))
+    reference = _buy(client, auth, fake, verdict=("pending", 268_600, "NGN"))
     assert _status(client, auth, reference).json()["status"] == "pending"
 
-    fake.verdicts[reference] = ("success", 249_900, "NGN")
+    fake.verdicts[reference] = ("success", 268_600, "NGN")
     done = _status(client, auth, reference).json()
 
     assert done["status"] == "success" and "periodEnd" in done
@@ -397,7 +403,7 @@ def test_once_paystack_confirms_the_status_grants_the_month(paying):
 def test_a_payment_that_did_not_go_through_reads_failed(paying, verdict):
     client, mailer, _, fake = paying
     _, auth = _signed_in(client, mailer)
-    reference = _buy(client, auth, fake, verdict=(verdict, 249_900, "NGN"))
+    reference = _buy(client, auth, fake, verdict=(verdict, 268_600, "NGN"))
 
     assert _status(client, auth, reference).json()["status"] == "failed"
 
@@ -406,7 +412,7 @@ def test_a_checkout_left_without_paying_reads_abandoned_and_can_be_finished(payi
     """Lydia, 28 November: abandoned is not failed. The page is still payable."""
     client, mailer, _, fake = paying
     _, auth = _signed_in(client, mailer)
-    reference = _buy(client, auth, fake, verdict=("abandoned", 249_900, "NGN"))
+    reference = _buy(client, auth, fake, verdict=("abandoned", 268_600, "NGN"))
 
     assert _status(client, auth, reference).json() == {
         "reference": reference,
@@ -419,10 +425,10 @@ def test_a_checkout_left_without_paying_reads_abandoned_and_can_be_finished(payi
 def test_a_left_checkout_that_is_paid_later_is_still_granted(paying):
     client, mailer, _, fake = paying
     _, auth = _signed_in(client, mailer)
-    reference = _buy(client, auth, fake, verdict=("abandoned", 249_900, "NGN"))
+    reference = _buy(client, auth, fake, verdict=("abandoned", 268_600, "NGN"))
     assert _status(client, auth, reference).json()["status"] == "abandoned"
 
-    fake.verdicts[reference] = ("success", 249_900, "NGN")
+    fake.verdicts[reference] = ("success", 268_600, "NGN")
 
     assert _status(client, auth, reference).json()["status"] == "success"
 
@@ -440,7 +446,7 @@ def test_a_learner_cannot_see_someone_elses_payment(paying):
 def test_a_second_checkout_while_one_waits_on_the_bank_is_asked_first(paying):
     client, mailer, _, fake = paying
     _, auth = _signed_in(client, mailer)
-    reference = _buy(client, auth, fake, verdict=("ongoing", 249_900, "NGN"))
+    reference = _buy(client, auth, fake, verdict=("ongoing", 268_600, "NGN"))
     opened = len(fake.initialized)
 
     again = client.post("/api/v1/me/checkout", headers=auth, json={"tier": "monthly_12"})
@@ -458,7 +464,7 @@ def test_a_second_checkout_while_one_waits_on_the_bank_is_asked_first(paying):
 def test_a_checkout_left_without_paying_is_offered_back_before_a_second(paying):
     client, mailer, _, fake = paying
     _, auth = _signed_in(client, mailer)
-    reference = _buy(client, auth, fake, verdict=("abandoned", 249_900, "NGN"))
+    reference = _buy(client, auth, fake, verdict=("abandoned", 268_600, "NGN"))
     opened = len(fake.initialized)
 
     again = client.post("/api/v1/me/checkout", headers=auth, json={"tier": "monthly_12"})
@@ -479,7 +485,7 @@ def test_a_checkout_left_without_paying_is_offered_back_before_a_second(paying):
 def test_an_old_abandoned_checkout_with_no_page_kept_does_not_hold_the_next(paying):
     client, mailer, sessions, fake = paying
     _, auth = _signed_in(client, mailer)
-    reference = _buy(client, auth, fake, verdict=("abandoned", 249_900, "NGN"))
+    reference = _buy(client, auth, fake, verdict=("abandoned", 268_600, "NGN"))
     _forget_page(sessions, reference)
 
     again = client.post("/api/v1/me/checkout", headers=auth, json={"tier": "monthly_12"})
@@ -508,18 +514,18 @@ def test_paying_twice_keeps_both_months_tells_the_learner_and_the_team(paying, m
     client, mailer, sessions, fake = paying
     monkeypatch.setenv("LEAD_ALERT_RECIPIENTS", "team@nevolearning-tests.com")
     _, auth = _signed_in(client, mailer)
-    left = _buy(client, auth, fake, verdict=("abandoned", 249_900, "NGN"))
+    left = _buy(client, auth, fake, verdict=("abandoned", 268_600, "NGN"))
     assert _status(client, auth, left).json()["status"] == "abandoned"
     second = client.post(
         "/api/v1/me/checkout", headers=auth, json={"tier": "monthly_12", "payAgain": True}
     ).json()["reference"]
-    fake.verdicts[second] = ("success", 249_900, "NGN")
+    fake.verdicts[second] = ("success", 268_600, "NGN")
     _webhook(client, second)
     one_month = client.get("/api/v1/me/subscription", headers=auth).json()
     assert "doublePayment" not in one_month
 
     # The page called dead goes through after all.
-    fake.verdicts[left] = ("success", 249_900, "NGN")
+    fake.verdicts[left] = ("success", 268_600, "NGN")
     first = _status(client, auth, left).json()
 
     assert first["status"] == "success" and first["paidTwice"] is True
@@ -566,13 +572,13 @@ def test_paystack_being_unreachable_does_not_block_a_checkout(paying):
 def test_a_learner_who_comes_back_is_told_their_payment_is_still_waiting(paying):
     client, mailer, _, fake = paying
     _, auth = _signed_in(client, mailer)
-    reference = _buy(client, auth, fake, verdict=("ongoing", 249_900, "NGN"))
+    reference = _buy(client, auth, fake, verdict=("ongoing", 268_600, "NGN"))
 
     waiting = client.get("/api/v1/me/subscription", headers=auth).json()
     assert waiting["tier"] == "free"
     assert waiting["pendingPayment"] == {"reference": reference, "tier": "monthly_12"}
 
-    fake.verdicts[reference] = ("success", 249_900, "NGN")
+    fake.verdicts[reference] = ("success", 268_600, "NGN")
     confirmed = client.get("/api/v1/me/subscription", headers=auth).json()
     assert confirmed["tier"] == "monthly_12" and "pendingPayment" not in confirmed
 
@@ -580,7 +586,7 @@ def test_a_learner_who_comes_back_is_told_their_payment_is_still_waiting(paying)
 def test_a_checkout_left_without_paying_is_not_shown_as_waiting(paying):
     client, mailer, _, fake = paying
     _, auth = _signed_in(client, mailer)
-    _buy(client, auth, fake, verdict=("abandoned", 249_900, "NGN"))
+    _buy(client, auth, fake, verdict=("abandoned", 268_600, "NGN"))
 
     assert "pendingPayment" not in client.get("/api/v1/me/subscription", headers=auth).json()
 
@@ -589,7 +595,7 @@ def test_a_payment_paystack_still_calls_waiting_stays_waiting_however_old(paying
     """Lydia, 26 November: out of pending on Paystack's answer, never our clock."""
     client, mailer, sessions, fake = paying
     _, auth = _signed_in(client, mailer)
-    reference = _buy(client, auth, fake, verdict=("ongoing", 249_900, "NGN"))
+    reference = _buy(client, auth, fake, verdict=("ongoing", 268_600, "NGN"))
 
     from sqlalchemy import update
 
@@ -619,7 +625,7 @@ def test_a_purchase_in_test_mode_is_tagged_so_it_is_never_revenue(paying):
 
     client, mailer, sessions, fake = paying
     _, auth = _signed_in(client, mailer)
-    reference = _buy(client, auth, fake, verdict=("ongoing", 249_900, "NGN"))
+    reference = _buy(client, auth, fake, verdict=("ongoing", 268_600, "NGN"))
 
     async def tagged():
         async with sessions() as session:

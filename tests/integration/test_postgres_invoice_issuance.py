@@ -6,11 +6,11 @@ a test contract can never leak into the live schedule and bill a real school.
 
 import os
 import uuid
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import null, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from nevo.billing.issuance import InvoiceIssuanceService
@@ -194,3 +194,124 @@ async def test_the_contract_year_advances_once_the_year_is_fully_invoiced() -> N
         await transaction.rollback()
         await connection.close()
         await engine.dispose()
+
+
+# -- Children added since the invoice (Lydia, 28 December) -----------------
+
+
+async def _with_additions(steps):  # type: ignore[no-untyped-def]
+    """Raise the period invoice for three children, then let ``steps`` act."""
+
+    engine = create_engine(get_settings().database_url)
+    connection = await engine.connect()
+    transaction = await connection.begin()
+    try:
+        sessions = async_sessionmaker(bind=connection, expire_on_commit=False)
+        async with sessions() as setup:
+            school = await seeded(setup, plan=PricingPlan.PER_TERM, students=3)
+            await setup.flush()
+        service = InvoiceIssuanceService(sessions)
+        await service.issue_due_invoices(today=TODAY)
+        return await steps(sessions, service, school)
+    finally:
+        await transaction.rollback()
+        await connection.close()
+        await engine.dispose()
+
+
+async def _add(sessions, school, *, on: date, address=True, status=UserStatus.ACTIVE):  # type: ignore[no-untyped-def]
+    async with sessions() as session:
+        student = User(
+            school_id=school.id,
+            role=UserRole.STUDENT,
+            auth_method=AuthMethod.PIN,
+            status=status,
+            created_at=datetime.combine(on, datetime.min.time(), tzinfo=UTC) + timedelta(hours=9),
+        )
+        session.add(student)
+        await session.flush()
+        if address:
+            session.add(
+                ParentLink(
+                    school_id=school.id,
+                    student_id=student.id,
+                    parent_name="Parent",
+                    parent_contact=f"parent-{student.id}@example.test",
+                    contact_method=ParentContactMethod.EMAIL,
+                )
+            )
+        await session.flush()
+        return student.id
+
+
+async def _additions(sessions, school):  # type: ignore[no-untyped-def]
+    async with sessions() as session:
+        return list(
+            await session.scalars(
+                select(Invoice)
+                .where(Invoice.school_id == school.id, Invoice.adds_to_invoice_id.is_not(None))
+                .order_by(Invoice.invoice_number)
+            )
+        )
+
+
+async def test_a_student_added_partway_is_billed_in_full_once() -> None:
+    async def steps(sessions, service, school):  # type: ignore[no-untyped-def]
+        # Nine weeks in, and still the whole term's price.
+        joined = TODAY + timedelta(days=63)
+        child = await _add(sessions, school, on=joined, status=UserStatus.INVITED)
+        await service.issue_addition_invoices(today=joined)
+        assert await _additions(sessions, school) == []  # not the day they are entered
+        await service.issue_addition_invoices(today=joined + timedelta(days=1))
+        await service.issue_addition_invoices(today=joined + timedelta(days=2))
+        return child, await _additions(sessions, school)
+
+    child, invoices = await _with_additions(steps)
+
+    assert len(invoices) == 1
+    invoice = invoices[0]
+    assert invoice.invoice_number.endswith("-Y1T1-A1")
+    assert invoice.period_label == "Year 1 Term 1, students added"
+    assert invoice.student_count == 1
+    assert invoice.total_before_vat == Decimal("55000.00")
+    assert invoice.amount == Decimal("59125.00")
+    assert invoice.billed_student_ids == [str(child)]
+    assert invoice.activation_student_ids == [str(child)]
+
+
+async def test_a_second_addition_is_a_second_invoice_for_the_new_child_only() -> None:
+    async def steps(sessions, service, school):  # type: ignore[no-untyped-def]
+        for day in (10, 20):
+            await _add(sessions, school, on=TODAY + timedelta(days=day))
+            await service.issue_addition_invoices(today=TODAY + timedelta(days=day + 1))
+        return await _additions(sessions, school)
+
+    invoices = await _with_additions(steps)
+
+    assert [invoice.student_count for invoice in invoices] == [1, 1]
+    assert [invoice.invoice_number[-3:] for invoice in invoices] == ["-A1", "-A2"]
+
+
+async def test_a_child_with_no_parent_address_is_not_an_addition_yet() -> None:
+    async def steps(sessions, service, school):  # type: ignore[no-untyped-def]
+        await _add(sessions, school, on=TODAY + timedelta(days=5), address=False)
+        await service.issue_addition_invoices(today=TODAY + timedelta(days=9))
+        return await _additions(sessions, school)
+
+    assert await _with_additions(steps) == []
+
+
+async def test_an_invoice_that_never_said_who_it_covers_is_not_guessed_from() -> None:
+    async def steps(sessions, service, school):  # type: ignore[no-untyped-def]
+        async with sessions() as session:
+            await session.execute(
+                update(Invoice)
+                .where(Invoice.school_id == school.id)
+                .values(billed_student_ids=null())
+            )
+            await session.flush()
+        await _add(sessions, school, on=TODAY + timedelta(days=5))
+        await service.issue_addition_invoices(today=TODAY + timedelta(days=9))
+        return await _additions(sessions, school)
+
+    assert await _with_additions(steps) == []

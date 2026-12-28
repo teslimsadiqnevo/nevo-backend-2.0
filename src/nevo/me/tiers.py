@@ -7,10 +7,12 @@ Three lessons free, twelve at N2,499, twenty-five at N6,999, per calendar
 month in Lagos time, no roll-over. Above twenty-five a learner is routed to
 contact, not offered a fourth price.
 
-N2,499 IS LOAD-BEARING - DO NOT ROUND IT UP. Paystack's local fee is 1.5%,
-about N37 at this price. From N2,500 a flat N100 is added, a further 4%,
-taking the total to about 5.5% - nearly four times the rate. Ruling C4,
-24 November 2026. Moving this by N5 quadruples what every sale costs.
+Prices are before VAT (Lydia, 28 December): 7.5% goes on top, so N2,499 is
+charged as N2,686 and N6,999 as N7,524, in whole naira.
+
+N2,499 was chosen to stay under N2,500, where Paystack adds a flat N100 to its
+1.5% (ruling C4, 24 November). The fee is worked out on what is charged, so
+with VAT on top the flat N100 now applies: about N140 a sale, not N37.
 
 Tier keys are neutral identifiers. What a learner reads them as is Lydia's.
 """
@@ -18,14 +20,17 @@ Tier keys are neutral identifiers. What a learner reads them as is Lydia's.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
+
+from nevo.domain.billing.vat import VAT_RATE
 
 
 @dataclass(frozen=True)
 class Tier:
     key: str
     lessons_per_month: int
-    #: Whole naira. None for the free tier.
+    #: Whole naira, before VAT. None for the free tier.
     price_naira: int | None
     #: What a learner reads it as (Lydia's M16, 8 Dec; ME-K7).
     name: str = ""
@@ -39,6 +44,21 @@ class Tier:
     #: ceiling on what it costs. See ASK_COST below for the sums.
     ask_units_per_day: int = 0
     ask_units_per_month: int = 0
+
+    @property
+    def total_naira(self) -> int | None:
+        """What a learner is charged: the price with VAT on top, in whole naira."""
+
+        if self.price_naira is None:
+            return None
+        total = Decimal(self.price_naira) * (100 + VAT_RATE) / 100
+        return int(total.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+    @property
+    def vat_naira(self) -> int | None:
+        if self.price_naira is None or self.total_naira is None:
+            return None
+        return self.total_naira - self.price_naira
 
 
 #: The rolling progress window for a tier that has one (nevo.me.mastery).

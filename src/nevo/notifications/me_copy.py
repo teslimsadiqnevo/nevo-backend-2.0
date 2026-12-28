@@ -238,6 +238,44 @@ def renewal_paragraphs(*, first_name: str | None, ends_on: str) -> list[str]:
     ]
 
 
+RENEWING_CTA = "See your plan"
+
+
+def renewing_subject(*, renews_on: str) -> str:
+    """Seven days before a card is charged for the next month."""
+
+    return f"Your Nevo month renews on {renews_on}"
+
+
+def renewing_paragraphs(
+    *, first_name: str | None, renews_on: str, total_naira: int, card_last_four: str
+) -> list[str]:
+    return [
+        f"Hello {first_name or 'there'}, your Nevo month renews on {renews_on}. We will "
+        f"charge \u20a6{total_naira:,}, VAT included, to your card ending {card_last_four}.",
+        "If you do not want it to renew, cancel it in Your plan before then. You keep "
+        "the month you have paid for.",
+    ]
+
+
+RENEWAL_DECLINED_SUBJECT = "Nevo could not renew your month"
+
+
+def renewal_declined_paragraphs(
+    *, first_name: str | None, card_last_four: str, last: bool
+) -> list[str]:
+    return [
+        f"Hello {first_name or 'there'}, we could not charge your card ending "
+        f"{card_last_four}, so your Nevo month has not renewed. Your lessons are all "
+        "still here.",
+        (
+            "We will not try this card again. To carry on, buy another month."
+            if last
+            else "We will try again tomorrow. To carry on now, buy another month."
+        ),
+    ]
+
+
 #: Under the button. Frame 56's words, which win over the 24 Nov sheet
 #: (Lydia's M17, 8 Dec; ME-K25).
 RENEWAL_FOOTNOTE = "Nothing is deleted either way."

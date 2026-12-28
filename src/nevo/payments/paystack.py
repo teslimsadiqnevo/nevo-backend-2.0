@@ -137,10 +137,43 @@ class PaystackClient:
         body = await self._get(f"/transaction/verify/{reference}", secret=secret)
         return _parse_transaction(body)
 
-    # charge_authorization was here, and it is gone. It was the only way to
-    # move money without the payer present, and Lydia's rule of 22 November
-    # says no path does that. Checkout and a confirmed bank transfer are the
-    # two ways money arrives now, and both have a person at one end.
+    async def charge_authorization(
+        self,
+        *,
+        authorization_code: str,
+        email: str,
+        amount_minor: int,
+        currency: PricingCurrency,
+        reference: str,
+        metadata: dict[str, Any] | None = None,
+    ) -> None:
+        """Charge a card with nobody present. For nevo.me.renewals alone.
+
+        Lydia's rule of 22 November took this away from everyone. On 28
+        December she gave it back to /me, whose terms say a month renews until
+        it is cancelled. No school payment may call it.
+
+        Says nothing about the outcome: the caller asks Paystack about the
+        reference. Only a definite refusal is PaymentProviderRejectedError. A
+        server error is not one, because the charge may have been made.
+        """
+
+        async with httpx.AsyncClient(timeout=60) as client:
+            response = await client.post(
+                f"{self._base()}/transaction/charge_authorization",
+                headers=self._headers(),
+                json={
+                    "authorization_code": authorization_code,
+                    "email": email,
+                    "amount": amount_minor,
+                    "currency": currency.value,
+                    "reference": reference,
+                    "metadata": metadata or {},
+                },
+            )
+        if response.status_code >= 500:
+            raise PaymentProviderUnavailableError
+        self._unwrap(response)
 
     async def _post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
         async with httpx.AsyncClient(timeout=30) as client:

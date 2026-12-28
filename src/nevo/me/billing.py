@@ -7,9 +7,10 @@ The rules, each of which exists because something went wrong:
 
 * Off behind ME_BILLING_ENABLED, its own flag. A Paystack key being set never
   starts a checkout.
-* Nothing about the instrument is stored - no card, no authorization code, no
-  customer code - and nothing is ever charged with nobody present. No
-  auto-renewal: a month lapses and the learner buys again.
+* A month renews on the card that paid for it until the learner cancels
+  (Lydia, 28 December). That, and the one card kept for it, is
+  nevo.me.renewals; a purchase itself still holds nothing about a card.
+* VAT goes on top of the price, and the total is what Paystack is asked for.
 * The verified webhook grants the month, re-checked against Paystack's API,
   never the redirect back to the app.
 * Never grant for an amount or currency that was not asked for.
@@ -177,7 +178,7 @@ async def start_checkout(
     """
 
     now = now or datetime.now(UTC)
-    if tier.price_naira is None:
+    if tier.total_naira is None:
         raise CheckoutRefused("tier_not_for_sale", 422)
     if not learner.email or learner.email_confirmed_at is None:
         raise CheckoutRefused("email_unverified", 403)
@@ -185,17 +186,19 @@ async def start_checkout(
         # Seeded learners pay only in Paystack's test mode (harness spec 5).
         raise CheckoutRefused("synthetic_account_live_payments", 403)
     reference = f"{REFERENCE_PREFIX}{now:%Y%m%d}-{secrets.token_hex(8)}"
-    amount = Decimal(tier.price_naira)
+    amount = Decimal(tier.total_naira)
     purchase = MePurchase(
         learner_id=learner.id,
         tier_key=tier.key,
         amount_minor=to_minor_units(amount),
+        vat_minor=to_minor_units(Decimal(tier.vat_naira or 0)),
         currency=PricingCurrency.NGN.value,
         reference=reference,
         status="pending",
         created_at=now,
         replaces_reference=replaces.reference if replaces else None,
         test_mode=client.test_mode,
+        renews=True,
     )
     session.add(purchase)
     await session.commit()
@@ -404,7 +407,9 @@ class IndividualSettler:
                 purchase.period_start = start
                 purchase.period_end = add_one_month(start)
                 purchase.failure_reason = None
-                # transaction.authorization is deliberately never read.
+                from nevo.me.renewals import remember_card
+
+                await remember_card(session, purchase, transaction)
                 # Paid twice for one intention (Lydia, 28 November): both
                 # months are kept, no refund goes out by itself. The learner
                 # is told, and the team is emailed (alert_double_payments).

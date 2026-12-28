@@ -177,6 +177,77 @@ def test_a_new_safeguarding_entry_notifies_each_holder_and_no_one_else(me):
     assert _notices(sessions, people["plain_admin"], "safeguarding_flag") == []
 
 
+def _told(sessions, event_id):
+    from nevo.safety.service import told_about
+
+    async def run():
+        async with sessions() as session:
+            return await told_about(session, event_id)
+
+    return asyncio.run(run())
+
+
+def test_telling_learning_support_is_recorded_and_happens_once(me):
+    """Lydia, 28 December: Nevo tells them promptly and records that it did."""
+
+    _, _, sessions = me
+    school_id, _, people = _school_with_people(sessions)
+    from nevo.notifications.safeguarding import notify_learning_support, tell_of_missed_entries
+
+    async def record():
+        async with sessions.begin() as session:
+            row = _event(session, school_id, people["child"])
+            session.add(row)
+            await session.flush()
+            await notify_learning_support(session, row)
+            return row.id
+
+    event_id = asyncio.run(record())
+    asyncio.run(tell_of_missed_entries(sessions))
+
+    notices = _told(sessions, event_id)
+    assert [notice.outcome for notice in notices] == ["told"]
+    assert notices[0].created_at is not None
+    assert len(_notices(sessions, people["ls_admin"], "safeguarding_flag")) == 1
+
+
+def test_nobody_to_tell_is_recorded_and_they_are_told_once_there_is_somebody(me):
+    from sqlalchemy import update
+
+    from nevo.db.models.permission import LearningSupportGrant
+    from nevo.notifications.safeguarding import notify_learning_support, tell_of_missed_entries
+
+    _, _, sessions = me
+    school_id, _, people = _school_with_people(sessions)
+
+    async def grant(revoked_at):
+        async with sessions.begin() as session:
+            await session.execute(
+                update(LearningSupportGrant)
+                .where(LearningSupportGrant.school_id == school_id)
+                .values(revoked_at=revoked_at)
+            )
+
+    async def record():
+        await grant(datetime.now(UTC))
+        async with sessions.begin() as session:
+            row = _event(session, school_id, people["child"])
+            session.add(row)
+            await session.flush()
+            assert await notify_learning_support(session, row) == 0
+        await tell_of_missed_entries(sessions)  # still nobody, and one record of it
+        return row.id
+
+    event_id = asyncio.run(record())
+    assert [notice.outcome for notice in _told(sessions, event_id)] == ["nobody_to_tell"]
+
+    asyncio.run(grant(None))
+    asyncio.run(tell_of_missed_entries(sessions))
+
+    assert [notice.outcome for notice in _told(sessions, event_id)] == ["nobody_to_tell", "told"]
+    assert len(_notices(sessions, people["ls_admin"], "safeguarding_flag")) == 1
+
+
 def test_a_bare_name_finding_raises_nothing(me):
     _, _, sessions = me
     school_id, _, people = _school_with_people(sessions)

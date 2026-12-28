@@ -317,6 +317,20 @@ class SqlAlchemyOnboardingRepository:
         # teacher with several and not several teachers with one each.
         # SCRUM-194.
         await _attach_teacher_subjects(self._session, school, rows, classes)
+        # The setup invoice was raised on these children before they had
+        # accounts. Everyone on the roster now is named on it, so none is
+        # billed again as an addition.
+        if record.invoice_id is not None:
+            invoice = await self._session.get(Invoice, record.invoice_id)
+            if invoice is not None:
+                invoice.billed_student_ids = [
+                    str(student_id)
+                    for student_id in await self._session.scalars(
+                        select(User.id).where(
+                            User.school_id == school.id, User.role == UserRole.STUDENT
+                        )
+                    )
+                ]
         record.activated_at = datetime.now(UTC)
         record.stage = OnboardingStage.ACTIVATED
         await self._session.flush()

@@ -1,4 +1,8 @@
-"""Nevo stores no reusable payment token, and charges nothing unattended.
+"""No school's payment token is stored, and no school is charged unattended.
+
+/me is the one exception, since 28 December 2026: Lydia asked for a month to
+renew until it is cancelled, on the card that paid for it. nevo.me.renewals is
+the only code that may do it, and the tests here hold it to that.
 
 Lydia's rule, in writing, 22 November 2026:
 
@@ -22,20 +26,43 @@ If any of these fail, the capability came back.
 from __future__ import annotations
 
 import inspect
+from pathlib import Path
 
 from nevo.api import billing as billing_api
 from nevo.billing import repositories as billing_repositories
 from nevo.ops import scheduled_jobs
-from nevo.payments import paystack, repositories, service
+from nevo.payments import repositories, service
+
+SRC = Path(inspect.getfile(service)).parents[1]
 
 
-def test_there_is_no_way_to_charge_with_nobody_present() -> None:
-    # The methods, not the word: the comment that records why they went
-    # necessarily names them.
+def test_only_a_learners_renewal_can_charge_with_nobody_present() -> None:
     assert not hasattr(service.PaymentService, "charge_saved_method")
-    assert not hasattr(paystack.PaystackClient, "charge_authorization")
-    # And the provider endpoint that does it is not reachable from here.
-    assert "transaction/charge_authorization" not in inspect.getsource(paystack)
+    callers = {
+        str(path.relative_to(SRC))
+        for path in SRC.rglob("*.py")
+        if ".charge_authorization(" in path.read_text()
+    }
+    assert callers == {"me/renewals.py"}
+
+
+def test_a_renewal_cannot_reach_a_school() -> None:
+    from nevo.me import renewals
+
+    source = inspect.getsource(renewals)
+    for school_side in ("import Invoice", "school_id", "billing.issuance"):
+        assert school_side not in source
+    # Priced from the plan, on /me's own references.
+    assert "tier.total_naira" in source
+    assert "REFERENCE_PREFIX" in source
+
+
+def test_a_stored_card_is_never_sent_to_the_app() -> None:
+    from nevo.api import me_billing as me_billing_api
+    from nevo.me.renewals import RenewalView
+
+    assert "authorization_code" not in inspect.getsource(me_billing_api)
+    assert not any("authorization" in name for name in RenewalView.__dataclass_fields__)
 
 
 def test_nothing_reads_a_stored_token_back() -> None:
@@ -82,7 +109,7 @@ def test_the_two_ways_money_arrives_both_have_a_person() -> None:
 
 
 def test_a_learners_month_keeps_nothing_about_the_card() -> None:
-    """/me Phase 4. The individual band holds no instrument either."""
+    """/me Phase 4. A purchase holds no instrument; only MeRenewal does."""
     from nevo.db.models.me import MePurchase
     from nevo.me import billing as me_billing
 

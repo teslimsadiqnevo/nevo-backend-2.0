@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -53,6 +54,7 @@ def build_scheduled_jobs(
     issuance_service: InvoiceIssuanceService,
     content_parsing_service: ContentParsingService,
     email_delivery: object | None = None,
+    charge_renewals: Callable[[], Awaitable[str]] | None = None,
 ) -> tuple[ScheduledJob, ...]:
     """The recurring work that used to require someone to press a button."""
 
@@ -61,13 +63,25 @@ def build_scheduled_jobs(
 
         return await send_renewal_reminders(sessions, email_delivery)
 
+    async def me_renewals() -> str:
+        return await charge_renewals() if charge_renewals else "skipped: no payment provider"
+
     async def me_double_payment_alerts() -> str:
         from nevo.me.billing import alert_double_payments
 
         return await alert_double_payments(sessions, email_delivery)
 
     async def issue_invoices() -> str:
-        return (await issuance_service.issue_due_invoices()).summary()
+        due = (await issuance_service.issue_due_invoices()).summary()
+        # After the period invoices, so a child on a new one is not also an
+        # addition to the last.
+        added = await issuance_service.issue_addition_invoices()
+        return f"{due}; {added.issued} for students added"
+
+    async def tell_missed_safeguarding() -> str:
+        from nevo.notifications.safeguarding import tell_of_missed_entries
+
+        return await tell_of_missed_entries(sessions)
 
     async def invoice_reminders() -> str:
         today = datetime.now(UTC).date()
@@ -205,6 +219,9 @@ def build_scheduled_jobs(
         ScheduledJob(
             name="safety.expire_review_text", interval=DAILY, run=expire_safety_review_text
         ),
+        ScheduledJob(
+            name="safety.tell_missed_entries", interval=HOURLY, run=tell_missed_safeguarding
+        ),
         ScheduledJob(name="scheduler.refresh_due_dates", interval=DAILY, run=refresh_due_dates),
         ScheduledJob(name="sso.roster_sync", interval=DAILY, run=roster_sync),
         ScheduledJob(name="sso.health_probe", interval=HOURLY, run=sso_health_probe),
@@ -220,8 +237,11 @@ def build_scheduled_jobs(
         ),
         ScheduledJob(name="billing.issue_invoices", interval=DAILY, run=issue_invoices),
         ScheduledJob(name="billing.invoice_reminders", interval=DAILY, run=invoice_reminders),
-        # /me: a reminder before a paid month lapses. Email only; it holds no
-        # payment service and cannot charge anyone.
+        # /me alone: a month renews on the learner's own card until they cancel
+        # (Lydia, 28 December). Handed in ready made, so nothing here holds a
+        # payment service and no school invoice can be reached from this file.
+        ScheduledJob(name="me.renewals", interval=HOURLY, run=me_renewals),
+        # /me: a reminder before a paid month renews or lapses. Email only.
         ScheduledJob(name="me.renewal_reminders", interval=DAILY, run=me_renewal_reminders),
         ScheduledJob(
             name="me.double_payment_alerts", interval=HOURLY, run=me_double_payment_alerts

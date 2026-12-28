@@ -13,6 +13,7 @@ from sqlalchemy import (
     String,
     Text,
     Uuid,
+    func,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -24,8 +25,9 @@ class MePurchase(Base):
     """One checkout a /me learner started, and the month it bought if paid.
 
     Holds nothing about the instrument used to pay: no card, no authorization
-    code, no customer code. That is the rule, and tests/
-    test_nevo_stores_no_payment_token.py holds this table to it.
+    code, no customer code. tests/test_nevo_stores_no_payment_token.py holds
+    this table to it. The one card a learner has let Nevo renew with is
+    MeRenewal's.
     """
 
     __tablename__ = "me_purchases"
@@ -47,7 +49,13 @@ class MePurchase(Base):
         Uuid, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
     )
     tier_key: Mapped[str] = mapped_column(String(20), nullable=False)
+    #: What was charged, VAT included.
     amount_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: The VAT inside amount_minor. Zero for a month sold before VAT was added
+    #: on top (Lydia, 28 December).
+    vat_minor: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     reference: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
     status: Mapped[str] = mapped_column(
@@ -56,6 +64,15 @@ class MePurchase(Base):
     #: Made in Paystack's test mode (PAYSTACK_MODE=test): test card, no money.
     #: Never revenue, whatever amount_minor says.
     test_mode: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    #: Started on a screen that says the month renews, so a card that pays it
+    #: may be kept (nevo.me.renewals).
+    renews: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    #: Made by the renewal job, not by the learner.
+    automatic: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
     provider_reference: Mapped[str | None] = mapped_column(String(100), nullable=True)
@@ -85,6 +102,41 @@ class MePurchase(Base):
     double_paid_alerted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+
+
+class MeRenewal(Base):
+    """The card a learner's paid month renews on, until they cancel.
+
+    One a learner. The token charges this card for this email with Nevo's own
+    Paystack key and nothing else. It is never sent to the app, and it goes
+    with the account, or once a cancelled month has run out.
+    """
+
+    __tablename__ = "me_renewals"
+
+    learner_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    tier_key: Mapped[str] = mapped_column(String(20), nullable=False)
+    authorization_code: Mapped[str] = mapped_column(String(200), nullable=False)
+    authorization_email: Mapped[str] = mapped_column(String(255), nullable=False)
+    card_brand: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    card_last_four: Mapped[str] = mapped_column(String(4), nullable=False)
+    test_mode: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    #: The learner turned renewal off.
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    #: The card was refused on every attempt, so Nevo stopped trying.
+    declined_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+    @property
+    def on(self) -> bool:
+        return self.cancelled_at is None and self.declined_at is None
 
 
 class MeCheckPrediction(Base):

@@ -76,6 +76,54 @@ class ContentSafetyEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class SafeguardingNotice(Base):
+    """That Nevo told somebody at the school a child may be at risk.
+
+    Lydia, 28 December: Nevo tells the school's Learning Support promptly and
+    records that it did. One row for each person told, or one saying nobody
+    could be, which goes on the record rather than passing in silence. The
+    notification itself is a message its reader can lose; this is not.
+    """
+
+    __tablename__ = "safeguarding_notices"
+    __table_args__ = (
+        Index(
+            "uq_safeguarding_notices_event_recipient",
+            "event_id",
+            "recipient_user_id",
+            unique=True,
+            postgresql_where=text("recipient_user_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_safeguarding_notices_event_nobody",
+            "event_id",
+            unique=True,
+            postgresql_where=text("outcome = 'nobody_to_tell'"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    event_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("content_safety_events.id", ondelete="CASCADE"), nullable=False
+    )
+    #: told, or nobody_to_tell when the school had no active Learning Support.
+    outcome: Mapped[str] = mapped_column(String(20), nullable=False)
+    recipient_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    #: As it was then: the account may later be renamed or closed.
+    recipient_name: Mapped[str | None] = mapped_column(String(250), nullable=True)
+    #: Its email, whose delivery is read from the email's own record.
+    notification_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("notifications.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
 class SafetyReviewAccess(Base):
     __tablename__ = "safety_review_access"
     id: Mapped[uuid.UUID] = mapped_column(

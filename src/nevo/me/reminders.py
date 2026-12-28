@@ -1,6 +1,8 @@
-"""Tell a /me learner before their paid month runs out, and when it has.
+"""Tell a /me learner before their paid month renews or runs out, and when it has.
 
-Nothing renews on its own and no card is kept, so a month lapses unless the
+A month paid by card renews (nevo.me.renewals), so that learner is told a week
+ahead what will be charged and how to stop it, and is sent no lapse notice: a
+refused card has an email of its own. Any other month lapses unless the
 learner buys again. Lydia's ruling F (24 November 2026): two reminders.
 Seven days before, because three alone is too late, and one on the day it
 lapses, because without it the lapse is silent. Email only: this holds no
@@ -30,12 +32,13 @@ from sqlalchemy.orm import aliased
 
 from nevo.core.config import get_settings
 from nevo.db.models.account import User
-from nevo.db.models.me import MePurchase
+from nevo.db.models.me import MePurchase, MeRenewal
+from nevo.me import tiers
 from nevo.me.usage import LAGOS
 from nevo.notifications import me_copy
 from nevo.notifications.branding import render_email
 from nevo.notifications.email import EmailDeliveryUnavailableError, ResendEmailDelivery
-from nevo.notifications.links import me_tiers_url
+from nevo.notifications.links import me_plan_url, me_tiers_url
 
 logger = logging.getLogger(__name__)
 
@@ -133,9 +136,44 @@ async def send_renewal_reminders(
             MePurchase.period_end > now - LAPSE_WINDOW,
             _no_payment_confirming(),
         )
+        renewing = {
+            row.learner_id: row
+            for row in await session.scalars(
+                select(MeRenewal).where(
+                    MeRenewal.learner_id.in_({learner.id for _, learner in [*ending, *lapsed]})
+                )
+            )
+        }
+        lapsed = [
+            row
+            for row in lapsed
+            if (held := renewing.get(row[1].id)) is None or held.cancelled_at is not None
+        ]
         for kind, rows in (("ending", ending), ("lapsed", lapsed)):
             for purchase, learner in rows:
-                if kind == "ending":
+                renewal = renewing.get(learner.id)
+                tier = tiers.by_key(renewal.tier_key) if renewal is not None else None
+                # Frame 56: the seven-day email has the button and the line
+                # under it; the lapsed one has neither (ME-K25).
+                cta = (me_copy.RENEWAL_CTA, link) if kind == "ending" else None
+                if (
+                    kind == "ending"
+                    and renewal is not None
+                    and renewal.on
+                    and tier is not None
+                    and tier.total_naira is not None
+                ):
+                    date = ends_on(purchase.period_end)
+                    subject = me_copy.renewing_subject(renews_on=date)
+                    paragraphs = me_copy.renewing_paragraphs(
+                        first_name=learner.first_name,
+                        renews_on=date,
+                        total_naira=tier.total_naira,
+                        card_last_four=renewal.card_last_four,
+                    )
+                    footnote = None
+                    cta = (me_copy.RENEWING_CTA, me_plan_url(delivery.frontend_base_url))
+                elif kind == "ending":
                     date = ends_on(purchase.period_end)
                     subject = me_copy.renewal_subject(ends_on=date)
                     paragraphs = me_copy.renewal_paragraphs(
@@ -146,9 +184,6 @@ async def send_renewal_reminders(
                     subject = me_copy.LAPSED_SUBJECT
                     paragraphs = me_copy.lapsed_paragraphs(first_name=learner.first_name)
                     footnote = None
-                # Frame 56: the seven-day email has the button and the line
-                # under it; the lapsed one has neither (ME-K25).
-                cta = (me_copy.RENEWAL_CTA, link) if kind == "ending" else None
                 lines = [*paragraphs]
                 if cta:
                     lines.append(f"{cta[0]}: {cta[1]}")

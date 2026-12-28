@@ -71,7 +71,7 @@ from nevo.db.models.mastery import (
     StudentConceptScheduling,
 )
 from nevo.db.models.mastery_evidence import MasteryTransitionEvidence
-from nevo.db.models.me import MeCheckPrediction, MeContactRequest, MePurchase
+from nevo.db.models.me import MeCheckPrediction, MeContactRequest, MePurchase, MeRenewal
 from nevo.db.models.media_usage import media_usage_events  # noqa: F401
 from nevo.db.models.out_of_school import OutOfSchoolLearning
 from nevo.db.models.paper_work import PaperWorkEvidence
@@ -99,7 +99,7 @@ from nevo.db.models.product import (
 )
 from nevo.db.models.retention import LearnerPurgeReceipt
 from nevo.db.models.review_evidence import ConceptReviewEvidence
-from nevo.db.models.safety import ContentSafetyEvent, SafetyReviewAccess
+from nevo.db.models.safety import ContentSafetyEvent, SafeguardingNotice, SafetyReviewAccess
 from nevo.db.models.scheduled_job import ScheduledJobRun
 from nevo.db.models.school_logo import SchoolLogo
 from nevo.db.models.school_results import (
@@ -183,6 +183,7 @@ __all__ = [
     "MeCheckPrediction",
     "MeContactRequest",
     "MePurchase",
+    "MeRenewal",
     "Message",
     "MessageThread",
     "MessageThreadRead",
@@ -205,6 +206,7 @@ __all__ = [
     "ProbeResponse",
     "RosterSyncIssue",
     "RosterSyncRun",
+    "SafeguardingNotice",
     "SafetyReviewAccess",
     "ScaffoldProblemLog",
     "ScheduledClassMove",

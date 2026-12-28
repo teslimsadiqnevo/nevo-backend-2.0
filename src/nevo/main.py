@@ -357,6 +357,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         consent_storage=build_consent_storage(),
         receipt_key=auth_settings.auth_session_pepper.get_secret_value(),
     )
+
+    async def charge_renewals() -> str:
+        from nevo.me.renewals import charge_due_renewals
+
+        return await charge_due_renewals(
+            sessions, app.state.payment_service, getattr(app.state, "email_delivery", None)
+        )
+
     app.state.scheduled_job_runner = ScheduledJobRunner(
         sessions=sessions,
         jobs=build_scheduled_jobs(
@@ -367,6 +375,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             issuance_service=InvoiceIssuanceService(sessions),
             content_parsing_service=app.state.content_parsing_service,
             email_delivery=getattr(app.state, "email_delivery", None),
+            charge_renewals=charge_renewals,
         ),
     )
     start_background(app.state.scheduled_job_runner)

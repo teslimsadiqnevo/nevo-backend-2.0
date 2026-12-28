@@ -17,6 +17,7 @@ from nevo.domain.billing.entities import (
     TransferReport,
     UpcomingCharge,
 )
+from nevo.domain.billing.vat import VAT_RATE
 from nevo.domain.billing.vocabulary import (
     AccessWindow,
     InvoiceStatus,
@@ -26,7 +27,6 @@ from nevo.domain.billing.vocabulary import (
     RateType,
 )
 
-VAT_RATE = Decimal("7.50")
 PUBLISHED_RATES_NGN: dict[PricingPlan, Decimal] = {
     PricingPlan.ANNUAL: Decimal("150000.00"),
     PricingPlan.PER_TERM: Decimal("55000.00"),

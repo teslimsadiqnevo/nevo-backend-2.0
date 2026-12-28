@@ -137,6 +137,19 @@ async def label_lesson_safety_finding(
     return _review_item(row)
 
 
+class SafeguardingNoticeResponse(CamelResponse):
+    """The record that Nevo told the school, one for each person told."""
+
+    #: "nobody_to_tell": the school had no active Learning Support then. Once
+    #: it has, they are told within the hour and that is added beside it.
+    outcome: Literal["told", "nobody_to_tell"]
+    name: str | None = None
+    at: datetime
+    #: When the email left Nevo. Null while it is queued, and for somebody
+    #: with safeguarding emails switched off, who is told in the app.
+    emailed_at: datetime | None = None
+
+
 class SafetyEventResponse(CamelResponse):
     id: UUID
     student_id: UUID | None
@@ -155,6 +168,9 @@ class SafetyEventResponse(CamelResponse):
     class_id: UUID | None = None
     class_name: str | None = None
     class_names: list[str] = Field(default_factory=list)
+    #: Who Nevo told and when (Lydia, 28 December). Empty for an entry from
+    #: before this was recorded.
+    notices: list[SafeguardingNoticeResponse] = Field(default_factory=list)
 
 
 async def _safeguarding_actor(session: AsyncSession, principal):
@@ -175,13 +191,29 @@ async def _event(session: AsyncSession, row: ContentSafetyEvent) -> SafetyEventR
             name: getattr(row, name)
             for name in SafetyEventResponse.model_fields
             if name
-            not in {"student_name", "acknowledged_by_name", "class_id", "class_name", "class_names"}
+            not in {
+                "student_name",
+                "acknowledged_by_name",
+                "class_id",
+                "class_name",
+                "class_names",
+                "notices",
+            }
         },
         student_name=student_name,
         acknowledged_by_name=acknowledged_by_name,
         class_id=class_id,
         class_name=class_name,
         class_names=class_names,
+        notices=[
+            SafeguardingNoticeResponse(
+                outcome=notice.outcome,
+                name=notice.recipient_name,
+                at=notice.created_at,
+                emailed_at=notice.delivered_at,
+            )
+            for notice in await safety_service.told_about(session, row.id)
+        ],
     )
 
 

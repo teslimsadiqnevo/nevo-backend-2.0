@@ -7,14 +7,13 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from nevo.consent import cross_border, parent_notices
+from nevo.consent import parent_notices
+from nevo.consent.cross_border import WHERE
 from nevo.db.models.account import User
 from nevo.db.models.consent import (
     ConsentInvitation,
-    ConsentInvitationItem,
     ConsentNotificationOutbox,
 )
-from nevo.domain.accounts.vocabulary import ConsentType
 from nevo.domain.consent.vocabulary import (
     ConsentDeliveryStatus,
     ConsentNotificationKind,
@@ -67,18 +66,45 @@ def expiry_line(expires_at: datetime | None) -> str:
     return f"This link expires on {day.day} {day:%B %Y}. "
 
 
+def permission_paragraphs(child_name: str | None, providers: str) -> list[str]:
+    """What the one permission covers, and what a no means, before the link.
+
+    Lydia, 28 December: handling outside Nigeria is part of the single
+    permission, and a no means the child cannot use Nevo, said plainly before
+    the parent answers.
+    """
+
+    return [
+        opening_line(child_name),
+        "This is one permission, and it includes where the work is handled:",
+        WHERE,
+        f"Our provider page: {providers}",
+        f"If you say no, {child_name or 'your child'} cannot use Nevo.",
+    ]
+
+
 def consent_message(
-    consent_url: str, child_name: str | None = None, expires_at: datetime | None = None
+    consent_url: str,
+    child_name: str | None = None,
+    expires_at: datetime | None = None,
+    *,
+    providers: str,
 ) -> str:
-    return (
-        f"{opening_line(child_name)} "
-        f"Review and respond here: {consent_url}\n\n"
-        f"{expiry_line(expires_at)}If you did not expect this, ignore this message."
+    return "\n\n".join(
+        [
+            *permission_paragraphs(child_name, providers),
+            f"Review and respond here: {consent_url}",
+            f"{expiry_line(expires_at)}If you did not expect this, ignore this message.",
+        ]
     )
 
 
 def consent_html(
-    consent_url: str, child_name: str | None = None, expires_at: datetime | None = None
+    consent_url: str,
+    child_name: str | None = None,
+    expires_at: datetime | None = None,
+    *,
+    providers: str,
 ) -> str:
     """The same words as the plain-text version, in Nevo's shell.
 
@@ -94,7 +120,7 @@ def consent_html(
         # have put the struck wording back in front of every parent, in the
         # one line they read first.
         preheader=f"Nothing starts until you give permission. {expiry_line(expires_at)}".strip(),
-        paragraphs=[opening_line(child_name)],
+        paragraphs=permission_paragraphs(child_name, providers),
         cta=("Review and respond", consent_url),
         footnote=(
             f"{expiry_line(expires_at)}If you did not expect this, you can "
@@ -194,7 +220,6 @@ class ConsentDeliveryWorker:
             kind,
             child_name,
             expires_at,
-            cross_border_ask,
         ) = claimed
         is_receipt = kind is ConsentNotificationKind.RECEIPT
         notice = {
@@ -217,21 +242,11 @@ class ConsentDeliveryWorker:
             subject = RECEIPT_SUBJECT
             message = receipt_message(consent_url)
             html = receipt_html(consent_url)
-        elif cross_border_ask:
-            expiry = expiry_line(expires_at)
-            subject = cross_border.SUBJECT
-            providers = providers_url(self._email.frontend_base_url)
-            message = cross_border.text(consent_url, child_name, expiry, providers)
-            html = render_email(
-                heading=cross_border.HEADING,
-                paragraphs=cross_border.paragraphs(child_name, providers),
-                cta=(cross_border.CTA, consent_url),
-                footnote=cross_border.footnote(expiry),
-            )
         else:
             subject = EMAIL_SUBJECT
-            message = consent_message(consent_url, child_name, expires_at)
-            html = consent_html(consent_url, child_name, expires_at)
+            providers = providers_url(self._email.frontend_base_url)
+            message = consent_message(consent_url, child_name, expires_at, providers=providers)
+            html = consent_html(consent_url, child_name, expires_at, providers=providers)
         try:
             await self._email.send(to=destination, subject=subject, text=message, html=html)
         except Exception as error:
@@ -256,7 +271,6 @@ class ConsentDeliveryWorker:
             ConsentNotificationKind,
             str | None,
             datetime | None,
-            bool,
         ]
         | None
     ):
@@ -307,17 +321,6 @@ class ConsentDeliveryWorker:
                 child_name = await session.scalar(
                     select(User.first_name).where(User.id == record.student_id)
                 )
-            # A link asks one thing (S42). The cross-border question has its
-            # own words, since the data-processing email's promise is untrue
-            # for it (S65, nevo.consent.cross_border).
-            asks = set(
-                await session.scalars(
-                    select(ConsentInvitationItem.consent_type).where(
-                        ConsentInvitationItem.invitation_id == record.invitation_id
-                    )
-                )
-            )
-            cross_border = asks == {ConsentType.CROSS_BORDER_TRANSFER}
             return (
                 record.id,
                 record.contact_method,
@@ -326,7 +329,6 @@ class ConsentDeliveryWorker:
                 record.kind,
                 child_name,
                 expires_at,
-                cross_border,
             )
 
     async def _sent(self, outbox_id: UUID) -> None:

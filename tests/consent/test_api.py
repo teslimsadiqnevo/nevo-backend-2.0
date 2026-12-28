@@ -9,10 +9,9 @@ from nevo.api.consent import router
 from nevo.consent.service import ConsentService
 from nevo.domain.accounts.vocabulary import (
     ConsentStatus,
-    ConsentType,
 )
 from nevo.domain.auth.entities import AuthPrincipal
-from nevo.domain.consent.entities import ConsentRecordView
+from nevo.domain.consent.vocabulary import LEARNING_PERMISSION
 from nevo.domain.permissions.entities import PermissionSnapshot
 from nevo.domain.permissions.vocabulary import PermissionScope
 from nevo.permissions.service import PermissionService
@@ -77,7 +76,7 @@ def test_senco_can_confirm_school_collected_consent() -> None:
         "/api/v1/consents/school-confirmations",
         json={
             "studentId": str(student_id),
-            "consentTypes": ["data_processing"],
+            "consentTypes": ["cross_border_transfer", "data_processing"],
             "confirmedVia": "written",
         },
     )
@@ -97,7 +96,7 @@ def test_non_senco_cannot_manage_consent() -> None:
         "/api/v1/consents/school-confirmations",
         json={
             "studentId": str(uuid4()),
-            "consentTypes": ["data_processing"],
+            "consentTypes": ["cross_border_transfer", "data_processing"],
             "confirmedVia": "written",
         },
     )
@@ -118,7 +117,7 @@ def test_parent_request_is_queued_without_exposing_token() -> None:
             "parentName": "Ada Parent",
             "parentContact": "ada@example.com",
             "contactMethod": "email",
-            "consentTypes": ["data_processing"],
+            "consentTypes": ["cross_border_transfer", "data_processing"],
         },
     )
 
@@ -145,14 +144,14 @@ def test_bulk_parent_requests_report_each_child_separately() -> None:
                     "parentName": "Ada Parent",
                     "parentContact": "ada@example.com",
                     "contactMethod": "email",
-                    "consentTypes": ["data_processing"],
+                    "consentTypes": ["cross_border_transfer", "data_processing"],
                 },
                 {
                     "studentId": str(second_student),
                     "parentName": "Tunde Parent",
                     "parentContact": "tunde@example.com",
                     "contactMethod": "email",
-                    "consentTypes": ["data_processing"],
+                    "consentTypes": ["cross_border_transfer", "data_processing"],
                 },
             ]
         },
@@ -184,7 +183,7 @@ def test_public_parent_completion_consumes_invitation() -> None:
 
     answer = {
         "token": FixedConsentTokenService.token,
-        "grantedTypes": ["data_processing"],
+        "grantedTypes": ["cross_border_transfer", "data_processing"],
     }
     first = client.post("/api/v1/consents/parent/complete", json=answer)
     second = client.post("/api/v1/consents/parent/complete", json=answer)
@@ -202,15 +201,7 @@ def test_student_gate_reports_pending_and_confirmed() -> None:
     )
 
     pending = client.get("/api/v1/students/me/consent-gate")
-    repository.records[(snapshot.user_id, ConsentType.DATA_PROCESSING)] = ConsentRecordView(
-        id=uuid4(),
-        student_id=snapshot.user_id,
-        consent_type=ConsentType.DATA_PROCESSING,
-        status=ConsentStatus.CONFIRMED,
-        confirmation_source=None,
-        confirmed_via=None,
-        confirmed_at=NOW,
-    )
+    repository.set_permission(snapshot.user_id, ConsentStatus.CONFIRMED, NOW)
     confirmed = client.get("/api/v1/students/me/consent-gate")
 
     assert pending.status_code == 200
@@ -229,7 +220,7 @@ def test_a_dead_link_already_consented_answers_410_with_confirmed_at() -> None:
 
     client, _, repository = client_for(role="senco_admin", scopes=frozenset())
     given = ConsentAlreadyGiven(
-        consent_types=frozenset({ConsentType.DATA_PROCESSING}),
+        consent_types=LEARNING_PERMISSION,
         confirmed_at=NOW,
         parent_contact="ada@example.com",
         parent_contact_method=ParentContactMethod.EMAIL,
@@ -245,7 +236,10 @@ def test_a_dead_link_already_consented_answers_410_with_confirmed_at() -> None:
     read = client.get(f"/api/v1/consents/parent/{FixedConsentTokenService.token}")
     answer = client.post(
         "/api/v1/consents/parent/complete",
-        json={"token": FixedConsentTokenService.token, "grantedTypes": ["data_processing"]},
+        json={
+            "token": FixedConsentTokenService.token,
+            "grantedTypes": ["cross_border_transfer", "data_processing"],
+        },
     )
 
     for response in (read, answer):
@@ -253,7 +247,7 @@ def test_a_dead_link_already_consented_answers_410_with_confirmed_at() -> None:
         detail = response.json()["detail"]
         assert detail["code"] == "consent_already_given"
         assert detail["confirmedAt"] == "2026-07-04T12:00:00Z"
-        assert detail["consentTypes"] == ["data_processing"]
+        assert detail["consentTypes"] == ["cross_border_transfer", "data_processing"]
         assert detail["parentContact"] == "ada@example.com"
         assert detail["parentAccountReady"] is True
     spec = client.app.openapi()  # type: ignore[attr-defined]
@@ -278,15 +272,16 @@ def test_a_school_resends_a_parents_consent_request_by_link() -> None:
 
     again = client.post(url, json={})
     assert again.status_code == 202
-    assert again.json()["consentTypes"] == ["data_processing"]
+    assert again.json()["consentTypes"] == ["cross_border_transfer", "data_processing"]
     assert again.json()["deliveryStatus"] == "queued"
     drafts = list(repository.requests.values())
     assert drafts[-1].parent_contact == "ada@example.com"
     assert drafts[-1].parent_name == "Ada Parent"
 
-    cross_border = client.post(url, json={"consentType": "cross_border_transfer"})
-    assert cross_border.status_code == 202
-    assert cross_border.json()["consentTypes"] == ["cross_border_transfer"]
+    # An older client naming half of it still sends the whole permission.
+    half = client.post(url, json={"consentType": "cross_border_transfer"})
+    assert half.status_code == 202
+    assert half.json()["consentTypes"] == ["cross_border_transfer", "data_processing"]
 
     missing = client.post(
         f"/api/v1/students/{student_id}/parent-links/{uuid4()}/consent-request/resend",
@@ -299,7 +294,10 @@ def test_a_school_resends_a_parents_consent_request_by_link() -> None:
     client.post(url, json={})
     client.post(
         "/api/v1/consents/parent/complete",
-        json={"token": FixedConsentTokenService.token, "grantedTypes": ["data_processing"]},
+        json={
+            "token": FixedConsentTokenService.token,
+            "grantedTypes": ["cross_border_transfer", "data_processing"],
+        },
     )
     done = client.post(url, json={})
     assert done.status_code == 409

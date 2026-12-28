@@ -22,7 +22,7 @@ from nevo.db.models.product import ParentDataRequest
 from nevo.db.session import create_engine, create_session_factory
 from nevo.domain.accounts.vocabulary import ConsentStatus, ConsentType, UserStatus
 from nevo.domain.consent.entities import ConsentActor
-from nevo.domain.consent.vocabulary import ParentContactMethod
+from nevo.domain.consent.vocabulary import LEARNING_PERMISSION, ParentContactMethod
 from tests.consent.fakes import FixedConsentTokenService
 from tests.integration.test_postgres_parent_consent import (
     asyncpg_url,
@@ -80,11 +80,11 @@ async def test_a_withdraw_link_withdraws_its_one_consent_once_within_seven_days(
             parent_name="Ada Parent",
             parent_contact=f"withdraw-{uuid.uuid4().hex[:10]}@example.com",
             contact_method=ParentContactMethod.EMAIL,
-            consent_types=frozenset({ConsentType.DATA_PROCESSING}),
+            consent_types=LEARNING_PERMISSION,
         )
         completion = await service.complete_parent_consent(
             token=FixedConsentTokenService.token,
-            granted_types=frozenset({ConsentType.DATA_PROCESSING}),
+            granted_types=LEARNING_PERMISSION,
         )
         assert completion is not None
 
@@ -136,6 +136,11 @@ async def test_a_withdraw_link_withdraws_its_one_consent_once_within_seven_days(
         async with sessions() as session:
             record = await session.get(ConsentRecord, record_id)
             assert record is not None and record.status is ConsentStatus.WITHDRAWN
+            # The whole permission, not the half the link is tied to (L241).
+            statuses = await session.scalars(
+                select(ConsentRecord.status).where(ConsentRecord.subject_user_id == child)
+            )
+            assert list(statuses) == [ConsentStatus.WITHDRAWN] * 2
             student = await session.get(User, child)
             assert student is not None and student.status is UserStatus.DEACTIVATED
             row = await session.scalar(

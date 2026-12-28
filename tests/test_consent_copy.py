@@ -16,6 +16,7 @@ import inspect
 
 from nevo.consent.worker import consent_html, consent_message, opening_line
 
+PROVIDERS = "https://www.nevolearning.com/legal/providers"
 URL = "https://www.nevolearning.com/parent/abc123"
 
 
@@ -37,13 +38,32 @@ def test_a_child_with_no_first_name_makes_the_same_promise() -> None:
 def test_both_the_text_and_the_html_carry_it() -> None:
     from html import unescape
 
-    assert opening_line("Zainab") in consent_message(URL, "Zainab")
+    assert opening_line("Zainab") in consent_message(URL, "Zainab", providers=PROVIDERS)
     # The shell escapes the apostrophe, so compare the rendered text.
-    assert opening_line("Zainab") in unescape(consent_html(URL, "Zainab"))
+    assert opening_line("Zainab") in unescape(consent_html(URL, "Zainab", providers=PROVIDERS))
+
+
+def test_the_email_says_what_the_permission_covers_and_what_a_no_means() -> None:
+    """L241, Lydia, 28 December: one permission, and a no said plainly first."""
+
+    from html import unescape
+
+    from nevo.consent.cross_border import WHERE
+
+    text = consent_message(URL, "Zainab", providers=PROVIDERS)
+    for body in (text, unescape(consent_html(URL, "Zainab", providers=PROVIDERS))):
+        assert WHERE in body and PROVIDERS in body
+        assert "If you say no, Zainab cannot use Nevo." in body
+    # Before the link, so before they answer.
+    assert text.index("cannot use Nevo") < text.index(URL)
+    # Never a shorter list of countries beside Lydia's words.
+    rest = text.replace(WHERE, "")
+    assert not any(place in rest for place in ("Ireland", "Germany", "United", "Netherlands"))
+    assert "If you say no, your child cannot use Nevo." in consent_message(URL, providers=PROVIDERS)
 
 
 def test_the_old_ask_is_gone() -> None:
-    body = consent_message(URL, "Zainab")
+    body = consent_message(URL, "Zainab", providers=PROVIDERS)
 
     # It asked for confirmation without saying what it decided.
     assert "learning data is used" not in body
@@ -58,15 +78,19 @@ def test_the_link_gives_its_own_date_not_a_number_of_days() -> None:
     from html import unescape
 
     expires = datetime(2027, 1, 8, 23, 30, tzinfo=UTC)  # 9 January in Lagos
-    assert "This link expires on 9 January 2027." in consent_message(URL, "Zainab", expires)
-    assert "This link expires on 9 January 2027." in unescape(consent_html(URL, "Zainab", expires))
-    assert "7 days" not in unescape(consent_html(URL, "Zainab", expires))
+    assert "This link expires on 9 January 2027." in consent_message(
+        URL, "Zainab", expires, providers=PROVIDERS
+    )
+    assert "This link expires on 9 January 2027." in unescape(
+        consent_html(URL, "Zainab", expires, providers=PROVIDERS)
+    )
+    assert "7 days" not in unescape(consent_html(URL, "Zainab", expires, providers=PROVIDERS))
 
 
 def test_the_struck_sentence_is_not_left_in_the_preview_line() -> None:
     """The line an inbox shows before the mail is opened."""
 
-    assert "Nevo needs your confirmation" not in consent_html(URL, "Zainab")
+    assert "Nevo needs your confirmation" not in consent_html(URL, "Zainab", providers=PROVIDERS)
 
 
 def test_the_school_is_not_told_the_child_keeps_learning() -> None:

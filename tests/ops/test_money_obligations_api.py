@@ -73,7 +73,6 @@ def example():
         },
         "rights": {"routes": [{"route": "individual", "period": {}, "current": {}}]},
         "consent": {
-            "automaticCrossBorderRequestEnabled": False,
             "routes": [
                 {
                     "route": "individual",

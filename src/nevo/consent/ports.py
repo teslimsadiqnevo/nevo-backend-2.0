@@ -120,23 +120,7 @@ class ConsentRepository(Protocol):
         status: str | None = None,
     ) -> tuple[list[ParentRightLogEntry], int, dict[str, int]]: ...
 
-    async def has_confirmed_consent(
-        self,
-        *,
-        student_id: UUID,
-        consent_type: ConsentType,
-    ) -> bool: ...
-
-    async def request_origin(self, invitation_id: UUID) -> tuple[UUID, UUID] | None:
-        """The (school_id, requested_by_user_id) of a parent request, if it exists."""
-        ...
-
-    async def consent_status(
-        self,
-        *,
-        student_id: UUID,
-        consent_type: ConsentType,
-    ) -> ConsentStatus: ...
+    async def permission_status(self, *, student_id: UUID) -> ConsentStatus: ...
 
     async def ensure_pending(
         self,

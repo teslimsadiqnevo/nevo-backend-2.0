@@ -1887,22 +1887,12 @@ async def _lessons_open(session: AsyncSession, record: User | None) -> bool:
     """Whether this child's lessons open: an active account with learning
     consent confirmed, as the parent read and the lesson gate have it."""
 
-    from nevo.db.models.account import ConsentRecord
+    from nevo.consent.permission import permission_status_of
     from nevo.domain.accounts.vocabulary import ConsentStatus
-    from nevo.domain.consent.vocabulary import REQUIRED_LEARNING_CONSENT
 
     if record is None or record.status is not UserStatus.ACTIVE:
         return False
-    confirmed = await session.scalar(
-        select(ConsentRecord.id)
-        .where(
-            ConsentRecord.subject_user_id == record.id,
-            ConsentRecord.consent_type == REQUIRED_LEARNING_CONSENT,
-            ConsentRecord.status == ConsentStatus.CONFIRMED,
-        )
-        .limit(1)
-    )
-    return confirmed is not None
+    return await permission_status_of(session, record.id) is ConsentStatus.CONFIRMED
 
 
 async def _record_extras(
@@ -1911,9 +1901,9 @@ async def _record_extras(
     """S102's additions to the student record: classes with dates, guardians'
     consent and who added them."""
 
+    from nevo.consent.permission import permission_held
     from nevo.db.models.account import Class, ConsentRecord, StudentClassEnrollment
     from nevo.db.models.consent import ParentLink
-    from nevo.domain.accounts.vocabulary import ConsentStatus
     from nevo.domain.consent.vocabulary import REQUIRED_LEARNING_CONSENT
 
     classes = [
@@ -1929,7 +1919,7 @@ async def _record_extras(
         select(ConsentRecord.confirmed_by_parent_id).where(
             ConsentRecord.subject_user_id == student_id,
             ConsentRecord.consent_type == REQUIRED_LEARNING_CONSENT,
-            ConsentRecord.status == ConsentStatus.CONFIRMED,
+            permission_held(ConsentRecord.subject_user_id),
         )
     )
     from nevo.consent.repositories import parent_can_sign_in

@@ -71,12 +71,23 @@ async def test_the_second_guardian_sees_what_the_first_does() -> None:
         connection = await asyncpg.connect(asyncpg_url())
         try:
             await connection.execute(
+                "INSERT INTO consent_records (subject_user_id, consent_type, status)"
+                " SELECT subject_user_id, 'cross_border_transfer', 'pending'"
+                " FROM consent_records WHERE id = $1",
+                consent_id,
+            )
+            confirm = (
                 "UPDATE consent_records SET status = 'confirmed', confirmation_source = 'parent',"
                 " confirmed_by_parent_id = $2, confirmed_via = 'digital', confirmed_at = now()"
-                " WHERE id = $1",
-                consent_id,
-                guardians[0],
+                " WHERE subject_user_id ="
+                " (SELECT subject_user_id FROM consent_records WHERE id = $1)"
+                " AND consent_type = $3"
             )
+            await connection.execute(confirm, consent_id, guardians[0], "data_processing")
+            # Half the permission opens nothing (L241).
+            (child,) = await repository.children_for_parent(guardians[0])
+            assert child.lessons_open is False
+            await connection.execute(confirm, consent_id, guardians[0], "cross_border_transfer")
         finally:
             await connection.close()
 

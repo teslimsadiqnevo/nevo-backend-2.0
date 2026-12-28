@@ -27,6 +27,7 @@ from nevo.api.dependencies import DatabaseSession
 from nevo.api.parents import ParentDependency
 from nevo.api.response_models import CamelResponse
 from nevo.consent.expiry import contact_digest
+from nevo.consent.permission import permission_status_of
 from nevo.db.models.account import ConsentRecord, User
 from nevo.db.models.consent import ParentLink
 from nevo.db.models.consent_assurance import ConsentRefusal
@@ -38,10 +39,11 @@ from nevo.domain.accounts.vocabulary import (
     UserStatus,
 )
 from nevo.domain.consent.vocabulary import (
-    REQUIRED_LEARNING_CONSENT,
+    LEARNING_PERMISSION,
     ConsentConfirmationSource,
     ConsentRefusalReason,
     ParentRightType,
+    whole_permission,
 )
 
 router = APIRouter(prefix="/api/v1/parents/me", tags=["consent"])
@@ -195,6 +197,33 @@ async def _can_withdraw(
     return first_link is not None and first_link == parent_id
 
 
+async def _owns_permission(
+    session: AsyncSession,
+    student_id: UUID,
+    parent_id: UUID,
+    records: list[ConsentRecord],
+) -> bool:
+    """Whether this guardian gave any of the one permission.
+
+    Its halves can have been given by two guardians, one of them before it
+    covered handling outside Nigeria. Either may withdraw all of it: asking
+    for both would leave nobody able to.
+    """
+
+    agreed = [
+        record
+        for record in records
+        if record.consent_type in LEARNING_PERMISSION and record.status is ConsentStatus.CONFIRMED
+    ]
+    named = {record.confirmed_by_parent_id for record in agreed} - {None}
+    if named:
+        return parent_id in named
+    for record in agreed:
+        if await _can_withdraw(session, student_id, parent_id, record):
+            return True
+    return False
+
+
 @router.get("/consents", response_model=list[ChildConsents])
 async def my_consents(
     parent_id: ParentDependency,
@@ -216,6 +245,7 @@ async def my_consents(
                 .order_by(ConsentRecord.consent_type)
             )
         )
+        owns_permission = await _owns_permission(session, link.student_id, parent_id, records)
         out.append(
             ChildConsents(
                 student_id=link.student_id,
@@ -225,10 +255,11 @@ async def my_consents(
                         consent_type=record.consent_type,
                         status=record.status,
                         decided_at=record.confirmed_at or record.last_changed_at,
-                        stops_access=record.consent_type is REQUIRED_LEARNING_CONSENT,
-                        can_withdraw=await _can_withdraw(
-                            session, link.student_id, parent_id, record
-                        ),
+                        stops_access=record.consent_type in LEARNING_PERMISSION,
+                        can_withdraw=(
+                            owns_permission and record.consent_type in LEARNING_PERMISSION
+                        )
+                        or await _can_withdraw(session, link.student_id, parent_id, record),
                         restorable=restorable(record.status, student),
                     )
                     for record in records
@@ -289,26 +320,34 @@ async def withdraw_consent(
     """Withdraw, from the parent's own account, at any time.
 
     Withdrawing the consent a learner cannot start without suspends the child
-    immediately, which is what the consent screen promised. Withdrawing only
-    the cross-border transfer does not: the child keeps learning, and the
-    school is left to decide what to do about material that cannot be sent
-    abroad.
+    immediately, which is what the consent screen promised. Handling outside
+    Nigeria is part of that consent, so naming either withdraws both.
     """
 
     student = await _own_child(session, parent_id, payload.student_id)
     now = datetime.now(UTC)
-    wanted = set(payload.consent_types or list(ConsentType))
+    wanted = set(whole_permission(payload.consent_types or list(ConsentType)))
     records = list(
         await session.scalars(
             select(ConsentRecord).where(ConsentRecord.subject_user_id == student.id)
         )
     )
-    _refuse_another_parents_consent(records, wanted=wanted, parent_id=parent_id)
+    if await _owns_permission(session, student.id, parent_id, records):
+        theirs = [record for record in records if record.consent_type in LEARNING_PERMISSION]
+    else:
+        theirs = []
+    _refuse_another_parents_consent(
+        [record for record in records if record not in theirs], wanted=wanted, parent_id=parent_id
+    )
     withdrawn: list[ConsentType] = []
     for record in records:
         if record.consent_type not in wanted:
             continue
-        if not await _can_withdraw(session, student.id, parent_id, record):
+        if record in theirs and record.status is not ConsentStatus.CONFIRMED:
+            # What was agreed to is what is taken back. A half never answered
+            # stays unanswered, so restoring cannot agree to it.
+            continue
+        if record not in theirs and not await _can_withdraw(session, student.id, parent_id, record):
             raise HTTPException(
                 status_code=403,
                 detail={
@@ -323,7 +362,7 @@ async def withdraw_consent(
         record.last_changed_at = now
         record.last_channel = "parent_portal"
         withdrawn.append(record.consent_type)
-    stops_access = REQUIRED_LEARNING_CONSENT in withdrawn
+    stops_access = bool(LEARNING_PERMISSION & set(withdrawn))
     if stops_access:
         student.status = UserStatus.DEACTIVATED
         student.deactivated_at = now
@@ -379,6 +418,11 @@ async def _refuse_restoring_another_parents_consent(
         for record in records
         if record.consent_type in wanted
         and record.status is ConsentStatus.WITHDRAWN
+        # Whoever took the one permission back may give it again, though the
+        # other guardian gave part of it.
+        and not (
+            record.consent_type in LEARNING_PERMISSION and record.last_actor_user_id == parent_id
+        )
         and not await _can_withdraw(session, student_id, parent_id, record)
     ]
     if not not_theirs:
@@ -441,7 +485,7 @@ async def restore_consent(
                 ),
             },
         )
-    wanted = set(payload.consent_types or list(ConsentType))
+    wanted = set(whole_permission(payload.consent_types or list(ConsentType)))
     records = list(
         await session.scalars(
             select(ConsentRecord).where(ConsentRecord.subject_user_id == student.id)
@@ -484,8 +528,13 @@ async def restore_consent(
                 "message": "There is no withdrawn permission here to give back.",
             },
         )
-    resumes_access = REQUIRED_LEARNING_CONSENT in restored
-    if resumes_access and student.status is UserStatus.DEACTIVATED:
+    gave_permission = bool(LEARNING_PERMISSION & set(restored))
+    await session.flush()
+    resumes_access = (
+        gave_permission
+        and await permission_status_of(session, student.id) is ConsentStatus.CONFIRMED
+    )
+    if gave_permission and student.status is UserStatus.DEACTIVATED:
         student.status = UserStatus.ACTIVE
         student.deactivated_at = None
     request = ParentDataRequest(
@@ -504,6 +553,11 @@ async def restore_consent(
         effect=(
             "Your child can use Nevo again. Their school has been told."
             if resumes_access
+            # Withdrawn before the permission covered handling outside
+            # Nigeria, so part of it has never been asked.
+            else "Your answer is recorded. Your child cannot use Nevo until you have agreed to "
+            "all of the permission. Ask their school to send it to you again."
+            if gave_permission
             else "Nevo may do this again. Nothing else about your child's lessons has changed."
         ),
         restored_types=sorted(restored, key=lambda item: item.value),

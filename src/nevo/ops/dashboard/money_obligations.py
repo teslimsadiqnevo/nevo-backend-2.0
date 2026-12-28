@@ -462,10 +462,6 @@ def obligation_sections(data: dict[str, Any]) -> str:
             + _metrics(
                 consent,
                 [
-                    (
-                        "automaticCrossBorderRequestEnabled",
-                        "Automatic cross-border requests enabled",
-                    ),
                     ("actualTransferEvents", "Actual transfer events"),
                     ("consentLinkedTransfers", "Consent-linked transfers"),
                 ],

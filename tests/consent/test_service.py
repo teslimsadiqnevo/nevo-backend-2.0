@@ -18,6 +18,7 @@ from nevo.domain.accounts.vocabulary import (
 from nevo.domain.auth.entities import AuthPrincipal
 from nevo.domain.consent.entities import ConsentActor
 from nevo.domain.consent.vocabulary import (
+    LEARNING_PERMISSION,
     ConsentConfirmationSource,
     ParentContactMethod,
 )
@@ -47,7 +48,7 @@ async def test_school_confirmation_records_school_source() -> None:
     records = await consent_service.confirm_by_school(
         ConsentActor(user_id=uuid4(), school_id=uuid4()),
         student_id=student_id,
-        consent_types=frozenset({ConsentType.DATA_PROCESSING}),
+        consent_types=LEARNING_PERMISSION,
         confirmed_via=ConsentMethod.WRITTEN,
     )
 
@@ -63,7 +64,7 @@ async def test_school_confirmation_rejects_parent_digital_method() -> None:
         await consent_service.confirm_by_school(
             ConsentActor(user_id=uuid4(), school_id=uuid4()),
             student_id=uuid4(),
-            consent_types=frozenset({ConsentType.DATA_PROCESSING}),
+            consent_types=LEARNING_PERMISSION,
             confirmed_via=ConsentMethod.DIGITAL,
         )
 
@@ -77,7 +78,7 @@ async def test_parent_request_normalizes_email_and_queues_link() -> None:
         parent_name="  Ada   Parent  ",
         parent_contact=" ADA@EXAMPLE.COM ",
         contact_method=ParentContactMethod.EMAIL,
-        consent_types=frozenset({ConsentType.DATA_PROCESSING}),
+        consent_types=LEARNING_PERMISSION,
     )
 
     draft = repository.requests[FixedConsentTokenService.digest_value]
@@ -117,7 +118,7 @@ async def test_invalid_parent_contact_is_rejected() -> None:
             parent_name="Ada Parent",
             parent_contact="not-an-email",
             contact_method=ParentContactMethod.EMAIL,
-            consent_types=frozenset({ConsentType.DATA_PROCESSING}),
+            consent_types=LEARNING_PERMISSION,
         )
 
 
@@ -130,16 +131,16 @@ async def test_parent_completion_is_one_time_and_opens_gate() -> None:
         parent_name="Ada Parent",
         parent_contact="ada@example.com",
         contact_method=ParentContactMethod.EMAIL,
-        consent_types=frozenset({ConsentType.DATA_PROCESSING}),
+        consent_types=LEARNING_PERMISSION,
     )
 
     completion = await consent_service.complete_parent_consent(
         token=FixedConsentTokenService.token,
-        granted_types=frozenset({ConsentType.DATA_PROCESSING}),
+        granted_types=LEARNING_PERMISSION,
     )
     repeated = await consent_service.complete_parent_consent(
         token=FixedConsentTokenService.token,
-        granted_types=frozenset({ConsentType.DATA_PROCESSING}),
+        granted_types=LEARNING_PERMISSION,
     )
     gate = await consent_service.student_gate(
         AuthPrincipal(

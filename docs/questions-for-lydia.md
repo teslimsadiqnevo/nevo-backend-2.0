@@ -10,6 +10,7 @@ her ruling and the date, and build it.
 | 10 | Handover 9 | Of the failures that reach nobody (error screens, pictures/narration not made, safety holds, Ask Nevo down, card payment failed, notification email undelivered), should any email support so its line may say so? | Which failures we promise to act on. | 19 Dec |
 | 32 | A child at risk with nobody to tell | When a school has nobody holding Learning Support, Nevo records that nobody could be told, and tells them once somebody holds it. Should an admin be told meanwhile, and which? And a child on /me has no school: is anybody told? | A child's safety, and who learns of it. | 28 Dec |
 | 33 | /me renewal, the words | The email a week before a card is charged, and the one when a card is refused (`nevo.notifications.me_copy`). Are these the words? | What a learner is told about their money. | 28 Dec |
+| 34 | The one permission, the words | A parent's email and the paper form now say: "This is one permission, and it includes where the work is handled", then your handling outside Nigeria words, then "If you say no, [name] cannot use Nevo." Are these the words? | The email and form parents get once L241 goes live |
 
 
 

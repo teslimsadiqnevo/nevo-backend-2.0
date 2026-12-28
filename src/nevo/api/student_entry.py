@@ -27,9 +27,9 @@ from nevo.api.auth import AuthServiceDependency, SessionResponse, StudentPin, cl
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.response_models import CamelResponse
+from nevo.consent.permission import permission_status_of
 from nevo.db.models.account import (
     Class,
-    ConsentRecord,
     School,
     StudentClassEnrollment,
     User,
@@ -38,7 +38,6 @@ from nevo.db.models.auth import AuthLoginAttempt
 from nevo.db.models.product import StudentOnboardingGrant
 from nevo.domain.accounts.age_bands import AgeBand, band_for_date_of_birth, band_for_year_group
 from nevo.domain.accounts.vocabulary import AuthMethod, ConsentStatus, UserRole, UserStatus
-from nevo.domain.consent.vocabulary import REQUIRED_LEARNING_CONSENT
 
 router = APIRouter(prefix="/api/v1/student-entry", tags=["learning product"])
 
@@ -157,12 +156,7 @@ async def _consent_state(
     """Where this child's learning consent stands, in the three real states."""
 
     try:
-        status_value = await session.scalar(
-            select(ConsentRecord.status).where(
-                ConsentRecord.subject_user_id == student_id,
-                ConsentRecord.consent_type == REQUIRED_LEARNING_CONSENT,
-            )
-        )
+        status_value = await permission_status_of(session, student_id)
     except SQLAlchemyError as error:
         await session.rollback()
         raise _entry_check_failed() from error

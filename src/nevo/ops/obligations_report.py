@@ -9,7 +9,6 @@ from sqlalchemy import and_, case, exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.api.assurance import PURGE_STALE_AFTER_HOURS
-from nevo.consent.cross_border import REQUEST_ON
 from nevo.db.models.account import ConsentRecord, School, StudentClassEnrollment, User
 from nevo.db.models.product import ParentDataRequest
 from nevo.db.models.retention import LearnerPurgeReceipt
@@ -267,7 +266,6 @@ def assemble_report(
         "rights": {"routes": rights},
         "consent": {
             "routes": consent,
-            "automaticCrossBorderRequestEnabled": REQUEST_ON,
             "actualTransferEvents": None,
             "consentLinkedTransfers": None,
         },

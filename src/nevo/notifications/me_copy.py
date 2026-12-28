@@ -308,21 +308,46 @@ def lapsed_paragraphs(*, first_name: str | None) -> list[str]:
 
 
 def child_at_risk_subject(*, learner_first_name: str | None) -> str:
-    """PROPOSED, not Lydia's yet: question 35. Not to go live without her yes."""
+    """Lydia's words, 28 December. For general worry only, never possible harm."""
 
     return f"Please check in with {learner_first_name or 'your child'}"
 
 
 def child_at_risk_paragraphs(*, learner_first_name: str | None, day: str) -> list[str]:
-    """Never what was typed, nor what the check called it."""
-
     name = learner_first_name or "your child"
     return [
-        f"On {day}, Nevo's safety check stopped something {name} typed, because it may mean "
-        f"they are worried or not safe. The check can be wrong, and {name} is not in trouble.",
-        "Please find a quiet moment to ask how they are. We do not pass on what was typed.",
+        f"On {day}, something {name} wrote suggested they may be worried or unsafe. "
+        f"The check can be wrong, and {name} is not in trouble.",
+        "Please find a quiet moment to ask how they are. We do not pass on what was written.",
         f"If you think {name} is in danger now, call 112.",
     ]
+
+
+@dataclass(frozen=True)
+class Helpline:
+    name: str
+    numbers: tuple[str, ...]
+
+
+#: Lydia's choice, 28 December. Each is rung by a person before this goes live
+#: and again from time to time: a child must never be given a dead line.
+HELPLINES = (
+    Helpline("NAPTIP", ("627", "07030000203")),
+    Helpline("The domestic and sexual violence line", ("0800 0333 333",)),
+)
+
+#: What a child on /me reads when somebody may be hurting them. The numbers are
+#: Lydia's; the sentences around them are PROPOSED and wait for her yes.
+CHILD_MAY_BE_HARMED = (
+    "I can't help with this one, but there are people who can. If someone is hurting "
+    "you, or you do not feel safe, it is not your fault. You can call "
+    + ", or ".join(
+        f"{line.name[0].lower() + line.name[1:] if line.name.startswith('The ') else line.name}"
+        f" on {' or '.join(line.numbers)}"
+        for line in HELPLINES
+    )
+    + ". If you are in danger now, call 112."
+)
 
 
 # -- Lessons -----------------------------------------------------------------

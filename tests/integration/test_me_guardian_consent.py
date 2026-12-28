@@ -309,7 +309,7 @@ def test_the_guardian_is_told_once_a_day_and_never_what_was_typed(me):
             )
             return learner.id
 
-    async def flag(learner_id):
+    async def flag(learner_id, concern="distress"):
         async with sessions.begin() as session:
             session.add(
                 ContentSafetyEvent(
@@ -317,6 +317,7 @@ def test_the_guardian_is_told_once_a_day_and_never_what_was_typed(me):
                     phase="input:ask_nevo.individual",
                     action="safeguard",
                     categories=["self_harm"],
+                    concern=concern,
                     policy_version="t",
                     model="t",
                 )
@@ -349,6 +350,21 @@ def test_the_guardian_is_told_once_a_day_and_never_what_was_typed(me):
 
         await tell_guardians(sessions, mailer, now=now + timedelta(hours=25))
         assert len([m for m in mailer.sent if m["to"] == named]) == 2
+
+        # Possible harm: never the guardian, then or for anything after it.
+        scared = f"s-{tag}@example.com"
+        child_id = await child(scared, consented=True)
+        for concern in ("harm", "distress"):
+            await flag(child_id, concern)
+            await tell_guardians(sessions, mailer, now=now)
+        unmarked = f"m-{tag}@example.com"
+        unmarked_id = await child(unmarked, consented=True)
+        await flag(unmarked_id, None)
+        await tell_guardians(sessions, mailer, now=now)
+        assert await outcomes(child_id) == ["for_review", "for_review"]
+        assert await outcomes(unmarked_id) == ["for_review"]
+        assert not [m for m in mailer.sent if m["to"] in (scared, unmarked)]
+
         # An address nobody has opened the link from is never written to.
         assert await outcomes(other) == ["nobody_to_tell"]
         assert not [m for m in mailer.sent if m["to"] == unopened]

@@ -13,8 +13,10 @@ finding on its own. No child is named in it; the list is where that is read.
 Each one told is recorded (Lydia, 28 December). At a school where nobody holds
 Learning Support the founding admin is told, and Learning Support as well once
 somebody holds it. On /me a learner of eighteen or over is told themselves, by
-the line Ask Nevo answers them with. For a learner under eighteen the guardian
-who gave consent is emailed, never with what was typed.
+the line Ask Nevo answers them with. For a learner under eighteen it depends
+on what the check saw. General worry goes to the guardian who gave consent,
+never with what was typed. Possible abuse, grooming or danger at home never
+does: the child is shown who to call, and it is recorded for Lydia to review.
 """
 
 from __future__ import annotations
@@ -185,20 +187,40 @@ def about_an_individual_learner(event: ContentSafetyEvent) -> bool:
         return False
     if not str(event.phase).startswith(OWN_WORDS_PHASE):
         return False
-    return event.action == "safeguard" or (
-        event.action == "block" and bool(ABOUT_THE_LEARNER & set(event.categories or ()))
+    return (
+        event.concern is not None
+        or event.action == "safeguard"
+        or (event.action == "block" and bool(ABOUT_THE_LEARNER & set(event.categories or ())))
     )
 
 
+async def _for_review(session: AsyncSession, event: ContentSafetyEvent) -> None:
+    held = await session.scalar(
+        select(SafeguardingNotice.id).where(
+            SafeguardingNotice.event_id == event.id, SafeguardingNotice.outcome == "for_review"
+        )
+    )
+    if held is None:
+        session.add(SafeguardingNotice(event_id=event.id, outcome="for_review"))
+
+
 async def record_individual_told(session: AsyncSession, event: ContentSafetyEvent) -> int:
-    """An adult on /me is told by the answer itself; keep the record that they were."""
+    """An adult on /me is told by the answer itself; keep the record that they were.
+
+    A child who may be being harmed is recorded for review. General worry waits
+    for tell_guardians.
+    """
 
     from nevo.consent.guardian import is_minor
 
     if not about_an_individual_learner(event):
         return 0
     learner = await session.get(User, event.student_id)
-    if learner is None or learner.date_of_birth is None or is_minor(learner):
+    if learner is None or learner.date_of_birth is None:
+        return 0
+    if is_minor(learner):
+        if event.concern != "distress":
+            await _for_review(session, event)
         return 0
     recorded = await session.scalar(
         insert(SafeguardingNotice)
@@ -267,7 +289,11 @@ GUARDIAN_INTERVAL = timedelta(days=1)
 async def tell_guardians(
     sessions: async_sessionmaker[AsyncSession], delivery: object, *, now: datetime | None = None
 ) -> str:
-    """Email the guardian of each /me learner under eighteen who may be at risk."""
+    """Email the guardian of each /me learner under eighteen who seems worried.
+
+    Never when a person may be the cause, nor for anything that child writes
+    afterwards: the guardian may be who they are afraid of.
+    """
 
     from nevo.consent.guardian import is_minor
 
@@ -314,6 +340,15 @@ async def _tell_guardian(
     events: list[ContentSafetyEvent],
     now: datetime,
 ) -> int:
+    may_be_harmed = await session.scalar(
+        select(ContentSafetyEvent.id)
+        .where(ContentSafetyEvent.student_id == learner.id, ContentSafetyEvent.concern == "harm")
+        .limit(1)
+    )
+    if may_be_harmed is not None or any(event.concern != "distress" for event in events):
+        for event in events:
+            await _for_review(session, event)
+        return 0
     latest = await session.scalar(
         select(func.max(SafeguardingNotice.created_at))
         .join(ContentSafetyEvent, ContentSafetyEvent.id == SafeguardingNotice.event_id)

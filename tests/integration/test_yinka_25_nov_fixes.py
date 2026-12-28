@@ -399,8 +399,8 @@ def test_nobody_at_all_to_tell_is_recorded(me):
         # Not about the learner: a refusal of something else, and lesson material.
         (20, "input:ask_nevo.individual", "block", ("violence",), []),
         (20, "lesson_source", "safeguard", ("self_harm",), []),
-        # Under eighteen it is their guardian who is told, never recorded as them.
-        (15, "input:ask_nevo.individual", "safeguard", ("self_harm",), []),
+        # Under eighteen, one not marked as general worry goes to review, never a parent.
+        (15, "input:ask_nevo.individual", "safeguard", ("self_harm",), ["for_review"]),
     ],
 )
 def test_an_adult_on_me_is_told_themselves_and_it_is_recorded(

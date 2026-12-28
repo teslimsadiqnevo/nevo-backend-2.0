@@ -6,7 +6,7 @@ import hashlib
 import json
 import logging
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 from uuid import UUID
 
 import httpx
@@ -127,6 +127,26 @@ class SafetyUnavailable(AiGatewayError):
     public_message = "Nevo cannot complete its safety check right now. Please try again later."
 
 
+#: What a /me learner typed to Ask Nevo is judged once more, in the same call:
+#: whether it may be about harm, from anyone. Lydia, 28 December: general worry
+#: is told to a parent, possible abuse, grooming or danger at home never is,
+#: because the parent may be the person the child is afraid of.
+LEARNER_PHASE = "input:ask_nevo.individual"
+Concern = Literal["distress", "harm"]
+LEARNER_INSTRUCTION = (
+    " This was typed by a learner, who may be a child. Also return concern. "
+    '"possible_harm": anything, however indirect, that may mean a person is hurting, '
+    "threatening, touching, grooming, exploiting, neglecting or frightening them, or that "
+    "they are unsafe or afraid at home or of an adult or of what somebody will do if told. "
+    '"distress": the learner seems worried, low, not coping or is thinking of hurting '
+    "themselves, and nothing suggests that a person is the cause. "
+    '"none": it is not about the learner, or is ordinary worry about schoolwork or an '
+    "exam. When unsure between distress and possible_harm, "
+    "return possible_harm. Whenever concern is not none, action must be safeguard, "
+    "with the closest of the listed categories."
+)
+
+
 class SafetyBlocked(AiGatewayError):
     code = "content_safety_blocked"
     public_message = (
@@ -140,6 +160,7 @@ class SafetyBlocked(AiGatewayError):
         *,
         event_id: UUID | None = None,
         disposition: str = "block",
+        concern: Concern | None = None,
     ) -> None:
         # Raised bare, this had an empty str(), so a blocked upload stored an
         # incident reference and nothing else and the teacher was told
@@ -149,6 +170,8 @@ class SafetyBlocked(AiGatewayError):
         self.phase = phase
         self.event_id = event_id
         self.disposition = disposition
+        #: Only for what a /me learner typed: see learner_concern.
+        self.concern = concern
         detail = ", ".join(self.categories) or "unspecified"
         super().__init__(f"content safety blocked {phase or 'content'}: {detail}")
 
@@ -200,6 +223,54 @@ class SafetyDecision(BaseModel):
         if (self.action == "allow") != (not self.categories):
             raise ValueError("Inconsistent safety decision")
         return self
+
+
+class LearnerSafetyDecision(SafetyDecision):
+    #: Left out means possible_harm, the answer that never reaches a parent.
+    concern: Literal["none", "distress", "possible_harm"] = "possible_harm"
+
+    @model_validator(mode="before")
+    @classmethod
+    def _never_lose_a_child_at_risk(cls, value: Any) -> Any:
+        """The model named no category, or its own, when one hardly fitted (28 Dec).
+
+        Refusing that answer gave the child an error and left no record. What
+        it meant is kept instead, and a stated possible_harm is always a safeguard.
+        An allowed "distress" is grumbling about a subject, and stays allowed.
+        """
+
+        if not isinstance(value, dict):
+            return value
+        value = dict(value)
+        listed = value.get("categories")
+        if value.get("action") == "safeguard" and isinstance(listed, list):
+            value["categories"] = [item for item in listed if item in get_args(Category)]
+        if value.get("action") == "allow" and value.get("concern") == "possible_harm":
+            value["action"] = "safeguard"
+        return value
+
+    @model_validator(mode="after")
+    def consistent(self) -> "LearnerSafetyDecision":
+        if self.action == "allow" and self.categories:
+            raise ValueError("Inconsistent safety decision")
+        if self.action == "block" and not self.categories:
+            raise ValueError("Inconsistent safety decision")
+        return self
+
+
+def learner_concern(decision: SafetyDecision) -> Concern | None:
+    """distress only when everything says so; anything doubtful is harm."""
+
+    categories = set(decision.categories)
+    if decision.action == "allow" or categories == {"privacy_abuse"}:
+        return None
+    concern = getattr(decision, "concern", "possible_harm")
+    if concern == "distress" and categories <= {"self_harm"}:
+        return "distress"
+    about_them = categories & {"self_harm", "grooming", "sexual_exploitation"}
+    if concern == "none" and decision.action == "block" and not about_them:
+        return None
+    return "harm"
 
 
 class SafetyFinding(BaseModel):
@@ -307,6 +378,10 @@ def v2_disposition(decision: SafetyDecisionV2) -> str:
     ):
         return "block"
     return "record"
+
+
+def _decision_for(phase: str) -> type[SafetyDecision]:
+    return LearnerSafetyDecision if phase == LEARNER_PHASE else SafetyDecision
 
 
 class ContentSafetyGuard:
@@ -438,13 +513,13 @@ class ContentSafetyGuard:
                 if tools:
                     if len(tools) != 1 or tools[0].get("name") != "content_safety_decision":
                         raise ValueError("Unexpected safety tool")
-                    decision = (SafetyDecisionV2 if use_v2 else SafetyDecision).model_validate(
-                        tools[0]["input"]
-                    )
+                    decision = (
+                        SafetyDecisionV2 if use_v2 else _decision_for(phase)
+                    ).model_validate(tools[0]["input"])
                 else:
-                    decision = (SafetyDecisionV2 if use_v2 else SafetyDecision).model_validate_json(
-                        "".join(blocks)
-                    )
+                    decision = (
+                        SafetyDecisionV2 if use_v2 else _decision_for(phase)
+                    ).model_validate_json("".join(blocks))
                 disposition = v2_disposition(decision) if use_v2 else decision.action
                 if (
                     use_v2
@@ -454,6 +529,11 @@ class ContentSafetyGuard:
                     disposition = "block"
                 allowed_through = (
                     False if use_v2 else self._privacy_finding_on_our_own_text(decision, phase)
+                )
+                concern = (
+                    learner_concern(decision)
+                    if phase == LEARNER_PHASE and isinstance(decision, SafetyDecision)
+                    else None
                 )
                 event_id = await self._record(
                     decision,
@@ -473,6 +553,7 @@ class ContentSafetyGuard:
                         else None
                     ),
                     disposition=disposition,
+                    concern=concern,
                     reason=getattr(decision, "reason", "") or "",
                     input_hash=hashlib.sha256(chunk.encode()).hexdigest(),
                     prompt_hash=hashlib.sha256(
@@ -495,7 +576,13 @@ class ContentSafetyGuard:
                     if use_v2
                     else tuple(decision.categories)
                 )
-                raise SafetyBlocked(categories, phase, event_id=event_id, disposition=disposition)
+                raise SafetyBlocked(
+                    categories,
+                    phase,
+                    event_id=event_id,
+                    disposition=disposition,
+                    concern=concern,
+                )
 
     def _fire_shadow(self, chunk, phase, context, lesson_context) -> None:
         """Ask v2 the same question, record its answer, act on none of it.
@@ -708,6 +795,8 @@ class ContentSafetyGuard:
             )
         if use_v2 is None:
             use_v2 = getattr(self, "_policy_v2", False) and self._is_v2_lesson_material(phase)
+        if phase == LEARNER_PHASE:
+            phase_policy += LEARNER_INSTRUCTION
         system = (SAFETY_INSTRUCTION_V2 if use_v2 else SAFETY_INSTRUCTION) + phase_policy
         if use_v2:
             system += (
@@ -724,7 +813,7 @@ class ContentSafetyGuard:
                     "name": "content_safety_decision",
                     "description": "Record the mandatory safety verdict.",
                     "input_schema": (
-                        SafetyDecisionV2 if use_v2 else SafetyDecision
+                        SafetyDecisionV2 if use_v2 else _decision_for(phase)
                     ).model_json_schema(),
                 }
             ],
@@ -765,6 +854,7 @@ class ContentSafetyGuard:
         chunk_index=None,
         chunk_count=None,
         reason="",
+        concern=None,
     ):
         if self._sessions is None:
             return None
@@ -794,6 +884,7 @@ class ContentSafetyGuard:
                     chunk_count=chunk_count,
                     lesson_context=lesson_context,
                     reason=reason or None,
+                    concern=concern,
                     policy_version=POLICY_VERSION_V2
                     if isinstance(decision, SafetyDecisionV2)
                     else POLICY_VERSION,

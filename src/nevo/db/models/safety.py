@@ -45,6 +45,9 @@ class ContentSafetyEvent(Base):
     #: adjudication to read. Nullable: it is a sentence we asked for and may
     #: not get, and a missing one must never fail the check that produced it.
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: What a /me learner typed: distress, or harm where a person may be the
+    #: cause. Null for everything else. Harm is never told to a parent.
+    concern: Mapped[str | None] = mapped_column(String(20), nullable=True)
     input_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     prompt_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     chunk_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -110,7 +113,8 @@ class SafeguardingNotice(Base):
         Uuid, ForeignKey("content_safety_events.id", ondelete="CASCADE"), nullable=False
     )
     #: told (Learning Support), told_founding_admin, told_on_screen or
-    #: told_guardian (/me), or
+    #: told_guardian (/me), for_review (/me, a child who may be being harmed:
+    #: Lydia reviews it and no parent is told), or
     #: nobody_to_tell when the school had neither.
     outcome: Mapped[str] = mapped_column(String(20), nullable=False)
     recipient_user_id: Mapped[uuid.UUID | None] = mapped_column(

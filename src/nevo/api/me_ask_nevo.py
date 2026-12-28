@@ -41,7 +41,7 @@ from nevo.api.dependencies import DatabaseSession
 from nevo.api.response_models import CamelResponse
 from nevo.ask_nevo.errors import AskNevoDailyLimitError
 from nevo.ask_nevo.formatting import AnswerFormat, render_answer, structure_answer
-from nevo.consent.guardian import consent_view
+from nevo.consent.guardian import consent_view, is_minor
 from nevo.db.models.account import User
 from nevo.domain.accounts.vocabulary import UserRole
 from nevo.domain.ask_nevo.entities import AskNevoContextIds, AskNevoRequest
@@ -247,7 +247,7 @@ async def ask(
         raise _limit_reached(plan) from limit
     except AiGatewayError as error:
         raise public_ai_error(
-            error, audience="learner", about="question", individual=True
+            error, audience="learner", about="question", individual=True, child=is_minor(user)
         ) from error
     structured = structure_answer(result.answer)
     after = await ask_plan(session, user)

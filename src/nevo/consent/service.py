@@ -1,10 +1,8 @@
-import logging
 import re
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid4
 
-from nevo.consent import cross_border
 from nevo.consent.errors import (
     ConsentAlreadyGivenError,
     ConsentError,
@@ -15,6 +13,7 @@ from nevo.consent.errors import (
     InvalidConsentMethodError,
     InvalidParentContactError,
     ParentLinkNotFoundError,
+    PermissionIsWholeError,
     StudentConsentAccessError,
 )
 from nevo.consent.ports import ConsentRepository, ConsentTokenService
@@ -40,9 +39,12 @@ from nevo.domain.consent.entities import (
     QueuedParentConsentRequest,
 )
 from nevo.domain.consent.vocabulary import (
+    LEARNING_PERMISSION,
     REQUIRED_LEARNING_CONSENT,
     ParentContactMethod,
     ParentRightType,
+    splits_permission,
+    whole_permission,
 )
 from nevo.notifications.links import parent_consent_url, parent_withdraw_url
 
@@ -50,15 +52,9 @@ from nevo.notifications.links import parent_consent_url, parent_withdraw_url
 #: is not activated and their roster data goes thirty days later.
 PARENT_CONSENT_LIFETIME = timedelta(days=30)
 
-#: What a parent is asked for by default: the consent a learner cannot start
-#: without, alone. One request asks one thing: the parent page answers each
-#: consent separately and refuses a request that asks about two (Lydia's
-#: ruling). From 4 Nov activation asked for this and the transfer outside
-#: Nigeria together, and every such link showed only "This request needs to
-#: come from your school again" (S42). Lydia's L108, 1 Dec: data processing
-#: alone at activation; the transfer is asked as its own request.
-DEFAULT_REQUESTED_CONSENT = frozenset({ConsentType.DATA_PROCESSING})
-logger = logging.getLogger(__name__)
+#: What a parent is asked for: the one permission a learner cannot start
+#: without, handling outside Nigeria included (Lydia, 28 December).
+DEFAULT_REQUESTED_CONSENT = LEARNING_PERMISSION
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -86,6 +82,10 @@ class ConsentService:
     ) -> list[ConsentRecordView]:
         if confirmed_via is ConsentMethod.DIGITAL:
             raise InvalidConsentMethodError
+        if splits_permission(consent_types):
+            # The school says what the parent agreed to. It is not for Nevo to
+            # add the half nobody mentioned.
+            raise PermissionIsWholeError
         return await self._repository.confirm_by_school(
             school_id=actor.school_id,
             student_id=student_id,
@@ -105,10 +105,6 @@ class ConsentService:
         contact_method: ParentContactMethod,
         consent_types: frozenset[ConsentType],
     ) -> QueuedParentConsentRequest:
-        if len(consent_types) > 1:
-            # The parent page answers one consent per request and refuses a
-            # link that asks about two: sending one to a parent is S42.
-            raise ValueError("A parent consent request asks about one consent type")
         normalized_name = " ".join(parent_name.split())
         normalized_contact = self._normalize_contact(
             parent_contact,
@@ -141,14 +137,14 @@ class ConsentService:
         *,
         student_id: UUID,
         parent_link_id: UUID,
-        consent_type: ConsentType = ConsentType.DATA_PROCESSING,
     ) -> QueuedParentConsentRequest:
         """Send this guardian's consent request again, to the contact on file.
 
         S61, L114: the teachers' invitations have Resend, and a parent's
         request had only "type the parent in again". A fresh link replaces
-        any unanswered one; the refusal rule and the one-consent-per-request
-        rule apply exactly as on the first send, because this is that send.
+        any unanswered one, and the refusal rule applies exactly as on the
+        first send, because this is that send. A parent who agreed before
+        handling outside Nigeria was part of the permission is asked again.
         """
 
         links = await self._repository.parent_links(
@@ -158,9 +154,9 @@ class ConsentService:
         link = next((item for item in links if item.id == parent_link_id), None)
         if link is None:
             raise ParentLinkNotFoundError
-        if await self._repository.has_confirmed_consent(
-            student_id=student_id,
-            consent_type=consent_type,
+        if (
+            await self._repository.permission_status(student_id=student_id)
+            is ConsentStatus.CONFIRMED
         ):
             raise ConsentAlreadyGivenError
         return await self.request_parent_consent(
@@ -169,7 +165,7 @@ class ConsentService:
             parent_name=link.parent_name,
             parent_contact=link.parent_contact,
             contact_method=link.contact_method,
-            consent_types=frozenset({consent_type}),
+            consent_types=LEARNING_PERMISSION,
         )
 
     async def complete_parent_consent(
@@ -181,7 +177,10 @@ class ConsentService:
         parent_relationship: str | None = None,
         parent_name: str | None = None,
     ) -> ParentConsentCompletion | None:
-        """Record what the parent ticked, and only what they ticked.
+        """Record what the parent agreed to, and only that.
+
+        The permission is whole: an answer to part of it is refused, not
+        completed for them.
 
         The receipt carries a one-time withdraw link for what was granted
         (L40, 2 Dec: in the email confirming consent, and from the parent's
@@ -191,7 +190,7 @@ class ConsentService:
 
         withdraw_token, withdraw_digest = self._token_service.issue()
         withdraw_url = parent_withdraw_url(self._public_base_url, token=withdraw_token)
-        completion = await self._repository.complete_parent_request(
+        return await self._repository.complete_parent_request(
             token_digest=self._token_service.digest(token),
             withdraw_token_digest=withdraw_digest if withdraw_url else None,
             withdraw_url=withdraw_url,
@@ -201,37 +200,6 @@ class ConsentService:
             parent_relationship=parent_relationship,
             parent_name=parent_name,
         )
-        if completion is not None and ConsentType.DATA_PROCESSING in completion.confirmed_types:
-            await self._ask_cross_border(completion)
-        return completion
-
-    async def _ask_cross_border(self, completion: ParentConsentCompletion) -> None:
-        """S65: the cross-border question, as its own link, once data processing is given.
-
-        Never allowed to fail the parent's answer, which is already recorded:
-        a request that could not be queued is logged, and the school can send
-        it by hand. Off until the provider page is live (cross_border).
-        """
-
-        if not cross_border.REQUEST_ON:
-            return
-        try:
-            origin = await self._repository.request_origin(completion.invitation_id)
-            if origin is None:
-                return
-            school_id, requested_by = origin
-            await self.resend_parent_consent(
-                ConsentActor(user_id=requested_by, school_id=school_id),
-                student_id=completion.student_id,
-                parent_link_id=completion.parent_link_id,
-                consent_type=ConsentType.CROSS_BORDER_TRANSFER,
-            )
-        except ConsentAlreadyGivenError:
-            return
-        except Exception:
-            logger.exception(
-                "Cross-border request not queued after consent %s", completion.invitation_id
-            )
 
     async def parent_invitation(
         self,
@@ -368,10 +336,7 @@ class ConsentService:
         if principal.role != "student":
             raise StudentConsentAccessError
         try:
-            status = await self._repository.consent_status(
-                student_id=principal.user_id,
-                consent_type=REQUIRED_LEARNING_CONSENT,
-            )
+            status = await self._repository.permission_status(student_id=principal.user_id)
         except ConsentError:
             raise
         except Exception as error:
@@ -403,21 +368,16 @@ class ConsentService:
     async def initialize_roster_student(self, student_id: UUID) -> None:
         await self._repository.ensure_pending(
             student_id=student_id,
-            consent_types=frozenset({REQUIRED_LEARNING_CONSENT}),
+            consent_types=LEARNING_PERMISSION,
         )
 
     @staticmethod
     def _required_types(
         consent_types: frozenset[ConsentType],
     ) -> frozenset[ConsentType]:
-        """What a parent is asked about when the school names nothing.
+        """What a parent is asked: all of the permission, never part of it."""
 
-        Data processing alone. The transfer outside Nigeria is its own
-        request, answered on its own, so a parent may grant one and refuse
-        the other (L108).
-        """
-
-        return consent_types or DEFAULT_REQUESTED_CONSENT
+        return whole_permission(consent_types) or DEFAULT_REQUESTED_CONSENT
 
     @staticmethod
     def _normalize_contact(

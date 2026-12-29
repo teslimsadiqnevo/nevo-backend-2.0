@@ -17,9 +17,8 @@ import pytest
 from nevo.consent.repositories import SqlAlchemyConsentRepository
 from nevo.consent.service import ConsentService
 from nevo.db.session import create_engine, create_session_factory
-from nevo.domain.accounts.vocabulary import ConsentType
 from nevo.domain.consent.entities import ConsentActor
-from nevo.domain.consent.vocabulary import ParentContactMethod
+from nevo.domain.consent.vocabulary import LEARNING_PERMISSION, ParentContactMethod
 from tests.consent.fakes import FixedConsentTokenService
 from tests.integration.test_postgres_parent_consent import (
     asyncpg_url,
@@ -96,7 +95,7 @@ async def test_ready_follows_the_sign_in_rule_through_every_state() -> None:
             parent_name="Ada Parent",
             parent_contact=parent_email,
             contact_method=ParentContactMethod.EMAIL,
-            consent_types=frozenset({ConsentType.DATA_PROCESSING}),
+            consent_types=LEARNING_PERMISSION,
         )
 
         # Invited, nothing done yet: no account at all.
@@ -108,7 +107,7 @@ async def test_ready_follows_the_sign_in_rule_through_every_state() -> None:
         # old flag got wrong: a parent row exists, but sign-in refuses it.
         completion = await service.complete_parent_consent(
             token=token,
-            granted_types=frozenset({ConsentType.DATA_PROCESSING}),
+            granted_types=LEARNING_PERMISSION,
         )
         assert completion is not None
         assert completion.parent_account_ready is False
@@ -135,11 +134,11 @@ async def test_ready_follows_the_sign_in_rule_through_every_state() -> None:
             parent_name="Ada Parent",
             parent_contact=parent_email,
             contact_method=ParentContactMethod.EMAIL,
-            consent_types=frozenset({ConsentType.DATA_PROCESSING}),
+            consent_types=LEARNING_PERMISSION,
         )
         sibling = await service.complete_parent_consent(
             token=token,
-            granted_types=frozenset({ConsentType.DATA_PROCESSING}),
+            granted_types=LEARNING_PERMISSION,
         )
         assert sibling is not None
         assert sibling.parent_id == completion.parent_id
@@ -186,13 +185,13 @@ async def test_a_parent_who_consented_can_sign_in_by_code_after_the_link_dies() 
             parent_name="Ada Parent",
             parent_contact=email,
             contact_method=ParentContactMethod.EMAIL,
-            consent_types=frozenset({ConsentType.DATA_PROCESSING}),
+            consent_types=LEARNING_PERMISSION,
         )
 
     try:
         await ask(child, agreed_email)
         completion = await service.complete_parent_consent(
-            token=token, granted_types=frozenset({ConsentType.DATA_PROCESSING})
+            token=token, granted_types=LEARNING_PERMISSION
         )
         assert completion is not None and completion.parent_account_ready is False
 

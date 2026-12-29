@@ -100,6 +100,11 @@ def test_the_student_record_carries_enrolment_removal_and_guardians(me):
                         consent_type="data_processing",
                         parent_relationship="Mother",
                     ),
+                    ConsentRecord(
+                        subject_user_id=child.id,
+                        consent_holder_parent_link_id=first.id,
+                        consent_type="cross_border_transfer",
+                    ),
                     AuthSession(
                         user_id=parent.id,
                         role="parent_guardian",

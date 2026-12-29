@@ -27,10 +27,13 @@ from nevo.db.session import create_engine, create_session_factory
 from nevo.domain.accounts.vocabulary import (
     ConsentMethod,
     ConsentStatus,
-    ConsentType,
     UserStatus,
 )
-from nevo.domain.consent.vocabulary import ConsentConfirmationSource, ParentContactMethod
+from nevo.domain.consent.vocabulary import (
+    LEARNING_PERMISSION,
+    ConsentConfirmationSource,
+    ParentContactMethod,
+)
 from nevo.retention.queries import end_purpose
 from nevo.student_roster.repositories import SqlAlchemyStudentRosterRepository
 from tests.integration.test_postgres_parent_consent import (
@@ -76,17 +79,18 @@ async def family():
                 account_created=True,
             )
         )
-        session.add(
-            ConsentRecord(
-                subject_user_id=child,
-                consent_type=ConsentType.DATA_PROCESSING,
-                status=ConsentStatus.CONFIRMED,
-                confirmation_source=ConsentConfirmationSource.PARENT,
-                confirmed_by_parent_id=parent,
-                confirmed_via=ConsentMethod.DIGITAL,
-                confirmed_at=datetime.now(UTC),
+        for kind in LEARNING_PERMISSION:
+            session.add(
+                ConsentRecord(
+                    subject_user_id=child,
+                    consent_type=kind,
+                    status=ConsentStatus.CONFIRMED,
+                    confirmation_source=ConsentConfirmationSource.PARENT,
+                    confirmed_by_parent_id=parent,
+                    confirmed_via=ConsentMethod.DIGITAL,
+                    confirmed_at=datetime.now(UTC),
+                )
             )
-        )
     yield sessions, school, child, parent
     await engine.dispose()
 
@@ -117,7 +121,7 @@ async def test_a_parent_gives_back_what_they_withdrew_and_the_deletion_stops(fam
 
     async with sessions() as session:
         outcome = await restore_consent(RestoreRequest(student_id=child), parent, session)
-    assert outcome.restored_types == [ConsentType.DATA_PROCESSING]
+    assert set(outcome.restored_types) == LEARNING_PERMISSION
     async with sessions() as session:
         student = await session.get(User, child)
         assert student.status is UserStatus.ACTIVE

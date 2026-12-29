@@ -2,6 +2,7 @@ from dataclasses import replace
 from datetime import date, datetime
 from uuid import UUID, uuid4
 
+from nevo.consent.errors import PermissionIsWholeError
 from nevo.domain.accounts.vocabulary import (
     ConsentMethod,
     ConsentStatus,
@@ -20,11 +21,14 @@ from nevo.domain.consent.entities import (
     QueuedParentConsentRequest,
 )
 from nevo.domain.consent.vocabulary import (
+    LEARNING_PERMISSION,
     REQUIRED_LEARNING_CONSENT,
     AgeCheckState,
     ConsentConfirmationSource,
     ConsentDeliveryStatus,
     ParentRightType,
+    permission_status,
+    splits_permission,
 )
 
 
@@ -106,12 +110,6 @@ class MemoryConsentRepository:
             expires_at=draft.expires_at,
         )
 
-    async def request_origin(self, invitation_id: UUID) -> tuple[UUID, UUID] | None:
-        for draft in self.requests.values():
-            if draft.invitation_id == invitation_id:
-                return draft.school_id, draft.requested_by_user_id
-        return None
-
     async def complete_parent_request(
         self,
         *,
@@ -129,6 +127,8 @@ class MemoryConsentRepository:
         draft = self.requests.get(token_digest)
         if draft is None or token_digest in self.completed_tokens:
             return None
+        if splits_permission(draft.consent_types & granted_types):
+            raise PermissionIsWholeError
         self.completed_tokens.add(token_digest)
         parent_id = uuid4()
         link = self.links[draft.parent_link_id]
@@ -175,15 +175,6 @@ class MemoryConsentRepository:
             for link in self.links.values()
             if link.school_id == school_id and link.student_id == student_id
         ]
-
-    async def has_confirmed_consent(
-        self,
-        *,
-        student_id: UUID,
-        consent_type: ConsentType,
-    ) -> bool:
-        record = self.records.get((student_id, consent_type))
-        return record is not None and record.status is ConsentStatus.CONFIRMED
 
     async def activate_parent_account(
         self,
@@ -240,14 +231,30 @@ class MemoryConsentRepository:
     async def children_for_parent(self, parent_id: UUID) -> list[ParentChildView]:
         return self.children.get(parent_id, [])
 
-    async def consent_status(
-        self,
-        *,
-        student_id: UUID,
-        consent_type: ConsentType,
-    ) -> ConsentStatus:
-        record = self.records.get((student_id, consent_type))
-        return record.status if record is not None else ConsentStatus.NOT_SENT
+    async def permission_status(self, *, student_id: UUID) -> ConsentStatus:
+        return permission_status(
+            {
+                kind: record.status
+                for (learner, kind), record in self.records.items()
+                if learner == student_id
+            }
+        )
+
+    def set_permission(
+        self, student_id: UUID, status: ConsentStatus, confirmed_at: datetime | None = None
+    ) -> None:
+        """Both halves of the one permission, at this status."""
+
+        for kind in LEARNING_PERMISSION:
+            self.records[(student_id, kind)] = ConsentRecordView(
+                id=uuid4(),
+                student_id=student_id,
+                consent_type=kind,
+                status=status,
+                confirmation_source=None,
+                confirmed_via=None,
+                confirmed_at=confirmed_at,
+            )
 
     async def parent_invitation(
         self,
@@ -259,7 +266,9 @@ class MemoryConsentRepository:
         if draft is None or draft.expires_at <= now:
             return None
         record = self.records.get((draft.student_id, REQUIRED_LEARNING_CONSENT))
-        status = record.status if record is not None else ConsentStatus.PENDING
+        status = await self.permission_status(student_id=draft.student_id)
+        if status is ConsentStatus.NOT_SENT:
+            status = ConsentStatus.PENDING
         return ParentInvitationView(
             invitation_id=draft.invitation_id,
             student_id=draft.student_id,

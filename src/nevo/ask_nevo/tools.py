@@ -9,9 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.access import accessible_classes, accessible_lessons, accessible_students
 from nevo.ask_nevo.directory import PseudonymDirectory
+from nevo.consent.permission import permission_statuses
 from nevo.db.models.account import (
     Class,
-    ConsentRecord,
     StudentClassEnrollment,
     User,
 )
@@ -908,17 +908,10 @@ async def _get_consent_status(ctx: ToolContext, arguments: dict[str, Any]) -> di
     student_ids = await _requested_learner_ids(ctx, arguments)
     if student_ids is None:
         return NOT_PERMITTED
-    rows = (
-        await ctx.session.execute(
-            select(ConsentRecord.subject_user_id, ConsentRecord.status)
-            .where(ConsentRecord.subject_user_id.in_(student_ids))
-            .limit(MAX_ROWS * 3)
-        )
-    ).all()
-    recorded = {student_id: status.value for student_id, status in rows}
+    statuses = await permission_statuses(ctx.session, student_ids[:MAX_ROWS])
     return {
         "consent": [
-            {"learner": code, "status": recorded.get(student_id, "not_sent")}
+            {"learner": code, "status": statuses[student_id].value}
             for student_id in student_ids[:MAX_ROWS]
             if (code := ctx.directory.pseudonym_for(student_id)) is not None
         ]

@@ -38,6 +38,7 @@ from nevo.api.response_models import CamelResponse
 from nevo.compliance.documents import consent_version
 from nevo.compliance.documents import notice_version as current_notice_version
 from nevo.consent import written
+from nevo.consent.errors import PermissionIsWholeError
 from nevo.consent.written import render_consent_form
 from nevo.db.models.account import ConsentRecord, School
 from nevo.db.models.consent import ParentLink
@@ -46,7 +47,7 @@ from nevo.domain.accounts.vocabulary import (
     ConsentStatus,
     ConsentType,
 )
-from nevo.domain.consent.vocabulary import ConsentConfirmationSource
+from nevo.domain.consent.vocabulary import ConsentConfirmationSource, splits_permission
 
 router = APIRouter(prefix="/api/v1", tags=["consent"])
 
@@ -148,6 +149,16 @@ async def record_written_consent(
     """
 
     actor = await require_school_actor(session, principal, roles=SCHOOL_ROLES)
+    if splits_permission(consent_types):
+        # The older form had two signatures. A parent who signed one of them
+        # has not given the permission, and the school cannot fill in the rest.
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={
+                "code": PermissionIsWholeError.code,
+                "message": PermissionIsWholeError.public_message,
+            },
+        )
     try:
         student = await written.student_for_consent(session, actor, student_id)
     except written.StudentNotFound as error:

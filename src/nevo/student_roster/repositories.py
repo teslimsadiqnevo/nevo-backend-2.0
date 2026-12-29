@@ -7,13 +7,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
+from nevo.consent.permission import permission_status_of
 from nevo.db.models.account import Class, ConsentRecord, StudentClassEnrollment, User
 from nevo.db.models.auth import AuthAuditEvent, AuthSession
 from nevo.db.models.consent import GuardianInvitation, ParentLink
 from nevo.db.models.product import EnrollmentHistory
 from nevo.db.models.teacher_assignment import TeacherClassAssignment
 from nevo.domain.accounts.age_bands import coerce_band
-from nevo.domain.accounts.vocabulary import AuthMethod, UserRole, UserStatus
+from nevo.domain.accounts.vocabulary import AuthMethod, ConsentStatus, UserRole, UserStatus
 from nevo.domain.student_roster.entities import (
     EnrollmentResult,
     EnrollStudentRequest,
@@ -281,14 +282,7 @@ class SqlAlchemyStudentRosterRepository:
             if active:
                 if student.retention_purged_at is not None:
                     raise RetentionPurgedError
-                withdrawn = await session.scalar(
-                    select(ConsentRecord.id).where(
-                        ConsentRecord.subject_user_id == student.id,
-                        ConsentRecord.consent_type == "data_processing",
-                        ConsentRecord.status == "withdrawn",
-                    )
-                )
-                if withdrawn is not None:
+                if await permission_status_of(session, student.id) is ConsentStatus.WITHDRAWN:
                     raise ConsentWithdrawnError
                 student.purpose_ended_at = None
             student.status = UserStatus.ACTIVE if active else UserStatus.DEACTIVATED

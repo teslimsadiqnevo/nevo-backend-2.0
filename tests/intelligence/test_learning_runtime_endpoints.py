@@ -1324,17 +1324,18 @@ def test_new_child_first_pin_four_modules_then_lesson_with_real_bearer(runtime):
             )
             session.add(parent)
             await session.flush()
-            session.add(
-                ConsentRecord(
-                    subject_user_id=child.id,
-                    consent_type="data_processing",
-                    status="confirmed",
-                    confirmation_source="parent",
-                    confirmed_by_parent_id=parent.id,
-                    confirmed_via="digital",
-                    confirmed_at=datetime.now(UTC),
+            for kind in ("data_processing", "cross_border_transfer"):
+                session.add(
+                    ConsentRecord(
+                        subject_user_id=child.id,
+                        consent_type=kind,
+                        status="confirmed",
+                        confirmation_source="parent",
+                        confirmed_by_parent_id=parent.id,
+                        confirmed_via="digital",
+                        confirmed_at=datetime.now(UTC),
+                    )
                 )
-            )
             classroom = Class(
                 school_id=child.school_id,
                 name="Primary 5",

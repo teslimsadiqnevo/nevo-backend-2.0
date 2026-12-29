@@ -46,13 +46,16 @@ def test_the_database_refuses_written_consent_that_names_nobody() -> None:
     assert "ck_consent_records_written_consent_identifies_the_parent" in constraints
 
 
-def test_the_form_carries_the_cross_border_transfer_as_its_own_permission() -> None:
+def test_the_form_is_one_permission_that_covers_handling_outside_nigeria() -> None:
     lines = consent_form_lines(school_name="Sunrise Academy")
     text = "\n".join(lines)
 
     # A school's own generic slip does not mention processing outside Nigeria,
     # which is the reason Nevo supplies the form at all.
-    assert "SEPARATE PERMISSION" in text
+    assert "This is one permission." in text
+    assert text.count("Signed:") == 1
+    # What a no means, before the signature.
+    assert text.index("your child cannot use") < text.index("Signed:")
     assert "outside" in text
     # Lydia's words, never a shorter list of companies (S194).
     assert "provider page" in text and "Anthropic" not in text

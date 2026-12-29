@@ -343,6 +343,8 @@ def test_s92_the_paper_form_notice_reaches_a_parent_with_no_account(me, monkeypa
     sent = []
 
     class Email:
+        frontend_base_url = "https://app.nevo.test"
+
         async def send(self, *, to, subject, text, html):
             sent.append((to, subject, text))
 
@@ -501,18 +503,19 @@ def test_s102_record_promotion_and_logo(me):  # noqa: F811
                 Admin(user_id=admin.id, school_id=school.id, access_level=AdminAccessLevel.SENIOR)
             )
             await session.flush()
-            session.add(
-                ConsentRecord(
-                    subject_user_id=kids[0].id,
-                    consent_holder_parent_link_id=link.id,
-                    consent_type="data_processing",
-                    status="confirmed",
-                    confirmation_source="parent",
-                    confirmed_via="digital",
-                    confirmed_by_parent_id=parent.id,
-                    confirmed_at=datetime.now(UTC),
+            for kind in ("data_processing", "cross_border_transfer"):
+                session.add(
+                    ConsentRecord(
+                        subject_user_id=kids[0].id,
+                        consent_holder_parent_link_id=link.id,
+                        consent_type=kind,
+                        status="confirmed",
+                        confirmation_source="parent",
+                        confirmed_via="digital",
+                        confirmed_by_parent_id=parent.id,
+                        confirmed_at=datetime.now(UTC),
+                    )
                 )
-            )
             return admin.id, [k.id for k in kids], year7.id, year8.id
 
     from datetime import UTC, datetime

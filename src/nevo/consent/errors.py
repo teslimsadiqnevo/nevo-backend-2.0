@@ -72,6 +72,16 @@ class ConsentAlreadyGivenError(ConsentError):
     )
 
 
+class PermissionIsWholeError(ConsentError):
+    """An answer to some of the one permission and not the rest (L241)."""
+
+    code = "permission_is_whole"
+    public_message = (
+        "Using Nevo and having the work handled outside Nigeria are one "
+        "permission. Agree to both, or to neither."
+    )
+
+
 class ParentAlreadyRefusedError(ConsentError):
     """This parent was asked about this child and did not consent.
 

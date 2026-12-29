@@ -8,9 +8,8 @@ import pytest
 from nevo.consent.repositories import SqlAlchemyConsentRepository
 from nevo.consent.service import ConsentService
 from nevo.db.session import create_engine, create_session_factory
-from nevo.domain.accounts.vocabulary import ConsentType
 from nevo.domain.consent.entities import ConsentActor
-from nevo.domain.consent.vocabulary import ParentContactMethod
+from nevo.domain.consent.vocabulary import LEARNING_PERMISSION, ParentContactMethod
 from tests.consent.fakes import FixedConsentTokenService
 
 TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
@@ -141,15 +140,15 @@ async def test_parent_link_completion_creates_stub_and_confirms_consent() -> Non
             parent_name="Ada Parent",
             parent_contact=parent_email,
             contact_method=ParentContactMethod.EMAIL,
-            consent_types=frozenset({ConsentType.DATA_PROCESSING}),
+            consent_types=LEARNING_PERMISSION,
         )
         completion = await service.complete_parent_consent(
             token=FixedConsentTokenService.token,
-            granted_types=frozenset({ConsentType.DATA_PROCESSING}),
+            granted_types=LEARNING_PERMISSION,
         )
         repeated = await service.complete_parent_consent(
             token=FixedConsentTokenService.token,
-            granted_types=frozenset({ConsentType.DATA_PROCESSING}),
+            granted_types=LEARNING_PERMISSION,
         )
     finally:
         await engine.dispose()

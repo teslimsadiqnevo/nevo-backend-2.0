@@ -16,9 +16,8 @@ from nevo.consent.repositories import SqlAlchemyConsentRepository
 from nevo.consent.service import ConsentService
 from nevo.db.models.consent import ConsentInvitation
 from nevo.db.session import create_engine, create_session_factory
-from nevo.domain.accounts.vocabulary import ConsentType
 from nevo.domain.consent.entities import ConsentActor
-from nevo.domain.consent.vocabulary import ParentContactMethod, ParentRightType
+from nevo.domain.consent.vocabulary import LEARNING_PERMISSION, ParentContactMethod, ParentRightType
 from tests.consent.fakes import FixedConsentTokenService
 from tests.integration.test_postgres_parent_consent import (
     asyncpg_url,
@@ -69,11 +68,9 @@ async def test_a_dead_link_whose_consent_was_withdrawn_says_so() -> None:
             parent_name="Ada Parent",
             parent_contact=f"{tokens.digest_value[:24]}@example.com",
             contact_method=ParentContactMethod.EMAIL,
-            consent_types=frozenset({ConsentType.DATA_PROCESSING}),
+            consent_types=LEARNING_PERMISSION,
         )
-        assert await service.complete_parent_consent(
-            token=TOKEN, granted_types=frozenset({ConsentType.DATA_PROCESSING})
-        )
+        assert await service.complete_parent_consent(token=TOKEN, granted_types=LEARNING_PERMISSION)
         assert await service.exercise_parent_right(
             token=TOKEN, request_type=ParentRightType.WITHDRAW_CONSENT, reason=None
         )

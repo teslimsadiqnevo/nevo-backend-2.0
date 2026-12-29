@@ -61,14 +61,13 @@ from nevo.domain.accounts.age_bands import band_for_age
 from nevo.domain.accounts.vocabulary import (
     AuthMethod,
     ConsentStatus,
-    ConsentType,
     InvitableRole,
     UserRole,
     UserStatus,
 )
 from nevo.domain.consent.entities import ConsentActor, ParentAccount
 from nevo.domain.consent.vocabulary import (
-    REQUIRED_LEARNING_CONSENT,
+    LEARNING_PERMISSION,
     ParentContactMethod,
     ParentRightType,
 )
@@ -1657,7 +1656,7 @@ async def accept_join(
                         parent_name="Parent or guardian",
                         parent_contact=record.parent_contact,
                         contact_method=method,
-                        consent_types=frozenset({ConsentType.DATA_PROCESSING}),
+                        consent_types=LEARNING_PERMISSION,
                     )
                     consent_status = ConsentStatus.PENDING
                     record.consent_request_status = ConsentStatus.PENDING.value
@@ -1852,7 +1851,7 @@ async def exercise_parent_right(
             detail={
                 "code": error.code,
                 "message": error.public_message,
-                "consentTypes": [REQUIRED_LEARNING_CONSENT.value],
+                "consentTypes": sorted(kind.value for kind in LEARNING_PERMISSION),
             },
         ) from error
     if outcome is None:

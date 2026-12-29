@@ -28,7 +28,7 @@ from nevo.db.models.account import ConsentRecord, User
 from nevo.db.models.consent import ConsentWithdrawLink, ParentLink
 from nevo.db.models.product import ParentDataRequest
 from nevo.domain.accounts.vocabulary import ConsentStatus, ConsentType, UserStatus
-from nevo.domain.consent.vocabulary import REQUIRED_LEARNING_CONSENT, ParentRightType
+from nevo.domain.consent.vocabulary import LEARNING_PERMISSION, ParentRightType, whole_permission
 
 #: Lydia, 4 Dec: thirty days, the consent link's own life, so the system has
 #: one number rather than two. It also covers a parent who chose "Maybe
@@ -143,7 +143,7 @@ async def read_withdraw_link(
         consent_type=record.consent_type,
         student_id=record.subject_user_id,
         student_first_name=student.first_name if student else None,
-        stops_access=record.consent_type is REQUIRED_LEARNING_CONSENT,
+        stops_access=record.consent_type in LEARNING_PERMISSION,
         state=state,
         expires_at=link.expires_at,
         used_at=link.used_at,
@@ -158,7 +158,7 @@ async def use_withdraw_link(
     reason: str | None,
     now: datetime,
 ) -> WithdrawLinkUse | WithdrawLinkView | None:
-    """Withdraw the one consent this link names, once.
+    """Withdraw the consent this link names, once: all of the permission.
 
     None for an unknown link. The view alone, unchanged, when the link is not
     usable (used, expired, or the consent was already withdrawn), so the
@@ -178,10 +178,21 @@ async def use_withdraw_link(
         # account; a link without one is not a link we issued.
         return None
 
-    record.status = ConsentStatus.WITHDRAWN
-    record.last_actor_user_id = parent_id
-    record.last_changed_at = now
-    record.last_channel = "withdraw_link"
+    for held in await session.scalars(
+        select(ConsentRecord)
+        .where(
+            ConsentRecord.subject_user_id == record.subject_user_id,
+            ConsentRecord.consent_type.in_(whole_permission({record.consent_type})),
+            # What was agreed to is what is taken back: a half never answered
+            # stays unanswered.
+            ConsentRecord.status == ConsentStatus.CONFIRMED,
+        )
+        .with_for_update()
+    ):
+        held.status = ConsentStatus.WITHDRAWN
+        held.last_actor_user_id = parent_id
+        held.last_changed_at = now
+        held.last_channel = "withdraw_link"
     if view.stops_access:
         student = await session.get(User, record.subject_user_id)
         if student is not None:

@@ -76,7 +76,6 @@ def test_empty_sources_are_not_verified_fulfilment_or_actual_transfers():
     assert route(body, "rights")["verifiedFulfilment"] is None
     assert route(body, "rights")["deletionRequests"] is None
     assert body["consent"]["actualTransferEvents"] is None
-    assert body["consent"]["automaticCrossBorderRequestEnabled"] is False
     assert body["incidentRegister"]["records"] is None
 
 

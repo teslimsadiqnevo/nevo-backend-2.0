@@ -8,7 +8,8 @@ her ruling and the date, and build it.
 |---|-----|--------------|---------------|-------|
 | 5 | Share feedback, teacher lines | Six messages teachers read end "use Share feedback in the sidebar" (a lesson that could not be prepared, a picture or file held back by the safety check). Under the 19 Dec rule a line names the control and its screen, but in the teacher app Share feedback is on every screen. Should they end "use Share feedback" alone, or name somewhere specific? | Words a teacher reads, and her rule. | 19 Dec |
 | 10 | Handover 9 | Of the failures that reach nobody (error screens, pictures/narration not made, safety holds, Ask Nevo down, card payment failed, notification email undelivered), should any email support so its line may say so? | Which failures we promise to act on. | 19 Dec |
-| 35 | The email to a guardian when their child on /me may be at risk | It is sent when Ask Nevo stops something the child typed. The words are proposed on the branch `guardian-safeguarding`. Nevo cannot tell when the worry is about home, and then the parent told may be the person it is about. Are these the words, and is a guardian still told when the check names abuse or grooming? | A child's safety, and who learns of it. | 28 Dec |
+| 37 | The help lines, for an adult on /me | "These people listen to children and they are free to call" does not fit an adult. Proposed for them: "These people are free to call." The rest is hers unchanged. | Words somebody in danger reads. | 29 Dec |
+| 38 | The parent's email when a child may hurt themselves | It uses the general worry email: "may be worried or unsafe". Is that enough, or should it say more plainly that it matters today? | What a parent is told about their child's life. | 29 Dec |
 
 
 
@@ -16,6 +17,7 @@ her ruling and the date, and build it.
 
 | # | Ask | Ruling | Date |
 |---|-----|--------|------|
+| 35 | A child on /me who may be at risk | General worry: the parent, in her words. Possible harm: never the parent; the child sees who to call. Wanting to die or to hurt themselves is a third case: the parent is told, the child sees SURPIN and Safe Place at once, and it is recorded for review. The numbers are shown everywhere, schools and adults included, beside the human suggestion. What the child wrote is kept apart from the main database for twelve months, openable only by the named reviewers, every opening logged. She and Teslim are the reviewers, told by push and email, and again until one opens it after 24 hours. Nothing goes live until both have rung every line. On the branch `guardian-safeguarding`. | 28, 29 Dec |
 | 34 | The one permission, the words | "This is one permission. It covers [name] using Nevo to study, and it covers her work being handled outside Nigeria." Then the handling words. Then: "If you do not agree, [name] cannot use Nevo." On the branch `single-parent-permission`, with "their work", since Nevo does not hold whether a child is a girl or a boy. | 28 Dec |
 | 33 | /me renewal, the words | Three emails, held word for word in `nevo.notifications.me_copy`. The screen is called Your Nevo month. The last one names the drop to the free three lessons a month: a renewal that fails is never a suspension. | 28 Dec |
 | 32 | A child at risk with nobody to tell | At a school with nobody in Learning Support, the founding admin. On /me, a learner of eighteen or over is told themselves; for one under eighteen, their parent or guardian. Nobody else, so there is no Nevo recipient. The guardian's email waits on her words. | 28 Dec |

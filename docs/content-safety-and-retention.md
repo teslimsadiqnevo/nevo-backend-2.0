@@ -15,6 +15,13 @@ Implementation date: 20 October 2026. Main branch only; the lesson-review redesi
 
 The reviewer uses the existing `AI_ANTHROPIC_API_KEY`, base URL, API version and default model. No additional vendor key is required. Safety calls add latency and token costs; usage is recorded in `content_safety_events`, separately from generation-call cost estimates.
 
+## A child on /me who may be at risk (29 December 2026, not live yet)
+
+- What the child typed is encrypted before it is written anywhere, held in the database only until it reaches a private storage bucket (normally within a minute), and deleted after 365 days. The database keeps the index, who opened it and when, and who was alerted.
+- Only the named reviewers can open it, each signed in by a code to their own email at `/safeguarding`. An opening is logged before the words are shown.
+- It outlives the child's account: a purge does not reach it, and nothing in the database links it to the account.
+- This covers /me only. A school's safeguarding entries hold no child's words and stay in the main database.
+
 ## Retention
 
 - Migration `20261020_0110` adds purpose-ended, due and purged timestamps. The default is 180 days after purpose cessation, earlier than six calendar months; shorter school windows are honoured and longer windows are capped for this calculation.

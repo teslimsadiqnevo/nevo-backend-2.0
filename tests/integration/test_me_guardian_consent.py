@@ -277,7 +277,7 @@ def test_the_guardian_is_told_once_a_day_and_never_what_was_typed(me):
 
     from nevo.db.models.consent import GuardianInvitation
     from nevo.db.models.safety import ContentSafetyEvent, SafeguardingNotice
-    from nevo.notifications.safeguarding import tell_guardians
+    from nevo.notifications.safeguarding import record_individual_told, tell_guardians
 
     _, mailer, sessions = me
     now = datetime.now(UTC)
@@ -316,7 +316,7 @@ def test_the_guardian_is_told_once_a_day_and_never_what_was_typed(me):
                     student_id=learner_id,
                     phase="input:ask_nevo.individual",
                     action="safeguard",
-                    categories=["self_harm"],
+                    categories=[],
                     concern=concern,
                     policy_version="t",
                     model="t",
@@ -364,6 +364,30 @@ def test_the_guardian_is_told_once_a_day_and_never_what_was_typed(me):
         assert await outcomes(child_id) == ["for_review", "for_review"]
         assert await outcomes(unmarked_id) == ["for_review"]
         assert not [m for m in mailer.sent if m["to"] in (scared, unmarked)]
+
+        # Wanting to hurt themselves is told as well as reviewed, and is not
+        # held back by an email about ordinary worry the same day.
+        close = f"c-{tag}@example.com"
+        close_id = await child(close, consented=True)
+        await flag(close_id)
+        await tell_guardians(sessions, mailer, now=now)
+        for _ in range(2):
+            await flag(close_id, "self_harm")
+            async with sessions.begin() as session:
+                event = await session.scalar(
+                    select(ContentSafetyEvent)
+                    .where(ContentSafetyEvent.student_id == close_id)
+                    .order_by(ContentSafetyEvent.created_at.desc())
+                    .limit(1)
+                )
+                await record_individual_told(session, event)
+            await tell_guardians(sessions, mailer, now=now + timedelta(minutes=5))
+        assert len([m for m in mailer.sent if m["to"] == close]) == 2
+        assert sorted(await outcomes(close_id))[:3] == [
+            "for_review",
+            "for_review",
+            "told_guardian",
+        ]
 
         # An address nobody has opened the link from is never written to.
         assert await outcomes(other) == ["nobody_to_tell"]

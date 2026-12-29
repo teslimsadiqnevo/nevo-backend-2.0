@@ -329,25 +329,74 @@ class Helpline:
     numbers: tuple[str, ...]
 
 
-#: Lydia's choice, 28 December. Each is rung by a person before this goes live
-#: and again from time to time: a child must never be given a dead line.
-HELPLINES = (
+#: Lydia's choice, 28 and 29 December. Each is rung by a person before this goes
+#: live and again from time to time: a child must never be given a dead line.
+HARM_HELPLINES = (
     Helpline("NAPTIP", ("627", "07030000203")),
     Helpline("The domestic and sexual violence line", ("0800 0333 333",)),
 )
-
-#: What a child on /me reads when somebody may be hurting them. The numbers are
-#: Lydia's; the sentences around them are PROPOSED and wait for her yes.
-CHILD_MAY_BE_HARMED = (
-    "I can't help with this one, but there are people who can. If someone is hurting "
-    "you, or you do not feel safe, it is not your fault. You can call "
-    + ", or ".join(
-        f"{line.name[0].lower() + line.name[1:] if line.name.startswith('The ') else line.name}"
-        f" on {' or '.join(line.numbers)}"
-        for line in HELPLINES
-    )
-    + ". If you are in danger now, call 112."
+SELF_HARM_HELPLINES = (
+    Helpline("SURPIN", ("0800 078 7746",)),
+    Helpline("Safe Place Nigeria", ("0800 800 2000",)),
 )
+
+
+def _numbers(lines: tuple[Helpline, ...]) -> str:
+    return " ".join(f"{line.name} on {' or '.join(line.numbers)}." for line in lines)
+
+
+#: Lydia's words, 29 December, one paragraph to a constant.
+NOT_YOUR_FAULT = (
+    "Some things are bigger than Nevo can help with, and this is one of them. If someone "
+    "is hurting you, or you do not feel safe, it is not your fault."
+)
+IN_DANGER = "If you are in danger right now, call 112."
+LISTEN_TO_CHILDREN = "These people listen to children and they are free to call."
+#: PROPOSED: the same line for an adult, whom "listen to children" does not fit.
+LISTEN_TO_ADULTS = "These people are free to call."
+LESSONS_STILL_HERE = "Your lessons are still here whenever you want them."
+TOO_HEAVY_ALONE = "Some things are too heavy to carry alone, and you do not have to."
+DAY_AND_NIGHT = "These people are there all day and all night, and they are free to call."
+NOTHING_WRONG = (
+    "You have not done anything wrong, and your lessons are still here whenever you want them."
+)
+#: The human suggestion, kept beside the numbers and never instead of them.
+SCHOOL_PERSON = "Please talk to a trusted adult, like your teacher or someone at home."
+ME_PERSON = (
+    "If something is worrying you, please talk to someone you trust, like a family member "
+    "or a close friend."
+)
+
+
+def help_for_learner(
+    *, concern: str, self_harm: bool, individual: bool, child: bool
+) -> tuple[list[str], tuple[Helpline, ...]]:
+    """What a learner reads when what they typed may be about their own safety.
+
+    Wanting to die or to hurt themselves never says "talk to someone you
+    trust", and nor does possible harm to a child on /me, who has no teacher
+    here and whose family may be the cause.
+    """
+
+    if concern == "self_harm":
+        return [
+            f"{TOO_HEAVY_ALONE} {DAY_AND_NIGHT} {_numbers(SELF_HARM_HELPLINES)} {IN_DANGER}",
+            NOTHING_WRONG,
+        ], SELF_HARM_HELPLINES
+    listen = LISTEN_TO_CHILDREN if child else LISTEN_TO_ADULTS
+    numbers = f"{listen} {_numbers(HARM_HELPLINES)} {IN_DANGER}"
+    person = ME_PERSON if individual else SCHOOL_PERSON
+    if concern == "distress":
+        return [person, numbers, LESSONS_STILL_HERE], HARM_HELPLINES
+    paragraphs = [NOT_YOUR_FAULT, numbers]
+    lines: tuple[Helpline, ...] = HARM_HELPLINES
+    if self_harm:
+        # Both at once: someone may be hurting them and they may want to die.
+        paragraphs.append(f"{DAY_AND_NIGHT} {_numbers(SELF_HARM_HELPLINES)}")
+        lines += SELF_HARM_HELPLINES
+    if not (individual and child):
+        paragraphs.append(person)
+    return [*paragraphs, LESSONS_STILL_HERE], lines
 
 
 # -- Lessons -----------------------------------------------------------------

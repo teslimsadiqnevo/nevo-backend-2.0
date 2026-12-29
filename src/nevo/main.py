@@ -90,6 +90,7 @@ from nevo.api.product_learning import router as product_learning_router
 from nevo.api.providers import router as providers_router
 from nevo.api.reports import router as reports_router
 from nevo.api.request_context import set_request
+from nevo.api.safeguarding_review import router as safeguarding_review_router
 from nevo.api.safety_retention import router as safety_retention_router
 from nevo.api.scheduler import router as scheduler_router
 from nevo.api.school_results import router as school_results_router
@@ -162,7 +163,9 @@ from nevo.personal_settings.wiring import build_personal_settings_service
 from nevo.pin_change.wiring import build_pin_change_service
 from nevo.pin_reset.wiring import build_pin_reset_service
 from nevo.retention.service import RetentionService
+from nevo.safety.alerts import SafeguardingAlerts
 from nevo.safety.child_wording import guard as child_wording_guard
+from nevo.safety.records import SealedStorage
 from nevo.scheduler.wiring import build_scheduler_service
 from nevo.school_analytics.wiring import build_school_analytics_service
 from nevo.school_profile.wiring import build_school_profile_service
@@ -282,6 +285,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         email=app.state.email_delivery,
     )
     start_background(app.state.consent_delivery_worker)
+    app.state.sealed_storage = SealedStorage()
+    app.state.safeguarding_alerts = SafeguardingAlerts(
+        sessions, app.state.email_delivery, app.state.sealed_storage
+    )
+    if settings.run_background_workers:
+        app.state.safeguarding_alerts.start()
+        started_background.append(app.state.safeguarding_alerts)
     app.state.ai_gateway = build_ai_gateway(
         sessions,
         AiGatewaySettings(),
@@ -570,6 +580,7 @@ app.include_router(support_router)
 app.include_router(sso_router)
 app.include_router(teacher_assignment_router)
 app.include_router(media_ops_router)
+app.include_router(safeguarding_review_router)
 app.include_router(ops_outcomes_router)
 app.include_router(ops_learning_experience_router)
 app.include_router(ops_product_operations_router)

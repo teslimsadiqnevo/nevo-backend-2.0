@@ -99,6 +99,14 @@ from nevo.db.models.product import (
 )
 from nevo.db.models.retention import LearnerPurgeReceipt
 from nevo.db.models.review_evidence import ConceptReviewEvidence
+from nevo.db.models.safeguarding_record import (
+    SafeguardingAlert,
+    SafeguardingDevice,
+    SafeguardingOpening,
+    SafeguardingRecord,
+    SafeguardingReviewer,
+    SafeguardingSignIn,
+)
 from nevo.db.models.safety import ContentSafetyEvent, SafeguardingNotice, SafetyReviewAccess
 from nevo.db.models.scheduled_job import ScheduledJobRun
 from nevo.db.models.school_logo import SchoolLogo
@@ -206,7 +214,13 @@ __all__ = [
     "ProbeResponse",
     "RosterSyncIssue",
     "RosterSyncRun",
+    "SafeguardingAlert",
+    "SafeguardingDevice",
     "SafeguardingNotice",
+    "SafeguardingOpening",
+    "SafeguardingRecord",
+    "SafeguardingReviewer",
+    "SafeguardingSignIn",
     "SafetyReviewAccess",
     "ScaffoldProblemLog",
     "ScheduledClassMove",

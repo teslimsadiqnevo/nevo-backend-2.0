@@ -197,13 +197,21 @@ def public_ai_error(
             from nevo.notifications import me_copy
 
             detail["message"] = me_copy.ME_TRUSTED_ADULT_LINE
-            if child and error.concern == "harm":
-                # Lydia, 28 December: the adult they trust may be the problem,
-                # so a child is given people to call instead.
-                detail["message"] = me_copy.CHILD_MAY_BE_HARMED
-                detail["helplines"] = [
-                    {"name": line.name, "numbers": list(line.numbers)} for line in me_copy.HELPLINES
-                ]
+        if error.concern is not None:
+            # Lydia, 29 December: the numbers are shown everywhere, because the
+            # adult they would talk to may be the problem.
+            from nevo.notifications import me_copy
+
+            paragraphs, lines = me_copy.help_for_learner(
+                concern=error.concern,
+                self_harm="self_harm" in error.categories,
+                individual=individual,
+                child=child or not individual,
+            )
+            detail["message"] = "\n\n".join(paragraphs)
+            detail["helplines"] = [
+                {"name": line.name, "numbers": list(line.numbers)} for line in lines
+            ]
     if isinstance(error, SafetyBlocked) and audience == "teacher":
         # Which of Lydia's two lines applies. She has one for a block that
         # names someone and one for everything else, and the 403 carried no

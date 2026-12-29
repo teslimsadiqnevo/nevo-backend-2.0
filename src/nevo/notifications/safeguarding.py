@@ -15,8 +15,10 @@ Learning Support the founding admin is told, and Learning Support as well once
 somebody holds it. On /me a learner of eighteen or over is told themselves, by
 the line Ask Nevo answers them with. For a learner under eighteen it depends
 on what the check saw. General worry goes to the guardian who gave consent,
-never with what was typed. Possible abuse, grooming or danger at home never
-does: the child is shown who to call, and it is recorded for Lydia to review.
+never with what was typed. So does wanting to die or to hurt themselves, which
+is recorded for review as well (29 December). Possible abuse, grooming or
+danger at home never does: the child is shown who to call, and it is recorded
+for the named reviewers (nevo.safety.records).
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -204,11 +206,27 @@ async def _for_review(session: AsyncSession, event: ContentSafetyEvent) -> None:
         session.add(SafeguardingNotice(event_id=event.id, outcome="for_review"))
 
 
+async def has_written_of_harm(session: AsyncSession, learner_id: UUID) -> bool:
+    """Once a child has, no parent is told of anything they write."""
+
+    return (
+        await session.scalar(
+            select(ContentSafetyEvent.id)
+            .where(
+                ContentSafetyEvent.student_id == learner_id,
+                ContentSafetyEvent.concern == "harm",
+            )
+            .limit(1)
+        )
+        is not None
+    )
+
+
 async def record_individual_told(session: AsyncSession, event: ContentSafetyEvent) -> int:
     """An adult on /me is told by the answer itself; keep the record that they were.
 
-    A child who may be being harmed is recorded for review. General worry waits
-    for tell_guardians.
+    A child who may be being harmed, or may hurt themselves, is recorded for
+    review. Worry and self-harm wait for tell_guardians.
     """
 
     from nevo.consent.guardian import is_minor
@@ -219,7 +237,7 @@ async def record_individual_told(session: AsyncSession, event: ContentSafetyEven
     if learner is None or learner.date_of_birth is None:
         return 0
     if is_minor(learner):
-        if event.concern != "distress":
+        if event.concern != "distress" or await has_written_of_harm(session, learner.id):
             await _for_review(session, event)
         return 0
     recorded = await session.scalar(
@@ -303,6 +321,11 @@ async def tell_guardians(
     told_already = select(SafeguardingNotice.id).where(
         SafeguardingNotice.event_id == ContentSafetyEvent.id,
         SafeguardingNotice.outcome != "nobody_to_tell",
+        # Reviewed and told to the parent: the first does not settle the second.
+        or_(
+            SafeguardingNotice.outcome != "for_review",
+            ContentSafetyEvent.concern.is_distinct_from("self_harm"),
+        ),
     )
     waiting: dict[UUID, list[ContentSafetyEvent]] = defaultdict(list)
     async with sessions() as session:
@@ -340,16 +363,13 @@ async def _tell_guardian(
     events: list[ContentSafetyEvent],
     now: datetime,
 ) -> int:
-    may_be_harmed = await session.scalar(
-        select(ContentSafetyEvent.id)
-        .where(ContentSafetyEvent.student_id == learner.id, ContentSafetyEvent.concern == "harm")
-        .limit(1)
-    )
-    if may_be_harmed is not None or any(event.concern != "distress" for event in events):
+    if await has_written_of_harm(session, learner.id) or any(
+        event.concern not in {"distress", "self_harm"} for event in events
+    ):
         for event in events:
             await _for_review(session, event)
         return 0
-    latest = await session.scalar(
+    earlier = (
         select(func.max(SafeguardingNotice.created_at))
         .join(ContentSafetyEvent, ContentSafetyEvent.id == SafeguardingNotice.event_id)
         .where(
@@ -357,6 +377,10 @@ async def _tell_guardian(
             SafeguardingNotice.outcome == "told_guardian",
         )
     )
+    if any(event.concern == "self_harm" for event in events):
+        # An email about ordinary worry this morning must not hold this one back.
+        earlier = earlier.where(ContentSafetyEvent.concern == "self_harm")
+    latest = await session.scalar(earlier)
     if latest is not None and latest + GUARDIAN_INTERVAL > now:
         return 0
     # The address whose link was opened, so never one that was only typed.

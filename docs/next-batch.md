@@ -9,10 +9,31 @@ with its commit when it ships.
 | Practice for every section | `nevo.content_parsing.practice`: up to one execution and one scenario item per section, written after the lesson is ready and kept only if a second model call reaches the same answer blind. Routes in `nevo.api.practice`. | Live on the server, waiting for screens | Lydia's breakdown, 23 Dec. In a school items wait for a teacher (`/practice/review`, `/practice/approve`). Not done: labelling a diagram (pictures do not record where parts are). Older lessons: `scripts/backfill_practice.py`. A lesson's own activities are not offered as Practice (Lydia, 24 Dec); they are still sent as `interactiveVariant`, and their words stay in the section text. |
 | S187: the waitlist's opening-day email | Send by hand on nevo-backend-eu, once Lydia says so and the product is confirmed up: `python -m nevo.me.waitlist_opening` counts, `--send` sends. Nothing sends it by itself. Before sending, give Lydia the final count and who is left out for having an account, and wait for a yes. | Planned Mon 4 Jan 2027, 18:00 Lagos | Resend was on its free plan on 26 Dec: 100 emails a day, sign-up codes included. Upgrade before the day. |
 | One parent permission (L241) | A parent gives data processing and handling outside Nigeria together, or neither, and the child is held until they do. Built on the branch `single-parent-permission`. | With Yinka's parent page, which must ask both and say what a no means before it can go live | Lydia, 28 Dec. |
-| A guardian told when their child on /me may be at risk | Built on the branch `guardian-safeguarding`; the words are question 35. Entries from 28 Dec on are sent when it goes live. | Before under-18s use Ask Nevo on /me in numbers | Lydia, 28 Dec. |
+| A child who may be at risk: who is told, what they see, and the review | Built on the branch `guardian-safeguarding`, held. See "Before the safeguarding branch goes live" below. | Before under-18s use Ask Nevo on /me in numbers | Lydia, 28 and 29 Dec. |
 | Paystack to live | Not before the /me checkout shows the price, the VAT, the total and that the month renews until cancelled, and the plan page can cancel it. | Before opening day | Lydia, 28 Dec. |
 | A school's renewal | See the answer to question 30. | After January | Lydia, 28 Dec. |
 | S199: consents given on the older words | A yes to handling outside Nigeria is stored as `1.0` since v153 (27 Dec 2026, 09:22 UTC). The school parent page has shown the new words since 27 Dec, and no yes was stored as `1.0` before it did. The /me guardian page (`/guardian/*`) still asks in older words. When it changes, set `consent_records.notice_version` back to `2026-09-v1` where `consent_type` is `cross_border_transfer`, `notice_version` is `1.0`, `last_channel` is `guardian_link` and `confirmed_at` is before that release. Count first, then change exactly that many. | When Yinka says the guardian page has the new words | Yinka, 27 Dec. |
+
+## Before the safeguarding branch goes live
+
+1. Lydia and Teslim each ring every line and write down what answers, the
+   hours, and whether they will speak to a child: 627 and 07030000203
+   (NAPTIP), 0800 0333 333 (and whether it helps outside Lagos), 0800 078 7746
+   (SURPIN), 0800 800 2000 (Safe Place Nigeria), 0800 800 8001 (Cece Yara). A
+   dead line comes out of `me_copy`; Cece Yara goes in only if it answers and
+   takes calls from children.
+2. Merge main in, and point migration 0208 at 0207 if that merged first.
+3. Straight after the deploy, add both reviewers. Until then an entry is kept
+   and logged as having nobody to tell:
+   `python -m nevo.safety.reviewers add "Name" address`.
+4. Each reviewer signs in at https://api.nevolearning.com/safeguarding and turns
+   notifications on. On an iPhone, first Share, then Add to Home Screen.
+5. Try one made-up entry from a test learner end to end: both emails, both
+   phones, the bucket `safeguarding-records` made and private, the opening
+   logged. A push has only been tried as far as Google accepting it.
+
+Changing `AUTH_SESSION_PEPPER` makes the sealed records unreadable, signs
+reviewers out and stops their notifications until they turn them on again.
 
 ## Done
 

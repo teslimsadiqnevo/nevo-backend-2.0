@@ -22,6 +22,7 @@ from nevo.domain.ask_nevo.entities import (
 )
 from nevo.domain.ask_nevo.vocabulary import AskNevoQuestionCategory, AskNevoRole
 from nevo.ops.background import spawn
+from nevo.safety.records import typed_words
 
 CANNOT_HELP_MARKER = "[[CANNOT_HELP]]"
 
@@ -210,6 +211,9 @@ class AskNevoService:
             # Checked before the context is built, so a person who has used
             # their day does not wait on work whose answer is already no.
             raise AskNevoDailyLimitError(allowance)
+        if request.individual:
+            # The words as typed, for the sealed safeguarding record alone.
+            typed_words.set(request.question)
         category = classify_question(request.question)
         context = await self._repository.build_context(
             actor_user_id=actor_user_id,

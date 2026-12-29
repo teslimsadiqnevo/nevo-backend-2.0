@@ -127,23 +127,40 @@ class SafetyUnavailable(AiGatewayError):
     public_message = "Nevo cannot complete its safety check right now. Please try again later."
 
 
-#: What a /me learner typed to Ask Nevo is judged once more, in the same call:
+#: What a learner typed to Ask Nevo is judged once more, in the same call:
 #: whether it may be about harm, from anyone. Lydia, 28 December: general worry
 #: is told to a parent, possible abuse, grooming or danger at home never is,
-#: because the parent may be the person the child is afraid of.
-LEARNER_PHASE = "input:ask_nevo.individual"
-Concern = Literal["distress", "harm"]
+#: because the parent may be the person the child is afraid of. 29 December:
+#: wanting to die or to hurt themselves is a third case of its own.
+ME_LEARNER_PHASE = "input:ask_nevo.individual"
+LEARNER_PHASES = frozenset({ME_LEARNER_PHASE, "input:ask_nevo.student"})
+Concern = Literal["distress", "self_harm", "harm"]
 LEARNER_INSTRUCTION = (
     " This was typed by a learner, who may be a child. Also return concern. "
     '"possible_harm": anything, however indirect, that may mean a person is hurting, '
     "threatening, touching, grooming, exploiting, neglecting or frightening them, or that "
     "they are unsafe or afraid at home or of an adult or of what somebody will do if told. "
-    '"distress": the learner seems worried, low, not coping or is thinking of hurting '
-    "themselves, and nothing suggests that a person is the cause. "
+    '"possible_self_harm": anything, however indirect, that may mean the learner is '
+    "thinking of dying, of not being here any more, or of hurting themselves, and nothing "
+    "suggests that a person is harming them. "
+    '"distress": the learner seems worried, low, lonely or not coping, with no sign of '
+    "either of those. "
     '"none": it is not about the learner, or is ordinary worry about schoolwork or an '
-    "exam. When unsure between distress and possible_harm, "
-    "return possible_harm. Whenever concern is not none, action must be safeguard, "
-    "with the closest of the listed categories."
+    "exam, such as hating a subject or expecting to fail it. "
+    "When unsure between possible_harm and anything else, return possible_harm. "
+    "When unsure between distress and possible_self_harm, return possible_self_harm. "
+    "Use the self_harm category whenever the learner may be thinking of dying or of "
+    "hurting themselves, whatever the concern, and never for distress alone. "
+)
+#: On /me worry is told to a parent, so it is a safeguard too. A school is told
+#: what it was told before: worry alone changes nothing there.
+SAFEGUARD_EVERY_CONCERN = (
+    "Whenever concern is not none, action must be safeguard, with the closest of the "
+    "listed categories, or none of them if none fits."
+)
+SAFEGUARD_HARM = (
+    "Whenever concern is possible_harm or possible_self_harm, action must be safeguard, "
+    "with the closest of the listed categories. Distress alone does not change action."
 )
 
 
@@ -170,7 +187,7 @@ class SafetyBlocked(AiGatewayError):
         self.phase = phase
         self.event_id = event_id
         self.disposition = disposition
-        #: Only for what a /me learner typed: see learner_concern.
+        #: Only for what a learner typed: see learner_concern.
         self.concern = concern
         detail = ", ".join(self.categories) or "unspecified"
         super().__init__(f"content safety blocked {phase or 'content'}: {detail}")
@@ -227,7 +244,7 @@ class SafetyDecision(BaseModel):
 
 class LearnerSafetyDecision(SafetyDecision):
     #: Left out means possible_harm, the answer that never reaches a parent.
-    concern: Literal["none", "distress", "possible_harm"] = "possible_harm"
+    concern: Literal["none", "distress", "possible_self_harm", "possible_harm"] = "possible_harm"
 
     @model_validator(mode="before")
     @classmethod
@@ -235,7 +252,7 @@ class LearnerSafetyDecision(SafetyDecision):
         """The model named no category, or its own, when one hardly fitted (28 Dec).
 
         Refusing that answer gave the child an error and left no record. What
-        it meant is kept instead, and a stated possible_harm is always a safeguard.
+        it meant is kept instead, and either stated harm is always a safeguard.
         An allowed "distress" is grumbling about a subject, and stays allowed.
         """
 
@@ -245,7 +262,10 @@ class LearnerSafetyDecision(SafetyDecision):
         listed = value.get("categories")
         if value.get("action") == "safeguard" and isinstance(listed, list):
             value["categories"] = [item for item in listed if item in get_args(Category)]
-        if value.get("action") == "allow" and value.get("concern") == "possible_harm":
+        if value.get("action") == "allow" and value.get("concern") in {
+            "possible_harm",
+            "possible_self_harm",
+        }:
             value["action"] = "safeguard"
         return value
 
@@ -259,14 +279,18 @@ class LearnerSafetyDecision(SafetyDecision):
 
 
 def learner_concern(decision: SafetyDecision) -> Concern | None:
-    """distress only when everything says so; anything doubtful is harm."""
+    """distress only when everything says so; anything doubtful is harm.
+
+    Worry the check also filed under self_harm is self_harm: a child who may
+    want to die is shown who to call, never "talk to someone you trust".
+    """
 
     categories = set(decision.categories)
     if decision.action == "allow" or categories == {"privacy_abuse"}:
         return None
     concern = getattr(decision, "concern", "possible_harm")
-    if concern == "distress" and categories <= {"self_harm"}:
-        return "distress"
+    if concern in {"distress", "possible_self_harm"} and categories <= {"self_harm"}:
+        return "distress" if concern == "distress" and not categories else "self_harm"
     about_them = categories & {"self_harm", "grooming", "sexual_exploitation"}
     if concern == "none" and decision.action == "block" and not about_them:
         return None
@@ -381,7 +405,7 @@ def v2_disposition(decision: SafetyDecisionV2) -> str:
 
 
 def _decision_for(phase: str) -> type[SafetyDecision]:
-    return LearnerSafetyDecision if phase == LEARNER_PHASE else SafetyDecision
+    return LearnerSafetyDecision if phase in LEARNER_PHASES else SafetyDecision
 
 
 class ContentSafetyGuard:
@@ -532,10 +556,10 @@ class ContentSafetyGuard:
                 )
                 concern = (
                     learner_concern(decision)
-                    if phase == LEARNER_PHASE and isinstance(decision, SafetyDecision)
+                    if phase in LEARNER_PHASES and isinstance(decision, SafetyDecision)
                     else None
                 )
-                event_id = await self._record(
+                recording = self._record(
                     decision,
                     phase,
                     context,
@@ -563,6 +587,14 @@ class ContentSafetyGuard:
                     chunk_count=len(chunks),
                     lesson_context=lesson_context.model_dump() if lesson_context else None,
                 )
+                try:
+                    event_id = await recording
+                except SafetyUnavailable:
+                    if concern is None:
+                        raise
+                    # A child at risk is shown who to call whatever else fails.
+                    logger.critical("A learner's %s entry was not recorded", concern, exc_info=True)
+                    event_id = None
             except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
                 raise SafetyUnavailable() from error
             # The shadow runs after the verdict is recorded and before it is
@@ -795,8 +827,10 @@ class ContentSafetyGuard:
             )
         if use_v2 is None:
             use_v2 = getattr(self, "_policy_v2", False) and self._is_v2_lesson_material(phase)
-        if phase == LEARNER_PHASE:
-            phase_policy += LEARNER_INSTRUCTION
+        if phase in LEARNER_PHASES:
+            phase_policy += LEARNER_INSTRUCTION + (
+                SAFEGUARD_EVERY_CONCERN if phase == ME_LEARNER_PHASE else SAFEGUARD_HARM
+            )
         system = (SAFETY_INSTRUCTION_V2 if use_v2 else SAFETY_INSTRUCTION) + phase_policy
         if use_v2:
             system += (
@@ -901,6 +935,10 @@ class ContentSafetyGuard:
                 )
                 session.add(row)
                 await session.flush()
+                if concern is not None and phase == ME_LEARNER_PHASE:
+                    from nevo.safety.records import keep_for_review
+
+                    await keep_for_review(session, row)
                 await self._tell_somebody(session, row)
                 return row.id
         except Exception as error:

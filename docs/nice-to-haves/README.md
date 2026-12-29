@@ -80,8 +80,11 @@ gateway slots kept free for learners while uploads run (a987ef3).
 
 **What is left, from that plan:**
 
-- **Fix A** (declined on 16 Dec, still the biggest lever): the remaining
-  serial steps between the last part written and ready.
+- **Fix A** (declined on 16 Dec, still the biggest lever): hints, guided
+  questions and guided steps written after ready instead of with the lesson.
+  Declined because a check must have its hints from the moment the lesson is
+  ready. Proposed 29 Dec instead: write them in separate calls beside the
+  depth versions, still before ready.
 - **A faster writing model** (`AI_PARSE_MODEL`): Haiku 5.5 was quicker on
   three of four documents but left 3 of 16 parts unusable on 16 Dec. Worth
   trying again as models update; the switch is already there.

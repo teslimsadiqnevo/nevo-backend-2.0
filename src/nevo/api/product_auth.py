@@ -45,6 +45,7 @@ from nevo.auth.config import AuthSettings
 from nevo.auth.errors import AuthError, RateLimitExceededError
 from nevo.auth.parent_codes import ParentLoginCodes
 from nevo.auth.security import Argon2idCredentialHasher
+from nevo.compliance.documents import notice_version
 from nevo.consent.errors import ConsentBelongsToAnotherGuardianError, ConsentError
 from nevo.consent.service import ConsentService
 from nevo.db.models.account import (
@@ -1624,6 +1625,11 @@ async def accept_join(
         user.status = UserStatus.ACTIVE
     else:
         session.add(user)
+    if record.role == "teacher":
+        # The form cannot be sent without agreeing to the privacy policy and
+        # the acceptable use policy (S201).
+        user.terms_version = notice_version()
+        user.terms_accepted_at = datetime.now(UTC)
     await session.flush()
     if record.class_id and record.role == "student":
         session.add(StudentClassEnrollment(student_id=user.id, class_id=record.class_id))

@@ -228,6 +228,7 @@ def runtime(monkeypatch):
     hasher = build_credential_hasher(settings)
     app.state.auth_service = build_auth_service(sessions, settings, credential_hasher=hasher)
     monkeypatch.setattr("nevo.api.product_auth.credential_hasher", lambda: hasher)
+    monkeypatch.setattr("nevo.api.student_entry.protect_identifier", str)
     app.state.adaptation_engine_service = build_adaptation_engine_service(sessions, object())
     app.state.accommodation_inference_service = build_accommodation_inference_service(sessions)
     app.state.insights_service = build_insights_service(sessions)

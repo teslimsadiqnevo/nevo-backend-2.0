@@ -24,6 +24,7 @@ async def test_failed_entry_checks_never_admit_the_child(monkeypatch, stage):
     session = SimpleNamespace(scalar=scalar, rollback=AsyncMock())
     monkeypatch.setattr(student_entry, "_throttle", AsyncMock())
     monkeypatch.setattr(student_entry, "_record", AsyncMock())
+    monkeypatch.setattr(student_entry, "protect_identifier", str)
     if stage == "consent":
         monkeypatch.setattr(student_entry, "_consent_state", AsyncMock(side_effect=error))
     payload = student_entry.StudentEntryLookup(schoolCode="NV-E2E000", admissionNumber="E2E/PROBE")

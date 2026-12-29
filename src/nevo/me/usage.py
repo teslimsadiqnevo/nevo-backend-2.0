@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
 
@@ -124,12 +124,12 @@ async def allowance_period(
     if purchase is not None:
         tier = tiers.by_key(purchase.tier_key) or tiers.FREE
         # An active purchase always has its period; the calendar month only
-        # stands in for a row written without one.
-        return (
-            tier,
-            purchase.period_start or month_start,
-            purchase.period_end or month_end,
-        )
+        # stands in for a row written without one. A month whose renewal is
+        # still being tried runs on, against the same allowance (S204).
+        end = purchase.period_end or month_end
+        if end <= now:
+            end = now + timedelta(hours=1)
+        return (tier, purchase.period_start or month_start, end)
     return tiers.FREE, month_start, month_end
 
 

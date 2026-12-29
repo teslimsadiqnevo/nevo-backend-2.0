@@ -406,6 +406,13 @@ class SqlAlchemyBillingRepository:
             invoice_number=invoice.invoice_number,
             school_name=invoice.school_name_at_issue or school.name,
             address_lines=tuple(address_lines(invoice.billing_address_at_issue)),
+            purchase_order_number=(
+                school.purchase_order_number
+                if school.purchase_order_valid_until is None
+                or school.purchase_order_valid_until >= invoice.issued_at
+                else None
+            ),
+            tax_identification_number=school.tax_identification_number,
             issued_at=invoice.issued_at,
             due_at=invoice.due_at,
             amount=invoice.amount,

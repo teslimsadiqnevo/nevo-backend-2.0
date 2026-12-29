@@ -70,7 +70,19 @@ class RenewalView:
     tier: tiers.Tier
     card_brand: str | None
     card_last_four: str
-    stopped: Literal["cancelled", "card_declined"] | None
+    #: not_charged: three days passed without a charge being possible, so none
+    #: will be made.
+    stopped: Literal["cancelled", "card_declined", "not_charged"] | None
+    #: The card was refused for the month now due, and it will be tried again.
+    failed_at: datetime | None = None
+    #: When the card is next charged, while it is on.
+    next_charge_at: datetime | None = None
+
+
+def still_trying(renewal: MeRenewal, ends: datetime | None, now: datetime) -> bool:
+    """Whether the month that ended at ``ends`` may still be renewed."""
+
+    return renewal.on and ends is not None and ends > now - MAX_ATTEMPTS * RETRY_AFTER
 
 
 async def remember_card(
@@ -109,17 +121,67 @@ async def remember_card(
     renewal.declined_at = None
 
 
-async def renewal_for(session: AsyncSession, learner_id: UUID) -> RenewalView | None:
+async def month_being_renewed(
+    session: AsyncSession, learner_id: UUID, now: datetime
+) -> MePurchase | None:
+    """The month that has ended and may still be renewed.
+
+    A refused card never cuts a learner off: they keep their plan until the
+    last try has failed, which is when Lydia's last email says they are on the
+    free three (S204).
+    """
+
+    renewal = await session.get(MeRenewal, learner_id)
+    ends = await _paid_until(session, learner_id)
+    if renewal is None or ends is None or not still_trying(renewal, ends, now):
+        return None
+    return await session.scalar(
+        select(MePurchase)
+        .where(
+            MePurchase.learner_id == learner_id,
+            MePurchase.status == "success",
+            MePurchase.period_end == ends,
+        )
+        .limit(1)
+    )
+
+
+async def renewal_for(
+    session: AsyncSession, learner_id: UUID, now: datetime | None = None
+) -> RenewalView | None:
+    now = now or datetime.now(UTC)
     renewal = await session.get(MeRenewal, learner_id)
     if renewal is None:
         return None
-    stopped: Literal["cancelled", "card_declined"] | None = None
+    ends = await _paid_until(session, learner_id)
+    trying = still_trying(renewal, ends, now)
+    failed_at = next_charge_at = None
+    if trying and ends is not None:
+        last = await session.scalar(
+            select(MePurchase)
+            .where(
+                MePurchase.learner_id == learner_id,
+                MePurchase.reference.startswith(_reference(learner_id, ends, 0)[:-1]),
+            )
+            .order_by(MePurchase.created_at.desc())
+            .limit(1)
+        )
+        if last is None:
+            next_charge_at = ends - CHARGE_LEAD
+        elif last.status != "pending":
+            failed_at = last.created_at
+            next_charge_at = last.created_at + RETRY_AFTER
+    stopped: Literal["cancelled", "card_declined", "not_charged"] | None = None
     if renewal.cancelled_at is not None:
         stopped = "cancelled"
     elif renewal.declined_at is not None:
         stopped = "card_declined"
+    elif not trying:
+        stopped = "not_charged"
     return RenewalView(
-        on=renewal.on,
+        on=trying,
+        failed_at=failed_at,
+        next_charge_at=next_charge_at,
         tier=tiers.by_key(renewal.tier_key) or tiers.FREE,
         card_brand=renewal.card_brand,
         card_last_four=renewal.card_last_four,

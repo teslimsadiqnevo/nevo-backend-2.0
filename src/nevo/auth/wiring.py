@@ -19,6 +19,16 @@ def build_credential_hasher(settings: AuthSettings) -> Argon2idCredentialHasher:
     )
 
 
+def protect_identifier(value: str) -> str:
+    """The keyed digest every way in stores in place of an ID, email or address.
+
+    A plain hash of an internet address can be undone by trying them all.
+    """
+
+    pepper = AuthSettings().auth_session_pepper.get_secret_value()  # type: ignore[call-arg]
+    return HmacTokenService(pepper).protect_identifier(value)
+
+
 def build_auth_service(
     sessions: async_sessionmaker[AsyncSession],
     settings: AuthSettings,

@@ -81,7 +81,12 @@ class ScheduledJobRunner:
 
     async def run_job(self, job: ScheduledJob, *, force: bool = False) -> str | None:
         """Run one job if it is due and no other instance holds its lock."""
-        async with self._sessions() as session:
+        # One connection from the claim to the release. The lock belongs to the
+        # connection that took it, and a session hands its connection back at
+        # each commit, so the release could reach another one: the lock was
+        # then left held and the job skipped until that connection closed.
+        engine = self._sessions.kw["bind"]
+        async with engine.connect() as connection, self._sessions(bind=connection) as session:
             if not await self._claim(session, job, force=force):
                 return None
             try:

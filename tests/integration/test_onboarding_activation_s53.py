@@ -236,3 +236,31 @@ def test_a_resend_that_goes_takes_its_warning_off(me):
 
     assert asyncio.run(queue()) is True
     assert _call(app, "GET", "/api/v1/onboarding").json()["deliveryFailures"] == []
+
+
+def test_activation_keeps_what_paying_agreed_to(me):
+    """S201: the terms and the acceptable use policy, the version, the day and who."""
+
+    from sqlalchemy import select
+
+    from nevo.db.models.account import User
+    from nevo.db.models.product import SchoolAgreement
+
+    _, _, sessions = me
+    ids = _paid_school_awaiting_activation(sessions)
+    admin_id = ids[0] if isinstance(ids, tuple) else ids
+    response = _call(_client(sessions, admin_id), "POST", "/api/v1/onboarding/activate")
+    assert response.status_code == 200, response.text
+
+    async def kept():
+        async with sessions() as session:
+            admin = await session.get(User, admin_id)
+            return list(
+                await session.scalars(
+                    select(SchoolAgreement).where(SchoolAgreement.school_id == admin.school_id)
+                )
+            )
+
+    rows = asyncio.run(kept())
+    assert {row.document for row in rows} == {"school_terms", "acceptable_use"}
+    assert {row.accepted_by_user_id for row in rows} == {admin_id}

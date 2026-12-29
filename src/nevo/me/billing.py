@@ -107,11 +107,17 @@ async def active_purchases(
 async def current_purchase(
     session: AsyncSession, learner_id: UUID, now: datetime
 ) -> MePurchase | None:
-    """The paid month in force now: the highest tier among those active."""
+    """The paid month in force now: the highest tier among those active.
+
+    With none, the month that has just ended while its renewal may still go
+    through (S204).
+    """
+
+    from nevo.me.renewals import month_being_renewed
 
     active = await active_purchases(session, learner_id, now)
     if not active:
-        return None
+        return await month_being_renewed(session, learner_id, now)
     return max(
         active,
         key=lambda item: (tiers.by_key(item.tier_key) or tiers.FREE).lessons_per_month,

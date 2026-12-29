@@ -6,6 +6,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from nevo.compliance.documents import notice_version
 from nevo.db.models.account import School, User
 from nevo.db.models.auth import AuthSession
 from nevo.db.models.permission import (
@@ -252,6 +253,9 @@ class SqlAlchemyPermissionRepository:
             user.auth_method = AuthMethod.EMAIL_PASSWORD
             user.status = UserStatus.ACTIVE
             user.deactivated_at = None
+            # The form cannot be sent without agreeing to them (S201).
+            user.terms_version = notice_version()
+            user.terms_accepted_at = accepted_at
             invitation.accepted_at = accepted_at
             return AcceptedInvitation(
                 user_id=user.id,

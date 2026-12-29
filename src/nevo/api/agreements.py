@@ -25,7 +25,7 @@ from nevo.api.response_models import CamelResponse
 from nevo.compliance import documents
 from nevo.db.models.account import ConsentRecord, User
 from nevo.db.models.consent import ParentLink
-from nevo.db.models.product import DpaAcceptance
+from nevo.db.models.product import DpaAcceptance, SchoolAgreement
 from nevo.domain.accounts.vocabulary import ConsentStatus, ConsentType
 
 router = APIRouter(prefix="/api/v1", tags=["system"])
@@ -91,6 +91,12 @@ def _learner(user: User) -> list[AgreementRow]:
     ]
 
 
+def _name(user: User | None) -> str | None:
+    if user is None:
+        return None
+    return " ".join(part for part in (user.first_name, user.last_name) if part) or None
+
+
 async def _school(session: AsyncSession, school_id: UUID) -> list[AgreementRow]:
     found = (
         await session.execute(
@@ -102,18 +108,39 @@ async def _school(session: AsyncSession, school_id: UUID) -> list[AgreementRow]:
         )
     ).first()
     acceptance, admin = found if found else (None, None)
-    name = " ".join(part for part in (admin.first_name, admin.last_name) if part) if admin else ""
+    # Agreed to by paying, and kept when the school was activated (S201). Null
+    # for a school activated before 29 December 2026.
+    paid: dict[str, tuple[SchoolAgreement, User]] = {}
+    for agreement, payer in (
+        await session.execute(
+            select(SchoolAgreement, User)
+            .join(User, User.id == SchoolAgreement.accepted_by_user_id)
+            .where(SchoolAgreement.school_id == school_id)
+            .order_by(SchoolAgreement.accepted_at)
+        )
+    ).tuples():
+        paid[agreement.document] = (agreement, payer)
+
+    def by_paying(document: documents.LegalDocument) -> AgreementRow:
+        agreement, payer = paid.get(document.key, (None, None))
+        return _row(
+            document,
+            current=documents.notice_version(),
+            accepted=agreement.version if agreement else None,
+            accepted_at=agreement.accepted_at if agreement else None,
+            accepted_by_name=_name(payer),
+        )
+
     return [
-        # Setup records the data sharing agreement alone.
-        _row(documents.SCHOOL_TERMS, current=documents.notice_version()),
+        by_paying(documents.SCHOOL_TERMS),
         _row(
             documents.DATA_SHARING,
             current=documents.DATA_SHARING_VERSION,
             accepted=acceptance.version if acceptance else None,
             accepted_at=acceptance.accepted_at if acceptance else None,
-            accepted_by_name=name or None,
+            accepted_by_name=_name(admin),
         ),
-        _row(documents.ACCEPTABLE_USE, current=documents.notice_version()),
+        by_paying(documents.ACCEPTABLE_USE),
     ]
 
 

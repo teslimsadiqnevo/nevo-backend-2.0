@@ -1,6 +1,7 @@
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import ScalarSelect, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.db.models.account import Class, User
@@ -116,23 +117,25 @@ class SqlAlchemyTeacherDirectoryRepository:
         search: str | None,
     ) -> list[TeacherSummary]:
         async with self._sessions() as session:
-            query = (
-                select(
-                    User,
-                    func.count(func.distinct(TeacherClassAssignment.class_id)),
-                    func.max(AuthSession.last_seen_at),
-                )
-                .outerjoin(
-                    TeacherClassAssignment,
-                    (TeacherClassAssignment.teacher_id == User.id)
-                    & (TeacherClassAssignment.removed_at.is_(None)),
-                )
-                .outerjoin(AuthSession, AuthSession.user_id == User.id)
+            # Each counted on its own. Joined, every session a teacher has had
+            # was multiplied by every class they hold and then sorted: 5.7 s on
+            # the live database (S210).
+            classes: ScalarSelect[int] = (
+                select(func.count(func.distinct(TeacherClassAssignment.class_id)))
                 .where(
-                    User.school_id == school_id,
-                    User.role == UserRole.TEACHER,
+                    TeacherClassAssignment.teacher_id == User.id,
+                    TeacherClassAssignment.removed_at.is_(None),
                 )
-                .group_by(User.id)
+                .scalar_subquery()
+            )
+            last_active: ScalarSelect[datetime | None] = (
+                select(func.max(AuthSession.last_seen_at))
+                .where(AuthSession.user_id == User.id)
+                .scalar_subquery()
+            )
+            query = select(User, classes, last_active).where(
+                User.school_id == school_id,
+                User.role == UserRole.TEACHER,
             )
             if search:
                 value = f"%{search.casefold()}%"

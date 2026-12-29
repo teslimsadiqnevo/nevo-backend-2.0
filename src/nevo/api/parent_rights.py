@@ -655,6 +655,10 @@ async def _record_refusal(
             ConsentRefusal.contact_digest == digest,
         )
     )
+    if existing is not None and existing.reason is ConsentRefusalReason.NO_RESPONSE:
+        # They have answered now, and the answer is what is kept.
+        existing.reason = ConsentRefusalReason.WITHDRAWN
+        existing.recorded_at = now
     if existing is not None:
         return
     student = await session.get(User, student_id)

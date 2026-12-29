@@ -19,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.api.account_scope import AccountType
+from nevo.auth.wiring import protect_identifier
 from nevo.compliance.documents import notice_version
 from nevo.consent import guardian
 from nevo.db.models.account import User
@@ -87,11 +88,11 @@ def _code_digest(confirmation_id: UUID, code: str) -> str:
 
 
 def verify_identity(email: str) -> str:
-    return _digest(f"me-verify-email:{email}")
+    return protect_identifier(f"me-verify-email:{email}")
 
 
 def ip_identity(ip: str) -> str:
-    return _digest(f"ip:{ip}")
+    return protect_identifier(f"me-verify-ip:{ip}")
 
 
 async def consent_state(session: AsyncSession, user: User) -> ConsentStateResult:

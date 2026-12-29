@@ -31,7 +31,11 @@ in both directions, so neither half can be dropped by accident.
 
 from __future__ import annotations
 
+import asyncio
 import inspect
+
+import asyncpg
+import pytest
 
 from nevo.db import session as session_module
 from nevo.db.session import create_engine
@@ -51,13 +55,37 @@ def test_every_pooled_checkout_is_validated() -> None:
         assert create_engine(url).pool._pre_ping is True, url
 
 
-def test_a_direct_postgres_is_not_pinged() -> None:
-    # ~185ms per checkout against a database an ocean away, to catch a
-    # dropped connection that a direct Postgres does not drop. Asserted
-    # rather than merely allowed, so restoring the ping here has to be a
-    # decision somebody writes down.
+def test_a_direct_postgres_is_checked_too() -> None:
+    # It was not, from 20 November, to save ~185ms from the US. From Dublin the
+    # check is ~21ms, and on 29 December the database restarted and every
+    # pooled connection was handed out dead (S210).
     for url in (RENDER, LOCAL):
-        assert create_engine(url).pool._pre_ping is False, url
+        assert create_engine(url).pool._pre_ping is True, url
+
+
+def test_a_restarting_database_is_waited_for_and_nothing_else_is(monkeypatch) -> None:
+    calls: list[int] = []
+
+    async def connect(*_args, **_kwargs):
+        calls.append(1)
+        if len(calls) < 3:
+            raise asyncpg.CannotConnectNowError("the database system is in recovery mode")
+        return "connected"
+
+    async def refused(*_args, **_kwargs):
+        calls.append(1)
+        raise asyncpg.InvalidPasswordError("no")
+
+    monkeypatch.setattr(session_module, "RESTART_RETRY_SECONDS", 0)
+    monkeypatch.setattr(session_module.asyncpg, "connect", connect)
+    assert asyncio.run(session_module.connect_through_a_restart()) == "connected"
+    assert len(calls) == 3
+
+    calls.clear()
+    monkeypatch.setattr(session_module.asyncpg, "connect", refused)
+    with pytest.raises(asyncpg.InvalidPasswordError):
+        asyncio.run(session_module.connect_through_a_restart())
+    assert len(calls) == 1
 
 
 def test_recycling_is_kept_as_well() -> None:

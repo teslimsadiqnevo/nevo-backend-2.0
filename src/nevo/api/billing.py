@@ -32,6 +32,7 @@ from nevo.billing.service import (
 )
 from nevo.db.models.account import School
 from nevo.db.models.billing import BillingContact
+from nevo.db.models.permission import Admin
 from nevo.domain.billing.entities import (
     BankTransferDetails,
     BillingContactRecord,
@@ -588,6 +589,16 @@ async def invoice_pdf(
             f"Invoice: {record.invoice_number}",
             f"School: {record.school_name}",
             *record.address_lines,
+            *(
+                [f"Tax ID: {record.tax_identification_number}"]
+                if record.tax_identification_number
+                else []
+            ),
+            *(
+                [f"Purchase order: {record.purchase_order_number}"]
+                if record.purchase_order_number
+                else []
+            ),
             f"Issued: {record.issued_at.isoformat()}",
             f"Due: {record.due_at.isoformat()}",
             *_invoice_working(record),
@@ -829,10 +840,16 @@ def _billing_contact_request_update(payload: BillingContactRequest) -> BillingCo
 
 
 class DefaultRecipientResponse(CamelResponse):
-    """The founding admin, who is sent the invoices no contact is set to receive."""
+    """Who is sent the invoices no contact is set to receive.
+
+    The founding admin while they are active, then the senior administrator
+    who has been there longest.
+    """
 
     name: str | None
     email: str | None
+    #: Whether that person is the founding admin (S203).
+    founding: bool
     #: True while no billing contact receives every invoice.
     in_use: bool
 
@@ -854,6 +871,16 @@ async def default_billing_recipient(
         if admin
         else None,
         email=admin.email if admin else None,
+        founding=(
+            admin is not None
+            and bool(
+                await session.scalar(
+                    select(Admin.id).where(
+                        Admin.user_id == admin.id, Admin.created_by_user_id.is_(None)
+                    )
+                )
+            )
+        ),
         in_use=defaulted,
     )
 

@@ -30,13 +30,15 @@ from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.billing.address import address_at_issue
+from nevo.compliance.documents import ACCEPTABLE_USE, SCHOOL_TERMS, notice_version
 from nevo.db.models.account import Class, School, StudentClassEnrollment, User
-from nevo.db.models.billing import Invoice
+from nevo.db.models.billing import Invoice, PaymentTransaction
 from nevo.db.models.onboarding import OnboardingRow, SchoolOnboarding
-from nevo.db.models.product import SchoolInvitation
+from nevo.db.models.product import SchoolAgreement, SchoolInvitation
 from nevo.db.models.subject import ClassSubject, SubjectSpellingQuestion, TeacherSubject
 from nevo.db.models.teacher_assignment import TeacherClassAssignment
 from nevo.domain.accounts.classes import (
@@ -47,7 +49,11 @@ from nevo.domain.accounts.classes import (
 )
 from nevo.domain.accounts.vocabulary import AuthMethod, UserRole, UserStatus
 from nevo.domain.billing.entities import PerStudentQuote
-from nevo.domain.billing.vocabulary import InvoiceStatus, PricingPlan
+from nevo.domain.billing.vocabulary import (
+    InvoiceStatus,
+    PaymentTransactionStatus,
+    PricingPlan,
+)
 from nevo.domain.onboarding.entities import OnboardingSnapshot
 from nevo.domain.onboarding.vocabulary import OnboardingRowKind, OnboardingStage
 from nevo.domain.subjects.vocabulary import SpellingAnswer
@@ -331,10 +337,45 @@ class SqlAlchemyOnboardingRepository:
                         )
                     )
                 ]
+        await self._keep_agreements(school.id, record.invoice_id, actor_id)
         record.activated_at = datetime.now(UTC)
         record.stage = OnboardingStage.ACTIVATED
         await self._session.flush()
         return ActivationBatch(teacher_invites=teacher_invites, parent_requests=parent_requests)
+
+    async def _keep_agreements(
+        self, school_id: UUID, invoice_id: UUID | None, actor_id: UUID
+    ) -> None:
+        """What paying agreed to: which version, when it was paid and by whom (S201).
+
+        The data sharing agreement has its own step and its own record. A bank
+        transfer names nobody, so the administrator who activates stands for it.
+        """
+
+        payment = await self._session.scalar(
+            select(PaymentTransaction)
+            .where(
+                PaymentTransaction.invoice_id == invoice_id,
+                PaymentTransaction.status == PaymentTransactionStatus.SUCCESS,
+            )
+            .order_by(PaymentTransaction.paid_at.desc())
+            .limit(1)
+        )
+        invoice = await self._session.get(Invoice, invoice_id) if invoice_id else None
+        payer = payment.initiated_by_user_id if payment else None
+        paid_at = (payment.paid_at if payment else None) or (invoice.paid_at if invoice else None)
+        for document in (SCHOOL_TERMS, ACCEPTABLE_USE):
+            await self._session.execute(
+                insert(SchoolAgreement)
+                .values(
+                    school_id=school_id,
+                    document=document.key,
+                    version=notice_version(),
+                    accepted_by_user_id=payer or actor_id,
+                    accepted_at=paid_at or datetime.now(UTC),
+                )
+                .on_conflict_do_nothing()
+            )
 
     async def record_delivery_outcome(
         self,

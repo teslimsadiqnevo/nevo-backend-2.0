@@ -15,7 +15,7 @@ from nevo.consent.errors import (
     PermissionIsWholeError,
     StudentNotFoundError,
 )
-from nevo.consent.expiry import already_refused
+from nevo.consent.expiry import already_refused, forget_unanswered
 from nevo.consent.permission import may_withdraw_permission, permission_held, permission_status_of
 from nevo.consent.withdraw_links import issue_withdraw_link
 from nevo.db.models.account import (
@@ -156,6 +156,11 @@ class SqlAlchemyConsentRepository:
                     parent_contact=draft.parent_contact,
                 ):
                     raise ParentAlreadyRefusedError
+                await forget_unanswered(
+                    session,
+                    student_id=draft.student_id,
+                    parent_contact=draft.parent_contact,
+                )
                 parent_link = await session.scalar(
                     select(ParentLink)
                     .where(

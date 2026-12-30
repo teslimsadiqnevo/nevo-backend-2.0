@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from nevo.api.response_models import StudentConsentSummaryResponse
+from nevo.consent.permission import permission_statuses
 from nevo.db.models.account import ConsentRecord, User
 from nevo.db.models.consent import ConsentInvitation, ConsentNotificationOutbox, ParentLink
 from nevo.domain.accounts.vocabulary import ConsentStatus, ConsentType
@@ -52,17 +53,18 @@ async def student_consent_summaries(
             (invitation, outbox, requested_by, link),
         )
 
+    permission = await permission_statuses(session, ids)
     result: dict[UUID, StudentConsentSummaryResponse] = {}
     for record, changed_by in record_rows:
-        if (
-            record.status is ConsentStatus.PENDING
-            and record.subject_user_id not in latest_invitation
-        ):
+        # The permission's status, not this record's: a parent who agreed
+        # before it covered handling outside Nigeria is still to answer.
+        status = permission[record.subject_user_id]
+        if status is ConsentStatus.PENDING and record.subject_user_id not in latest_invitation:
             continue
         actor_id = record.last_actor_user_id
         actor_name = _name(changed_by) if changed_by is not None else None
         result[record.subject_user_id] = StudentConsentSummaryResponse(
-            status=record.status,
+            status=status,
             actor_id=actor_id,
             actor_name=actor_name,
             timestamp=record.last_changed_at or record.confirmed_at,

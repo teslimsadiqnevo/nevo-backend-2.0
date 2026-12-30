@@ -120,19 +120,17 @@ class ConsentStatus(StrEnum):
 class ConsentType(StrEnum):
     """What a consent record grants.
 
-    Each is asked and answered on its own. A parent agreeing to their child
-    using Nevo has not thereby agreed to anything else, which is the whole
-    point of the fourth one below.
+    DATA_PROCESSING and CROSS_BORDER_TRANSFER are one permission: asked,
+    answered, withdrawn and given back together (Lydia, 28 December 2026).
+    They stay two records because each is held to its own notice's version.
+    See nevo.consent.permission. The other two are asked on their own.
     """
 
     DATA_PROCESSING = "data_processing"
     CAMERA = "camera"
     OFFLINE_STORAGE = "offline_storage"
     #: Sending lesson text to Anthropic, OpenAI and YarnGPT, which are outside
-    #: Nigeria. Separate from DATA_PROCESSING by agreement: consenting to a
-    #: child using Nevo is not consenting to their material leaving the
-    #: country, and one tick covering both would be neither affirmative nor
-    #: specific.
+    #: Nigeria. Named to the parent in full, as part of the one permission.
     CROSS_BORDER_TRANSFER = "cross_border_transfer"
 
 

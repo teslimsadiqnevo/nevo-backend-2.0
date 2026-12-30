@@ -60,11 +60,15 @@ def _age(born: date, on: date) -> int:
     return on.year - born.year - ((on.month, on.day) < (born.month, born.day))
 
 
-async def keep_for_review(session: AsyncSession, event: ContentSafetyEvent) -> None:
+async def keep_for_review(
+    session: AsyncSession, event: ContentSafetyEvent, *, reason: str | None
+) -> None:
     """Seal a child's words, with their event, for the named reviewers.
 
     General worry is not kept, unless the child has written of harm before.
     A failure to seal still leaves an entry, so the reviewers are alerted.
+    The check's own sentence can repeat what the child wrote, so it is sealed
+    with the words and never kept on the event.
     """
 
     from nevo.consent.guardian import is_minor
@@ -86,14 +90,12 @@ async def keep_for_review(session: AsyncSession, event: ContentSafetyEvent) -> N
                     "age": _age(learner.date_of_birth, now.date()),
                     "email": learner.email,
                     "learnerId": str(learner.id),
-                    "reason": event.reason,
+                    "reason": reason,
                 }
             ).encode()
         )
     except Exception:
         logger.critical("The words of safeguarding entry %s were not kept", event.id, exc_info=True)
-    # The check's own sentence can repeat what the child wrote.
-    event.reason = None
     session.add(
         SafeguardingRecord(
             event_id=event.id,

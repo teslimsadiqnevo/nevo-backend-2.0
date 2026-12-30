@@ -22,6 +22,7 @@ from nevo.consent.errors import (
     ParentAccountConflictError,
     ParentAlreadyRefusedError,
     ParentLinkNotFoundError,
+    PermissionIsWholeError,
     StudentConsentAccessError,
     StudentNotFoundError,
 )
@@ -50,6 +51,7 @@ from nevo.domain.consent.entities import (
     QueuedParentConsentRequest,
 )
 from nevo.domain.consent.vocabulary import (
+    LEARNING_PERMISSION,
     REQUIRED_LEARNING_CONSENT,
     AgeCheckState,
     ConsentConfirmationSource,
@@ -99,21 +101,23 @@ class ParentConsentRequest(BaseModel):
     parent_name: str = Field(default="", max_length=255)
     parent_contact: str = Field(min_length=3, max_length=255)
     contact_method: ParentContactMethod
-    #: One consent per request: the parent page answers each separately and
-    #: cannot take a request that asks about two (S42, L108).
+    #: Need not be sent. The parent is always asked for the whole permission,
+    #: handling outside Nigeria included, whichever part of it is named here
+    #: (Lydia, 28 December).
     consent_types: set[ConsentType] = Field(
-        default_factory=lambda: {ConsentType.DATA_PROCESSING},
-        min_length=1,
-        max_length=1,
+        default_factory=lambda: set(LEARNING_PERMISSION), min_length=1
     )
 
 
 class ResendParentConsentRequest(BaseModel):
-    """Which consent to ask this guardian about again. One per request (S42)."""
+    """Nothing to choose: the whole permission is asked again.
+
+    ``consentType`` is accepted from an older client and changes nothing.
+    """
 
     model_config = CAMEL_CONFIG
 
-    consent_type: ConsentType = ConsentType.DATA_PROCESSING
+    consent_type: ConsentType = Field(default=ConsentType.DATA_PROCESSING, deprecated=True)
 
 
 class BulkParentConsentItem(ParentConsentRequest):
@@ -165,10 +169,11 @@ class QueuedParentConsentResponse(BaseModel):
 class CompleteParentConsentRequest(BaseModel):
     """What a parent sends when they answer.
 
-    ``grantedTypes`` is required and is the list of boxes they actually
-    ticked. There is no default and nothing is pre-selected: an empty list is
-    a parent saying no to everything, which is a real answer, and a missing
-    list is a client bug rather than a parent agreeing to whatever was asked.
+    ``grantedTypes`` is required and is one answer to one permission: all of
+    the invitation's ``consentTypes`` for a yes, or an empty list for a no,
+    which means the child cannot use Nevo. Say that before they answer. Some
+    of them and not the rest is refused as ``permission_is_whole`` (422) and
+    leaves the link as it was.
 
     An empty list (a no, or "not now") is recorded but does not use up the
     link and creates no account: the GET then answers status pending with
@@ -625,7 +630,6 @@ async def resend_parent_consent(
             consent_actor(actor),
             student_id=student_id,
             parent_link_id=parent_link_id,
-            consent_type=(payload or ResendParentConsentRequest()).consent_type,
         )
     except ConsentError as error:
         raise public_consent_error(error) from error
@@ -1038,7 +1042,9 @@ def consent_actor(snapshot: PermissionSnapshot) -> ConsentActor:
 
 def public_consent_error(error: ConsentError) -> HTTPException:
     status_code = status.HTTP_400_BAD_REQUEST
-    if isinstance(error, ConsentUnavailableError):
+    if isinstance(error, PermissionIsWholeError):
+        status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
+    elif isinstance(error, ConsentUnavailableError):
         status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     elif isinstance(error, (StudentNotFoundError, ParentLinkNotFoundError)):
         status_code = status.HTTP_404_NOT_FOUND

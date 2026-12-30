@@ -134,15 +134,23 @@ class MeRenewalDetail(CamelResponse):
     total_naira: int
     card_brand: str | None = None
     card_last_four: str
-    #: Why it is off: the learner cancelled, or the card was refused three
-    #: times. Omitted while it is on.
-    stopped: Literal["cancelled", "card_declined"] | None = None
+    #: Why it is off: the learner cancelled, the card was refused three times,
+    #: or three days passed and no charge could be made. Omitted while it is on.
+    stopped: Literal["cancelled", "card_declined", "not_charged"] | None = None
+    #: The last try for the month now due was refused, and when. Present only
+    #: while it will be tried again; the learner keeps their plan until then
+    #: (S204).
+    payment_failed_at: datetime | None = None
+    #: When the card is next charged: two hours before the month ends, or a
+    #: day after a refusal. Omitted when nothing will be charged, and while a
+    #: charge is being confirmed.
+    next_charge_at: datetime | None = None
 
 
 class MeSubscriptionResponse(CamelResponse):
     tier: str
     #: When paid access ends, renewals already bought included. Omitted on
-    #: the free tier.
+    #: the free tier. In the past while a refused renewal is still being tried.
     period_end: datetime | None = None
     renewal_reminder_sent_at: datetime | None = None
     #: On the free tier after a paid month ran out: when the last one ended,
@@ -347,6 +355,8 @@ async def me_subscription(
                 card_brand=renewal.card_brand,
                 card_last_four=renewal.card_last_four,
                 stopped=renewal.stopped,
+                payment_failed_at=renewal.failed_at,
+                next_charge_at=renewal.next_charge_at,
             )
             if renewal is not None
             else None

@@ -9,9 +9,8 @@ import pytest
 from nevo.consent.repositories import SqlAlchemyConsentRepository
 from nevo.consent.service import ConsentService
 from nevo.db.session import create_engine, create_session_factory
-from nevo.domain.accounts.vocabulary import ConsentType
 from nevo.domain.consent.entities import ConsentActor
-from nevo.domain.consent.vocabulary import ParentContactMethod
+from nevo.domain.consent.vocabulary import LEARNING_PERMISSION, ParentContactMethod
 from nevo.notifications import links
 from tests.consent.fakes import FixedConsentTokenService
 from tests.integration.test_postgres_parent_consent import (
@@ -55,11 +54,9 @@ async def _consent(*, path: str | None, monkeypatch: pytest.MonkeyPatch) -> uuid
             parent_name="Ngozi Okafor",
             parent_contact=f"ngozi-{uuid.uuid4().hex[:8]}@example.com",
             contact_method=ParentContactMethod.EMAIL,
-            consent_types=frozenset({ConsentType.DATA_PROCESSING}),
+            consent_types=LEARNING_PERMISSION,
         )
-        await service.complete_parent_consent(
-            token=tokens.token, granted_types=frozenset({ConsentType.DATA_PROCESSING})
-        )
+        await service.complete_parent_consent(token=tokens.token, granted_types=LEARNING_PERMISSION)
     finally:
         await engine.dispose()
     return queued.invitation_id

@@ -11,7 +11,7 @@ from nevo.api.learning_support import refuse_last_holder_change
 from nevo.api.safety_retention import router
 from nevo.db.models.account import Class, StudentClassEnrollment, User
 from nevo.db.models.permission import LearningSupportGrant
-from nevo.db.models.safety import ContentSafetyEvent
+from nevo.db.models.safety import ContentSafetyEvent, SafetyEventOpening
 from nevo.db.models.teacher_assignment import TeacherClassAssignment
 from nevo.domain.auth.entities import AuthPrincipal
 from tests.intelligence.test_learning_runtime_endpoints import (
@@ -111,6 +111,10 @@ def test_safeguarding_queue_is_role_scoped_content_free_and_acknowledged(runtime
     assert first.json()["acknowledgedByName"] == "Reviewer"
     assert first.json()["studentName"]
     assert runtime.client.get(url).json() == []
+    mine = {"pending_only": False, "student_id": str(runtime.ids["student"])}
+    assert [row["id"] for row in runtime.client.get(url, params=mine).json()] == [str(event_id)]
+    other = {"pending_only": False, "student_id": str(uuid4())}
+    assert runtime.client.get(url, params=other).json() == []
     second = runtime.client.post(f"{url}/{event_id}/acknowledge")
     assert second.json()["acknowledgedAt"] == first.json()["acknowledgedAt"]
     assert runtime.client.post(f"{url}/{uuid4()}/acknowledge").status_code == 404
@@ -126,6 +130,50 @@ def test_safeguarding_queue_is_role_scoped_content_free_and_acknowledged(runtime
     ordinary_profile = runtime.client.get(profile_url)
     assert ordinary_profile.status_code == 200, ordinary_profile.text
     assert ordinary_profile.json()["safeguardingAcknowledgements"] == []
+
+    # S213: every time it was handed over, by whom, and nothing for a refusal
+    # or an empty list. The name outlives the reader's account.
+    async def openings():
+        async with runtime.sessions.begin() as session:
+            rows = await session.execute(
+                select(SafetyEventOpening.place, SafetyEventOpening.opened_by_name)
+                .where(SafetyEventOpening.event_id == event_id)
+                .order_by(SafetyEventOpening.opened_at)
+            )
+            reader = SafetyEventOpening.__table__.c.opened_by_user_id
+            (key,) = reader.foreign_keys
+            return [tuple(row) for row in rows], key.ondelete
+
+    places = ["list", "seen", "list", "seen", "profile"]
+    assert run(openings()) == ([(place, "Reviewer") for place in places], "SET NULL")
+
+
+def test_an_entry_is_not_handed_over_when_its_opening_cannot_be_kept(runtime, monkeypatch):
+    from nevo.safety import service
+
+    async def refused(*_args, **_kwargs):
+        raise RuntimeError("not kept")
+
+    async def holder():
+        async with runtime.sessions.begin() as session:
+            actor = await session.get(User, runtime.ids["teacher"])
+            actor.role = "senco_admin"
+            actor.email_confirmed_at = datetime.now(UTC)
+            session.add(
+                LearningSupportGrant(
+                    school_id=runtime.ids["school"],
+                    holder_user_id=actor.id,
+                    granted_by_user_id=actor.id,
+                )
+            )
+
+    run(holder())
+    runtime.client.app.include_router(router)
+    principal = AuthPrincipal(runtime.ids["teacher"], "senco_admin", uuid4())
+    runtime.client.app.dependency_overrides[authenticated_principal] = lambda: principal
+    monkeypatch.setattr(service, "log_openings", refused)
+    with pytest.raises(RuntimeError, match="not kept"):
+        runtime.client.get("/api/v1/safety/events")
 
 
 def test_end_purpose_sets_deadline_and_stops_access(runtime):

@@ -1,5 +1,9 @@
+import asyncio
+import time
+from typing import Any
 from uuid import uuid4
 
+import asyncpg  # type: ignore[import-untyped]
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -26,6 +30,28 @@ CONNECT_TIMEOUT_SECONDS = 10
 #: How long to wait for a statement, and for a pooler that accepts a
 #: connection and then stalls before giving it a backend.
 COMMAND_TIMEOUT_SECONDS = 30
+
+#: How long a new connection waits out a database that is starting up. Its
+#: restart on 29 December 2026 took under three seconds.
+RESTART_WAIT_SECONDS = 6
+RESTART_RETRY_SECONDS = 0.5
+
+
+async def connect_through_a_restart(*args: Any, **kwargs: Any) -> asyncpg.Connection:
+    """Connect, waiting a moment for a Postgres that says it is starting up.
+
+    Only that answer is waited on. A wrong password or an unknown host fails
+    at once.
+    """
+
+    give_up_at = time.monotonic() + RESTART_WAIT_SECONDS
+    while True:
+        try:
+            return await asyncpg.connect(*args, **kwargs)
+        except asyncpg.CannotConnectNowError:
+            if time.monotonic() >= give_up_at:
+                raise
+            await asyncio.sleep(RESTART_RETRY_SECONDS)
 
 
 def statement_cache_size(database_url: str) -> int:
@@ -102,6 +128,7 @@ def create_engine(database_url: str) -> AsyncEngine:
         # between requests that fail and a service that stops answering.
         "timeout": CONNECT_TIMEOUT_SECONDS,
         "command_timeout": COMMAND_TIMEOUT_SECONDS,
+        "async_creator_fn": connect_through_a_restart,
     }
     if _is_transaction_pooler(database_url):
         # Reuse client connections without reusing another transaction's prepared statements.
@@ -111,47 +138,18 @@ def create_engine(database_url: str) -> AsyncEngine:
         )
     return create_async_engine(
         database_url,
-        # A pre-ping is a full round trip before the request's first real
-        # query, and this used to be off: recycling under the pooler's idle
-        # timeout was treated as keeping connections fresh for less cost.
-        #
-        # That held for the session pooler, where a checkout is a stable
-        # session and an age limit is a fair proxy for liveness. It does not
-        # hold for the transaction pooler, which may drop a client
-        # connection between transactions whatever its age - so a dead
-        # connection was handed to a request and failed on first use, as a
-        # DBAPIError, intermittently, on a service that was up. Observed in
-        # production on 7 November at 18:41, 18:55, 19:34, 20:27 and 20:30.
-        #
-        # The assumption moved with the port and the setting did not. One
-        # round trip per checkout is a few milliseconds against a database
-        # this far away, and it is the difference between a stale connection
-        # being replaced and a request failing.
-        # Both of these are the pooler's, and only the pooler's.
-        #
-        # 7 November: the transaction pooler dropped client connections
-        # between transactions whatever their age, so a dead connection was
-        # handed to a request and failed on first use - a DBAPIError,
-        # intermittently, on a service that was up, at 18:41, 18:55, 19:34,
-        # 20:27 and 20:30. A pre-ping is the only thing that catches that,
-        # and an age limit under the pooler's idle timeout is what keeps a
-        # session-pooled connection fresh. Both stay for a pooler.
-        #
-        # Against Render's own Postgres neither earns its keep, and the first
-        # one is expensive. Measured on the dyno, 20 November:
-        # idle_session_timeout is 0, so the server never closes an idle
-        # session; tcp_keepalives_idle is 300, so the path is kept alive; and
-        # a pooled connection was reused fine after 120s, 300s and 600s
-        # idle. Meanwhile a round trip to Frankfurt from the US dyno measures
-        # ~185ms, so a pre-ping is ~185ms added to the first query of every
-        # checkout - the comment that used to sit here called it "a few
-        # milliseconds", which was true of the database we no longer use.
-        #
-        # A recycle is kept, long, as cheap insurance against a half-open
-        # connection after a network blip, which keepalives do not always
-        # catch.
-        pool_pre_ping=session_pooler or _is_transaction_pooler(database_url),
-        pool_recycle=280 if session_pooler or _is_transaction_pooler(database_url) else 1800,
+        # Every checkout is checked, whichever Postgres it is. Render's own was
+        # left out from 20 November, when a round trip was ~185ms from the US
+        # and nothing had been seen to close a connection. From Dublin it is
+        # ~21ms, and on 29 December 2026 the database ran out of memory: a
+        # process was killed, Postgres restarted, and every pooled connection
+        # died with it. The next requests, sign-ins among them, were each
+        # handed a dead one and failed with a 500 (S210).
+        pool_pre_ping=True,
+        # Under Supabase's idle window for a pooler. For a direct Postgres it
+        # returns the memory a long-lived session has gathered to a database
+        # that has little of it.
+        pool_recycle=280 if session_pooler or _is_transaction_pooler(database_url) else 600,
         # Connections are expensive to establish here - the handshake costs
         # far more than a query - so hold a few open rather than reopening.
         # The Supabase session pooler has a 15-client project limit. Multiple

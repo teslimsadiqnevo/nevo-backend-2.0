@@ -8,9 +8,8 @@ import asyncpg
 from nevo.consent.repositories import SqlAlchemyConsentRepository
 from nevo.consent.service import ConsentService
 from nevo.db.session import create_engine, create_session_factory
-from nevo.domain.accounts.vocabulary import ConsentType
 from nevo.domain.consent.entities import ConsentActor
-from nevo.domain.consent.vocabulary import ParentContactMethod
+from nevo.domain.consent.vocabulary import LEARNING_PERMISSION, ParentContactMethod
 from tests.consent.fakes import FixedConsentTokenService
 from tests.integration.test_postgres_parent_consent import (
     TEST_DATABASE_URL,
@@ -54,14 +53,14 @@ async def test_consenting_on_day_29_leaves_thirty_days_to_set_up() -> None:
             parent_name="Ngozi Okafor",
             parent_contact=f"ngozi-{uuid.uuid4().hex[:8]}@example.com",
             contact_method=ParentContactMethod.EMAIL,
-            consent_types=frozenset({ConsentType.DATA_PROCESSING}),
+            consent_types=LEARNING_PERMISSION,
         )
         assert queued.expires_at == SENT + timedelta(days=30)
 
         clock[0] = SENT + timedelta(days=29)
         completion = await service.complete_parent_consent(
             token=tokens.token,
-            granted_types=frozenset({ConsentType.DATA_PROCESSING}),
+            granted_types=LEARNING_PERMISSION,
         )
         assert completion is not None
     finally:

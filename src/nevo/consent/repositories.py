@@ -12,10 +12,11 @@ from nevo.consent.errors import (
     GuardianAlreadyLinkedError,
     ParentAccountConflictError,
     ParentAlreadyRefusedError,
+    PermissionIsWholeError,
     StudentNotFoundError,
-    may_withdraw,
 )
-from nevo.consent.expiry import already_refused
+from nevo.consent.expiry import already_refused, forget_unanswered
+from nevo.consent.permission import may_withdraw_permission, permission_held, permission_status_of
 from nevo.consent.withdraw_links import issue_withdraw_link
 from nevo.db.models.account import (
     Class,
@@ -57,6 +58,7 @@ from nevo.domain.consent.entities import (
     QueuedParentConsentRequest,
 )
 from nevo.domain.consent.vocabulary import (
+    LEARNING_PERMISSION,
     REQUIRED_LEARNING_CONSENT,
     AgeCheckState,
     ConsentConfirmationSource,
@@ -64,6 +66,7 @@ from nevo.domain.consent.vocabulary import (
     ConsentNotificationKind,
     ParentContactMethod,
     ParentRightType,
+    splits_permission,
 )
 from nevo.notifications.dispatch import notify_each
 
@@ -153,6 +156,11 @@ class SqlAlchemyConsentRepository:
                     parent_contact=draft.parent_contact,
                 ):
                     raise ParentAlreadyRefusedError
+                await forget_unanswered(
+                    session,
+                    student_id=draft.student_id,
+                    parent_contact=draft.parent_contact,
+                )
                 parent_link = await session.scalar(
                     select(ParentLink)
                     .where(
@@ -294,6 +302,10 @@ class SqlAlchemyConsentRepository:
                 # is neither affirmative nor specific - and it is exactly how
                 # a cross-border transfer gets consented to by accident.
                 granted = consent_types & granted_types
+                if splits_permission(granted):
+                    # Neither a yes nor a no. Nothing is written, so the link
+                    # still works.
+                    raise PermissionIsWholeError
                 declined = consent_types - granted_types
                 if not granted:
                     return await self._record_decline(
@@ -389,10 +401,17 @@ class SqlAlchemyConsentRepository:
                 # already given.
                 if confirmed_now:
                     receipt_link = ""
-                    if withdraw_token_digest and withdraw_url and len(confirmed_now) == 1:
-                        # One link withdraws one consent (L40); a request asks
-                        # about one consent since S42, so one is granted here.
-                        (withdrawable,) = confirmed_now
+                    if withdraw_token_digest and withdraw_url:
+                        # One link withdraws the permission (L40), and is tied
+                        # to one of its records.
+                        withdrawable = min(
+                            confirmed_now,
+                            key=lambda kind: (
+                                kind is not REQUIRED_LEARNING_CONSENT,
+                                kind not in LEARNING_PERMISSION,
+                                kind.value,
+                            ),
+                        )
                         record_id = await session.scalar(
                             select(ConsentRecord.id).where(
                                 ConsentRecord.subject_user_id == invitation.student_id,
@@ -712,7 +731,7 @@ class SqlAlchemyConsentRepository:
                         select(ConsentRecord.subject_user_id).where(
                             ConsentRecord.subject_user_id.in_(ids),
                             ConsentRecord.consent_type == REQUIRED_LEARNING_CONSENT,
-                            ConsentRecord.status == ConsentStatus.CONFIRMED,
+                            permission_held(ConsentRecord.subject_user_id),
                         )
                     )
                 )
@@ -874,43 +893,7 @@ class SqlAlchemyConsentRepository:
             }
         return [_rights_log_entry(*row) for row in rows], int(total or 0), by_status
 
-    async def request_origin(self, invitation_id: UUID) -> tuple[UUID, UUID] | None:
-        async with self._sessions() as session:
-            row = (
-                await session.execute(
-                    select(
-                        ConsentInvitation.school_id, ConsentInvitation.requested_by_user_id
-                    ).where(ConsentInvitation.id == invitation_id)
-                )
-            ).first()
-        if row is None or row[0] is None or row[1] is None:
-            return None
-        return row[0], row[1]
-
-    async def has_confirmed_consent(
-        self,
-        *,
-        student_id: UUID,
-        consent_type: ConsentType,
-    ) -> bool:
-        async with self._sessions() as session:
-            record_id = await session.scalar(
-                select(ConsentRecord.id)
-                .where(
-                    ConsentRecord.subject_user_id == student_id,
-                    ConsentRecord.consent_type == consent_type,
-                    ConsentRecord.status == ConsentStatus.CONFIRMED,
-                )
-                .limit(1)
-            )
-        return record_id is not None
-
-    async def consent_status(
-        self,
-        *,
-        student_id: UUID,
-        consent_type: ConsentType,
-    ) -> ConsentStatus:
+    async def permission_status(self, *, student_id: UUID) -> ConsentStatus:
         """The stored status, so a withdrawal is not reported as pending.
 
         A learner who was never asked and a learner whose parent withdrew both
@@ -918,15 +901,7 @@ class SqlAlchemyConsentRepository:
         reminder to the school, the other is a suspension notice.
         """
         async with self._sessions() as session:
-            status = await session.scalar(
-                select(ConsentRecord.status)
-                .where(
-                    ConsentRecord.subject_user_id == student_id,
-                    ConsentRecord.consent_type == consent_type,
-                )
-                .limit(1)
-            )
-        return status or ConsentStatus.NOT_SENT
+            return await permission_status_of(session, student_id)
 
     async def ensure_pending(
         self,
@@ -1009,30 +984,34 @@ class SqlAlchemyConsentRepository:
                     )
                 )
             )
-            # The answer to what this link asked. Since S42 a link asks one
-            # thing; reading data processing's record for a cross-border link
-            # showed the parent a decision they had not made on it.
-            asked = (
-                REQUIRED_LEARNING_CONSENT
-                if REQUIRED_LEARNING_CONSENT in consent_types or not consent_types
-                else min(consent_types, key=lambda item: item.value)
-            )
-            record = (
-                await session.execute(
-                    select(ConsentRecord.status, ConsentRecord.last_changed_at).where(
-                        ConsentRecord.subject_user_id == invitation.student_id,
-                        ConsentRecord.consent_type == asked,
+            # The answer to what this link asked. For the permission that is
+            # all of it: a parent who once agreed to half has not answered.
+            if consent_types & LEARNING_PERMISSION or not consent_types:
+                asked = LEARNING_PERMISSION
+                status = await permission_status_of(session, invitation.student_id)
+                if status is ConsentStatus.NOT_SENT:
+                    status = ConsentStatus.PENDING
+            else:
+                asked = consent_types
+                status = (
+                    await session.scalar(
+                        select(ConsentRecord.status).where(
+                            ConsentRecord.subject_user_id == invitation.student_id,
+                            ConsentRecord.consent_type == min(asked, key=lambda kind: kind.value),
+                        )
                     )
+                    or ConsentStatus.PENDING
                 )
-            ).first()
+            decided_at = await session.scalar(
+                select(func.max(ConsentRecord.last_changed_at)).where(
+                    ConsentRecord.subject_user_id == invitation.student_id,
+                    ConsentRecord.consent_type.in_(asked),
+                )
+            )
             # S89: Withdraw is offered only to a guardian the token route
             # would let use it, by the same rule.
-            learning_given_by = await session.scalar(
-                select(ConsentRecord.confirmed_by_parent_id).where(
-                    ConsentRecord.subject_user_id == invitation.student_id,
-                    ConsentRecord.consent_type == REQUIRED_LEARNING_CONSENT,
-                    ConsentRecord.status != ConsentStatus.WITHDRAWN,
-                )
+            can_withdraw = await may_withdraw_permission(
+                session, invitation.student_id, parent_link.parent_id if parent_link else None
             )
             # A parent arriving on a held child needs the recheck screen, not
             # the consent form, and this read was the only thing they had to
@@ -1048,8 +1027,6 @@ class SqlAlchemyConsentRepository:
         # The record's own status, and nothing else. Accepted-and-pending used
         # to be promoted to CONFIRMED, which turned a parent's "no" into a
         # consent on their own screen (S62).
-        status = record[0] if record is not None else ConsentStatus.PENDING
-        decided_at = record[1] if record is not None else None
         return ParentInvitationView(
             invitation_id=invitation.id,
             student_id=invitation.student_id,
@@ -1078,9 +1055,7 @@ class SqlAlchemyConsentRepository:
             # that has no way in yet, and a parent sent to sign in with it
             # is refused (S36). Ready means the sign-in rule would let them.
             parent_account_ready=parent_can_sign_in(parent_user),
-            can_withdraw=may_withdraw(
-                learning_given_by, parent_link.parent_id if parent_link else None
-            ),
+            can_withdraw=can_withdraw,
             age_check_state=age_check[0] if age_check is not None else None,
             age_check_hold_reasons=tuple(age_check[1] or ()) if age_check is not None else (),
         )
@@ -1196,14 +1171,7 @@ class SqlAlchemyConsentRepository:
                 # someone, used to switch the child off whoever had given
                 # the consent. Checked before anything is written. A link
                 # with no account behind it cannot be the one that gave it.
-                given_by = await session.scalar(
-                    select(ConsentRecord.confirmed_by_parent_id).where(
-                        ConsentRecord.subject_user_id == link.student_id,
-                        ConsentRecord.consent_type == REQUIRED_LEARNING_CONSENT,
-                        ConsentRecord.status != ConsentStatus.WITHDRAWN,
-                    )
-                )
-                if not may_withdraw(given_by, link.parent_id):
+                if not await may_withdraw_permission(session, link.student_id, link.parent_id):
                     raise ConsentBelongsToAnotherGuardianError
             parent_id = link.parent_id
             if parent_id is None:
@@ -1232,16 +1200,22 @@ class SqlAlchemyConsentRepository:
                 if student is not None:
                     student.status = UserStatus.DEACTIVATED
                     student.deactivated_at = now
-                consent = await self._ensure_pending_record(
-                    session,
-                    student_id=link.student_id,
-                    consent_type=REQUIRED_LEARNING_CONSENT,
-                )
-                if consent.status is not ConsentStatus.WITHDRAWN:
-                    consent.status = ConsentStatus.WITHDRAWN
-                    consent.last_actor_user_id = parent_id
-                    consent.last_changed_at = now
-                    consent.last_channel = "parent_portal"
+                records = [
+                    await self._ensure_pending_record(
+                        session, student_id=link.student_id, consent_type=kind
+                    )
+                    for kind in LEARNING_PERMISSION
+                ]
+                # What was agreed to is what is taken back. A half never
+                # answered stays unanswered, so giving the consent back later
+                # cannot agree to it.
+                agreed = [item for item in records if item.status is ConsentStatus.CONFIRMED]
+                for consent in agreed or records:
+                    if consent.status is not ConsentStatus.WITHDRAWN:
+                        consent.status = ConsentStatus.WITHDRAWN
+                        consent.last_actor_user_id = parent_id
+                        consent.last_changed_at = now
+                        consent.last_channel = "parent_portal"
                 from nevo.consent.parent_notices import queue_withdrawal_notice
 
                 await queue_withdrawal_notice(

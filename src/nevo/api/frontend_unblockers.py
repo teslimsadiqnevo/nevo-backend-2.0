@@ -2048,7 +2048,10 @@ async def create_escalation(
                 type=NotificationType.CONCEPT_SUPPORT_NEEDED.value,
                 title="A teacher raised a concern",
                 description=f"A concern about {_display_name(student)} needs your attention.",
-                navigates_to="/admin/notifications",
+                # This admin cannot open the Learning Support list, so they
+                # are sent to where they can give it to someone, as a
+                # safeguarding notice does (S202).
+                navigates_to="/admin/team",
                 category=NotificationCategory.ATTENTION.value,
             )
         )
@@ -2067,7 +2070,7 @@ async def create_escalation(
                     navigates_to=(
                         f"/teacher/students/{student.id}"
                         if holder.role == UserRole.TEACHER
-                        else "/admin/notifications"
+                        else "/admin/senco"
                     ),
                     category=NotificationCategory.ATTENTION.value,
                 )

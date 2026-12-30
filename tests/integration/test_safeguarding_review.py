@@ -162,7 +162,7 @@ def test_only_a_child_at_risk_is_kept(review):
         assert (await _wrote(sessions, "self_harm"))[2] is not None
         assert (await _wrote(sessions, "harm", years=20))[2] is None
         child, event, record = await _wrote(sessions, "distress")
-        assert record is None and event.reason
+        assert record is None and event.reason is None
         await _wrote(sessions, "harm", learner_id=child)
         assert (await _wrote(sessions, "distress", learner_id=child))[2] is not None
 

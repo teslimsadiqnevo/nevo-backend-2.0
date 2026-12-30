@@ -13,7 +13,8 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from nevo.db.models.account import Class, ConsentRecord, StudentClassEnrollment, User
+from nevo.consent.permission import permission_status_of
+from nevo.db.models.account import Class, StudentClassEnrollment, User
 from nevo.db.models.ask_nevo import AskNevoInteraction
 from nevo.db.models.attention_flag import AttentionFlag
 from nevo.db.models.content import ContentParseRun, Lesson, LessonSegment
@@ -24,7 +25,6 @@ from nevo.db.models.product import LessonProgress, LessonQuestionAttempt
 from nevo.db.models.signal_event import LessonSession, SignalEvent
 from nevo.db.models.teacher_assignment import TeacherClassAssignment
 from nevo.domain.accounts.vocabulary import ConsentStatus, UserRole
-from nevo.domain.consent.vocabulary import REQUIRED_LEARNING_CONSENT
 from nevo.domain.insights.entities import (
     AdaptationEventRow,
     AttemptOverrideRecord,
@@ -739,12 +739,7 @@ class SqlAlchemyInsightsRepository:
             snapshot = await delivery_snapshot(session, student, sitting)
             if sitting is not None:
                 await session.commit()
-            consent_status = await session.scalar(
-                select(ConsentRecord.status).where(
-                    ConsentRecord.subject_user_id == student_id,
-                    ConsentRecord.consent_type == REQUIRED_LEARNING_CONSENT,
-                )
-            )
+            consent_status = await permission_status_of(session, student_id)
             if is_individual(student):
                 # /me: no school record exists, so it would read "pending" for
                 # good. Their own answer, as the consent gate gives it.
@@ -761,7 +756,7 @@ class SqlAlchemyInsightsRepository:
                     engine_config=dict(snapshot["engineConfig"]),
                     accommodations=tuple(snapshot["accommodations"]),
                     baseline_version=(student.baseline_profile or {}).get("version"),
-                    consent_status=consent_status.value if consent_status is not None else None,
+                    consent_status=consent_status.value,
                 ),
             )
 

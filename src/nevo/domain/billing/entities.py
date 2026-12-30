@@ -190,6 +190,10 @@ class InvoicePdfRecord:
     vat_rate: Decimal | None
     #: Printed under the school's name (S102, AO-230). Empty when none.
     address_lines: tuple[str, ...] = ()
+    #: What the school's own bursar files a payment under (S203), as the
+    #: school has them now: a purchase order often follows the invoice.
+    purchase_order_number: str | None = None
+    tax_identification_number: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

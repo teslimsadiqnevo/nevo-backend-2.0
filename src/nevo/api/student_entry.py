@@ -27,9 +27,11 @@ from nevo.api.auth import AuthServiceDependency, SessionResponse, StudentPin, cl
 from nevo.api.casing import CAMEL_CONFIG
 from nevo.api.dependencies import DatabaseSession
 from nevo.api.response_models import CamelResponse
+from nevo.auth.repositories import NETWORK_FAILURES
+from nevo.auth.wiring import protect_identifier
+from nevo.consent.permission import permission_status_of
 from nevo.db.models.account import (
     Class,
-    ConsentRecord,
     School,
     StudentClassEnrollment,
     User,
@@ -38,7 +40,6 @@ from nevo.db.models.auth import AuthLoginAttempt
 from nevo.db.models.product import StudentOnboardingGrant
 from nevo.domain.accounts.age_bands import AgeBand, band_for_date_of_birth, band_for_year_group
 from nevo.domain.accounts.vocabulary import AuthMethod, ConsentStatus, UserRole, UserStatus
-from nevo.domain.consent.vocabulary import REQUIRED_LEARNING_CONSENT
 
 router = APIRouter(prefix="/api/v1/student-entry", tags=["learning product"])
 
@@ -157,12 +158,7 @@ async def _consent_state(
     """Where this child's learning consent stands, in the three real states."""
 
     try:
-        status_value = await session.scalar(
-            select(ConsentRecord.status).where(
-                ConsentRecord.subject_user_id == student_id,
-                ConsentRecord.consent_type == REQUIRED_LEARNING_CONSENT,
-            )
-        )
+        status_value = await permission_status_of(session, student_id)
     except SQLAlchemyError as error:
         await session.rollback()
         raise _entry_check_failed() from error
@@ -321,12 +317,8 @@ class StudentEntryLookup(BaseModel):
     admission_number: str = Field(min_length=1, max_length=60)
 
 
-def _digest(value: str) -> str:
-    return hashlib.sha256(value.encode()).hexdigest()
-
-
 async def _misses(
-    session: AsyncSession, cutoff: datetime, *digests: str
+    session: AsyncSession, cutoff: datetime, digest: str
 ) -> tuple[int, datetime | None]:
     found = (
         await session.execute(
@@ -336,8 +328,8 @@ async def _misses(
                 AuthLoginAttempt.succeeded.is_(False),
                 AuthLoginAttempt.occurred_at >= cutoff,
                 or_(
-                    AuthLoginAttempt.identity_digest.in_(digests),
-                    AuthLoginAttempt.ip_digest.in_(digests),
+                    AuthLoginAttempt.identity_digest == digest,
+                    AuthLoginAttempt.ip_digest == digest,
                 ),
             )
         )
@@ -374,15 +366,20 @@ async def _throttle(session: AsyncSession, identity: str, ip: str, school: str) 
     This child, from this address, against this school. The first two are
     cheap to dodge - a new ID each guess, or a rotated X-Forwarded-For - and
     the third is the one that actually stops a roster being read out.
+
+    Counted apart. A class shares its school's address, so counted with the ID
+    five children mistyping stopped the whole room (S211).
     """
 
     cutoff = datetime.now(UTC) - LOOKUP_WINDOW
-    failures, oldest = await _misses(session, cutoff, identity, ip)
-    if failures >= LOOKUP_MAX_ATTEMPTS and oldest is not None:
-        raise _too_many(oldest + LOOKUP_WINDOW)
-    failures, oldest = await _misses(session, cutoff, school)
-    if failures >= LOOKUP_MAX_PER_SCHOOL and oldest is not None:
-        raise _too_many(oldest + LOOKUP_WINDOW)
+    for digest, limit in (
+        (identity, LOOKUP_MAX_ATTEMPTS),
+        (ip, NETWORK_FAILURES),
+        (school, LOOKUP_MAX_PER_SCHOOL),
+    ):
+        failures, oldest = await _misses(session, cutoff, digest)
+        if failures >= limit and oldest is not None:
+            raise _too_many(oldest + LOOKUP_WINDOW)
 
 
 async def _record(
@@ -454,9 +451,9 @@ async def set_own_pin(
 
     code = payload.school_code.strip().upper()
     admission = payload.admission_number.strip()
-    identity = _digest(f"entry-pin:{code.casefold()}:{admission.casefold()}")
-    ip = _digest(client_ip(request))
-    school = _digest(f"entry-school:{code.casefold()}")
+    identity = protect_identifier(f"entry-pin:{code.casefold()}:{admission.casefold()}")
+    ip = protect_identifier(f"entry-ip:{client_ip(request)}")
+    school = protect_identifier(f"entry-school:{code.casefold()}")
     await _throttle(session, identity, ip, school)
     response.headers["Cache-Control"] = "no-store"
     student = await session.scalar(
@@ -543,9 +540,9 @@ async def lookup_entry(
 
     code = payload.school_code.strip().upper()
     admission = payload.admission_number.strip()
-    identity = _digest(f"entry:{code.casefold()}:{admission.casefold()}")
-    ip = _digest(client_ip(request))
-    school = _digest(f"entry-school:{code.casefold()}")
+    identity = protect_identifier(f"entry:{code.casefold()}:{admission.casefold()}")
+    ip = protect_identifier(f"entry-ip:{client_ip(request)}")
+    school = protect_identifier(f"entry-school:{code.casefold()}")
     await _throttle(session, identity, ip, school)
     response.headers["Cache-Control"] = "no-store"
     try:

@@ -1,8 +1,7 @@
 """Whether what a learner typed may be about harm, and the sealed record of it.
 
-0208, 28 December 2026. Lydia's answers of 28 and 29 December. The branch
-single-parent-permission also follows 0206: whichever merges second is pointed
-at the other.
+0208, 28 December 2026. Lydia's answers of 28 and 29 December. Held until every
+help line is rung, so it is pointed at main's head each time main is merged in.
 """
 
 from collections.abc import Sequence
@@ -12,7 +11,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "20261228_0208"
-down_revision: str | Sequence[str] | None = "20261228_0206"
+down_revision: str | Sequence[str] | None = "20261230_0210"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

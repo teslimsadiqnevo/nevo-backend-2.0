@@ -9,9 +9,9 @@ from fastapi.testclient import TestClient
 from nevo.api.consent import router as consent_router
 from nevo.api.product_auth import router as product_auth_router
 from nevo.consent.service import ConsentService
-from nevo.domain.accounts.vocabulary import ConsentStatus, ConsentType
-from nevo.domain.consent.entities import ConsentActor, ConsentRecordView
-from nevo.domain.consent.vocabulary import ParentContactMethod, ParentRightType
+from nevo.domain.accounts.vocabulary import ConsentStatus
+from nevo.domain.consent.entities import ConsentActor
+from nevo.domain.consent.vocabulary import LEARNING_PERMISSION, ParentContactMethod, ParentRightType
 
 from .fakes import FixedConsentTokenService, MemoryConsentRepository
 
@@ -38,7 +38,7 @@ async def _invite(
         parent_name="Ngozi Okafor",
         parent_contact="parent@example.test",
         contact_method=ParentContactMethod.EMAIL,
-        consent_types=frozenset({ConsentType.DATA_PROCESSING}),
+        consent_types=LEARNING_PERMISSION,
     )
     return actor, queued
 
@@ -74,7 +74,7 @@ def test_parent_token_names_the_child_and_the_school() -> None:
     assert body["schoolName"] == "Bright Star Academy"
     assert body["schoolPhone"] == "+2348012345678"
     assert body["schoolEmail"] == "office@brightstar.test"
-    assert body["consentTypes"] == ["data_processing"]
+    assert body["consentTypes"] == ["cross_border_transfer", "data_processing"]
     assert body["status"] == "pending"
 
 
@@ -152,15 +152,7 @@ def test_student_gate_distinguishes_withdrawn_from_pending() -> None:
         now=lambda: NOW,
     )
     student_id = uuid4()
-    repository.records[(student_id, ConsentType.DATA_PROCESSING)] = ConsentRecordView(
-        id=uuid4(),
-        student_id=student_id,
-        consent_type=ConsentType.DATA_PROCESSING,
-        status=ConsentStatus.WITHDRAWN,
-        confirmation_source=None,
-        confirmed_via=None,
-        confirmed_at=None,
-    )
+    repository.set_permission(student_id, ConsentStatus.WITHDRAWN)
 
     import anyio
 
@@ -209,15 +201,7 @@ def _gate_for(status: ConsentStatus):  # type: ignore[no-untyped-def]
     )
     student_id = uuid4()
     if status is not ConsentStatus.NOT_SENT:
-        repository.records[(student_id, ConsentType.DATA_PROCESSING)] = ConsentRecordView(
-            id=uuid4(),
-            student_id=student_id,
-            consent_type=ConsentType.DATA_PROCESSING,
-            status=status,
-            confirmation_source=None,
-            confirmed_via=None,
-            confirmed_at=None,
-        )
+        repository.set_permission(student_id, status)
     principal = AuthPrincipal(user_id=student_id, role="student", session_id=uuid4())
     return service, principal, anyio.run(lambda: service.student_gate(principal))
 

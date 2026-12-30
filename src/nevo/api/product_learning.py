@@ -3452,6 +3452,7 @@ async def student_profile(
             )
             .order_by(ContentSafetyEvent.acknowledged_at.desc())
         )
+        entries = rows.all()
         acknowledgements = [
             {
                 "eventId": event.id,
@@ -3463,8 +3464,12 @@ async def student_profile(
                 if reviewer
                 else None,
             }
-            for event, reviewer in rows
+            for event, reviewer in entries
         ]
+        if entries:
+            from nevo.safety.service import log_openings
+
+            await log_openings(session, actor, [event.id for event, _ in entries], "profile")
     return {
         "student": {
             "id": str(student.id),

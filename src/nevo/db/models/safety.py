@@ -131,6 +131,36 @@ class SafeguardingNotice(Base):
     )
 
 
+class SafetyEventOpening(Base):
+    """That somebody at the school was handed a safeguarding entry (S213).
+
+    Lydia, 29 December: every opening is logged, with who and when, as the
+    data sharing agreement (3.8) promises. The name is copied, so that it
+    outlives the reader's account; the row goes when the entry itself does.
+    """
+
+    __tablename__ = "safety_event_openings"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    event_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("content_safety_events.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    opened_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    opened_by_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    #: list, seen (pressing Seen hands the entry over again) or profile.
+    place: Mapped[str] = mapped_column(String(16), nullable=False)
+    opened_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
 class SafetyReviewAccess(Base):
     __tablename__ = "safety_review_access"
     id: Mapped[uuid.UUID] = mapped_column(

@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.db.models.account import ConsentRecord, StudentClassEnrollment, User
@@ -134,6 +134,8 @@ class ConsentExpiryService:
                 )
             )
             for refusal in refusals:
+                if await self._still_being_asked(session, refusal.student_id, now):
+                    continue
                 if await self._consent_arrived_late(session, refusal.student_id):
                     # A parent who answered after the link expired is a parent
                     # who answered. Nothing is deleted, and the refusal goes.
@@ -153,6 +155,24 @@ class ConsentExpiryService:
             )
         )
         return status is not None
+
+    @staticmethod
+    async def _still_being_asked(session: AsyncSession, student_id: UUID, now: datetime) -> bool:
+        """Whether a guardian of this child holds a link they can still answer."""
+
+        return (
+            await session.scalar(
+                select(ConsentInvitation.id)
+                .where(
+                    ConsentInvitation.student_id == student_id,
+                    ConsentInvitation.accepted_at.is_(None),
+                    ConsentInvitation.revoked_at.is_(None),
+                    ConsentInvitation.expires_at > now,
+                )
+                .limit(1)
+            )
+            is not None
+        )
 
     @staticmethod
     async def _remove_roster_entry(
@@ -184,7 +204,11 @@ async def already_refused(
     student_id: UUID,
     parent_contact: str,
 ) -> bool:
-    """Whether this parent has already been asked about this child and said no.
+    """Whether this parent is not to be asked about this child again.
+
+    They said no, or they never answered and the child's roster entry has gone.
+    Until it goes, a link nobody answered is not a no, and the school may send
+    another (S205).
 
     Checked before a school sends another invitation, because "we do not
     contact them again" has to be enforced where the contact happens.
@@ -194,6 +218,28 @@ async def already_refused(
         select(ConsentRefusal.id).where(
             ConsentRefusal.student_id == student_id,
             ConsentRefusal.contact_digest == contact_digest(parent_contact),
+            or_(
+                ConsentRefusal.reason != ConsentRefusalReason.NO_RESPONSE,
+                ConsentRefusal.roster_deleted_at.is_not(None),
+            ),
         )
     )
     return refusal is not None
+
+
+async def forget_unanswered(
+    session: AsyncSession,
+    *,
+    student_id: UUID,
+    parent_contact: str,
+) -> None:
+    """Asking again starts the thirty days again, so the lapse is dropped."""
+
+    await session.execute(
+        delete(ConsentRefusal).where(
+            ConsentRefusal.student_id == student_id,
+            ConsentRefusal.contact_digest == contact_digest(parent_contact),
+            ConsentRefusal.reason == ConsentRefusalReason.NO_RESPONSE,
+            ConsentRefusal.roster_deleted_at.is_(None),
+        )
+    )

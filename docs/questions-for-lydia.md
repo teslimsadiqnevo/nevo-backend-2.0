@@ -10,6 +10,7 @@ her ruling and the date, and build it.
 | 10 | Handover 9 | Of the failures that reach nobody (error screens, pictures/narration not made, safety holds, Ask Nevo down, card payment failed, notification email undelivered), should any email support so its line may say so? | Which failures we promise to act on. | 19 Dec |
 | 37 | The help lines, for an adult on /me | "These people listen to children and they are free to call" does not fit an adult. Proposed for them: "These people are free to call." The rest is hers unchanged. | Words somebody in danger reads. | 29 Dec |
 | 38 | The parent's email when a child may hurt themselves | It uses the general worry email: "may be worried or unsafe". Is that enough, or should it say more plainly that it matters today? | What a parent is told about their child's life. | 29 Dec |
+| 39 | 112 as a number a child can tap | It is only in the message, so it is the one number with no call button. Put it first in the list? It needs a name; Yinka suggests "Emergency" (L259). | Her words, beside a number somebody in danger reads. | 30 Dec |
 
 
 

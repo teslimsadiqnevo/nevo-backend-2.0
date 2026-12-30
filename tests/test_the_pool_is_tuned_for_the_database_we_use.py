@@ -31,10 +31,10 @@ LOCAL = "postgresql+asyncpg://u:p@localhost:5432/nevo"
 
 
 @pytest.mark.parametrize("url", [RENDER, LOCAL])
-def test_a_direct_postgres_pays_for_no_pre_ping(url: str) -> None:
-    """~185ms per checkout, for a stale connection that never arrives."""
+def test_a_direct_postgres_is_checked_too(url: str) -> None:
+    """S210: it restarted on 29 December, and dead connections were handed out."""
     pool = create_engine(url).pool
-    assert pool._pre_ping is False
+    assert pool._pre_ping is True
 
 
 @pytest.mark.parametrize("url", [RENDER, LOCAL])
@@ -42,7 +42,7 @@ def test_a_direct_postgres_is_not_recycled_every_280_seconds(url: str) -> None:
     """280s was Supabase's idle window. Here it is only churn - and each new
     connection is a TLS and auth handshake across the Atlantic."""
     pool = create_engine(url).pool
-    assert pool._recycle >= 1800
+    assert pool._recycle >= 600
 
 
 @pytest.mark.parametrize("url", [SUPABASE_TRANSACTION, SUPABASE_SESSION])

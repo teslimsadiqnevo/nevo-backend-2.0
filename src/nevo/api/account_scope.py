@@ -60,6 +60,8 @@ SHARED_ROUTES: frozenset[tuple[str, str]] = frozenset(
     {
         ("GET", f"{API_PREFIX}/auth/session"),
         ("GET", f"{API_PREFIX}/auth/me"),
+        # S200: what this account accepted. A learner's rows are their own.
+        ("GET", f"{API_PREFIX}/agreements/me"),
         ("POST", f"{API_PREFIX}/auth/session/refresh"),
         ("POST", f"{API_PREFIX}/auth/logout"),
         # A crash report reads nothing at all, by school or otherwise, so a

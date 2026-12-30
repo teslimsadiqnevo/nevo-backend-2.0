@@ -18,7 +18,6 @@ from nevo.db.models.account import ConsentRecord, User
 from nevo.db.models.product import LessonProgress, LessonQuestionAttempt, PostLessonProcessing
 from nevo.db.models.signal_event import LessonSession
 from nevo.domain.accounts.vocabulary import ConsentStatus, ConsentType
-from nevo.domain.consent.entities import ConsentRecordView
 from nevo.learner_profiles.post_lesson_worker import PostLessonProcessingWorker
 from nevo.signal_events.service import SignalIngestionService
 from tests.ask_nevo.test_api import FakeAskNevoService
@@ -43,16 +42,10 @@ def configure(runtime, state):
     app.dependency_overrides[get_scaffold_fading_service] = lambda: SimpleNamespace()
     repository = MemoryConsentRepository()
     if state != "missing":
-        repository.records[(runtime.ids["student"], ConsentType.DATA_PROCESSING)] = (
-            ConsentRecordView(
-                id=uuid4(),
-                student_id=runtime.ids["student"],
-                consent_type=ConsentType.DATA_PROCESSING,
-                status=ConsentStatus(state),
-                confirmation_source=None,
-                confirmed_via=None,
-                confirmed_at=datetime.now(UTC) if state == "confirmed" else None,
-            )
+        repository.set_permission(
+            runtime.ids["student"],
+            ConsentStatus(state),
+            datetime.now(UTC) if state == "confirmed" else None,
         )
     app.state.consent_service = ConsentService(
         repository=repository,
@@ -198,7 +191,7 @@ def test_unavailable_consent_stops_all_processing(runtime, failure):
     if failure == "missing_service":
         del runtime.client.app.state.consent_service
     else:
-        repository.consent_status = AsyncMock(side_effect=RuntimeError("database unavailable"))
+        repository.permission_status = AsyncMock(side_effect=RuntimeError("database unavailable"))
     for method, url, payload in requests(runtime, str(uuid4())):
         response = runtime.client.request(method, url, json=payload)
         assert response.status_code == 503, (url, response.text)
@@ -235,20 +228,21 @@ def test_queued_work_waits_for_confirmation_then_resumes(runtime):
                 )
             )
             await session.flush()
-            session.add(
-                ConsentRecord(
-                    subject_user_id=runtime.ids["student"],
-                    consent_type="data_processing",
-                    status="confirmed",
-                    confirmed_by_admin_id=reviewer,
-                    confirmation_source="school",
-                    confirmed_via="written",
-                    confirmed_at=datetime.now(UTC),
-                    parent_name_on_form="Test Guardian",
-                    signed_on=datetime.now(UTC).date(),
-                    notice_version="test",
+            for kind in ("data_processing", "cross_border_transfer"):
+                session.add(
+                    ConsentRecord(
+                        subject_user_id=runtime.ids["student"],
+                        consent_type=kind,
+                        status="confirmed",
+                        confirmed_by_admin_id=reviewer,
+                        confirmation_source="school",
+                        confirmed_via="written",
+                        confirmed_at=datetime.now(UTC),
+                        parent_name_on_form="Test Guardian",
+                        signed_on=datetime.now(UTC).date(),
+                        notice_version="test",
+                    )
                 )
-            )
             job.next_attempt_at = datetime.now(UTC) - timedelta(seconds=1)
         assert await worker.process_next() is True
         profiles.update_after_lesson.assert_awaited_once()

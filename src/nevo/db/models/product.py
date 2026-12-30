@@ -84,6 +84,36 @@ class DpaAcceptance(Base):
     )
 
 
+class SchoolAgreement(Base):
+    """A document a school agreed to by paying, and who paid (S201).
+
+    The page where a school pays says that paying activates its agreement to
+    these. The data sharing agreement is accepted on its own, at setup, and
+    stays in dpa_acceptances.
+    """
+
+    __tablename__ = "school_agreements"
+    __table_args__ = (
+        UniqueConstraint(
+            "school_id", "document", "version", name="uq_school_agreements_school_document_version"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    school_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("schools.id", ondelete="CASCADE"), nullable=False
+    )
+    #: The key of a nevo.compliance.documents.LegalDocument.
+    document: Mapped[str] = mapped_column(String(40), nullable=False)
+    version: Mapped[str] = mapped_column(String(40), nullable=False)
+    accepted_by_user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    accepted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class StudentOnboardingGrant(Base):
     """One-use proof that a pre-auth student supplied a valid class code."""
 

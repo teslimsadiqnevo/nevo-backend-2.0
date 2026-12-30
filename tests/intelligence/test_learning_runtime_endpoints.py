@@ -228,6 +228,7 @@ def runtime(monkeypatch):
     hasher = build_credential_hasher(settings)
     app.state.auth_service = build_auth_service(sessions, settings, credential_hasher=hasher)
     monkeypatch.setattr("nevo.api.product_auth.credential_hasher", lambda: hasher)
+    monkeypatch.setattr("nevo.api.student_entry.protect_identifier", str)
     app.state.adaptation_engine_service = build_adaptation_engine_service(sessions, object())
     app.state.accommodation_inference_service = build_accommodation_inference_service(sessions)
     app.state.insights_service = build_insights_service(sessions)
@@ -1324,17 +1325,18 @@ def test_new_child_first_pin_four_modules_then_lesson_with_real_bearer(runtime):
             )
             session.add(parent)
             await session.flush()
-            session.add(
-                ConsentRecord(
-                    subject_user_id=child.id,
-                    consent_type="data_processing",
-                    status="confirmed",
-                    confirmation_source="parent",
-                    confirmed_by_parent_id=parent.id,
-                    confirmed_via="digital",
-                    confirmed_at=datetime.now(UTC),
+            for kind in ("data_processing", "cross_border_transfer"):
+                session.add(
+                    ConsentRecord(
+                        subject_user_id=child.id,
+                        consent_type=kind,
+                        status="confirmed",
+                        confirmation_source="parent",
+                        confirmed_by_parent_id=parent.id,
+                        confirmed_via="digital",
+                        confirmed_at=datetime.now(UTC),
+                    )
                 )
-            )
             classroom = Class(
                 school_id=child.school_id,
                 name="Primary 5",

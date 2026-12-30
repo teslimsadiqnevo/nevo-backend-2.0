@@ -167,8 +167,15 @@ class RetentionReport(LearningReport):
 
 
 class FurthestBehindReport(LearningReport):
-    """Points between the quarter who started with least secure and the rest."""
+    """The quarter who started with least secure, the rest, and the points between.
 
+    Each gap is the difference of the two shares as given here (S214).
+    """
+
+    rest_secure_at_start: int | None = None
+    rest_secure_now: int | None = None
+    lowest_secure_at_start: int | None = None
+    lowest_secure_now: int | None = None
     gap_at_start: int | None = None
     gap_now: int | None = None
 

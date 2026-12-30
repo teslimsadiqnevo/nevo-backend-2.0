@@ -63,7 +63,7 @@ def test_restore_clears_the_refusal_that_would_block_the_next_request() -> None:
 
 def test_restore_reactivates_only_for_the_consent_that_stops_access() -> None:
     source = inspect.getsource(parent_rights.restore_consent)
-    assert "REQUIRED_LEARNING_CONSENT in restored" in source
+    assert "LEARNING_PERMISSION & set(restored)" in source
     # Guarded on DEACTIVATED rather than set unconditionally: a child
     # deactivated for some other reason is not reactivated by a consent.
     assert "student.status is UserStatus.DEACTIVATED" in source

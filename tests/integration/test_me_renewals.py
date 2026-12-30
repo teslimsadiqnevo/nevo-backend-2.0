@@ -118,7 +118,9 @@ def test_a_month_paid_by_card_says_it_renews_and_never_shows_the_token(renewing)
     answer = client.get("/api/v1/me/subscription", headers=auth)
 
     assert answer.json()["autoRenews"] is True
-    assert answer.json()["renewal"] == {
+    renewal = answer.json()["renewal"]
+    assert renewal.pop("nextChargeAt") < answer.json()["periodEnd"]
+    assert renewal == {
         "tier": "monthly_12",
         "totalNaira": 2686,
         "cardBrand": "visa",
@@ -263,6 +265,44 @@ def test_a_failed_renewal_ends_on_the_free_plan_and_nothing_is_taken_away(renewi
     assert client.get("/api/v1/me/usage", headers=auth).json()["allowance"] == 3
     for path in ("/api/v1/lessons", "/api/v1/me/mastery", "/api/v1/me/progress"):
         assert client.get(path, headers=auth).status_code == 200, path
+
+
+def test_a_refused_card_keeps_the_plan_until_the_last_try(renewing):
+    """S204: a failed renewal never cuts access while it is still being tried."""
+
+    client, mailer, sessions, fake, paystack = renewing
+    email, auth = _paid(client, mailer, fake)
+    ends = _end_the_month(sessions, email)
+    waiting = _subscription(client, auth)["renewal"]
+    assert datetime.fromisoformat(waiting["nextChargeAt"]) == ends - timedelta(hours=2)
+    assert "paymentFailedAt" not in waiting
+
+    ends = _end_the_month(sessions, email, ends_in=-timedelta(minutes=1))
+    paystack.answer = "failed"
+    paystack.run(sessions, mailer)
+    trying = _subscription(client, auth)
+    assert trying["tier"] == "monthly_12" and trying["autoRenews"] is True
+    assert "endedAt" not in trying
+    failed = datetime.fromisoformat(trying["renewal"]["paymentFailedAt"])
+    again = datetime.fromisoformat(trying["renewal"]["nextChargeAt"])
+    assert again - failed == timedelta(hours=24)
+    assert client.get("/api/v1/me/usage", headers=auth).json()["allowance"] == 12
+
+    paystack.answer = "success"
+    paystack.run(sessions, mailer, now=again + timedelta(minutes=1))
+    after = _subscription(client, auth)
+    assert after["tier"] == "monthly_12" and "paymentFailedAt" not in after["renewal"]
+
+
+def test_a_month_nobody_could_charge_for_stops_saying_it_renews(renewing):
+    client, mailer, sessions, fake, _ = renewing
+    email, auth = _paid(client, mailer, fake)
+    _end_the_month(sessions, email, ends_in=-timedelta(days=3, minutes=1))
+
+    after = _subscription(client, auth)
+    assert after["tier"] == "free" and after["autoRenews"] is False
+    assert after["renewal"]["stopped"] == "not_charged"
+    assert "nextChargeAt" not in after["renewal"]
 
 
 def test_paying_by_transfer_does_not_renew(renewing):

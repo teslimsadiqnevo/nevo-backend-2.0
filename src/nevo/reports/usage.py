@@ -17,11 +17,12 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from nevo.db.models.account import Class, ConsentRecord, StudentClassEnrollment, User
+from nevo.consent.permission import permission_statuses
+from nevo.db.models.account import Class, StudentClassEnrollment, User
 from nevo.db.models.attention_flag import AttentionFlag, Escalation
 from nevo.db.models.signal_event import LessonSession
 from nevo.db.models.teacher_assignment import TeacherClassAssignment
-from nevo.domain.accounts.vocabulary import ConsentStatus, ConsentType, UserRole, UserStatus
+from nevo.domain.accounts.vocabulary import ConsentStatus, UserRole, UserStatus
 from nevo.domain.signal_events.vocabulary import LessonCompletionStatus
 from nevo.transformation_metrics.service import REPORTING_FLOOR, WITHHELD_LABEL
 
@@ -75,17 +76,9 @@ async def enrolment(session: AsyncSession, school_id: UUID, period: Period) -> T
     """Students by class and year, with where their consent stands today."""
 
     learners = await _learners(session, school_id)
-    consent: dict[UUID, ConsentStatus] = {
-        student: ConsentStatus(status)
-        for student, status in await session.execute(
-            select(ConsentRecord.subject_user_id, ConsentRecord.status)
-            .join(User, User.id == ConsentRecord.subject_user_id)
-            .where(
-                User.school_id == school_id,
-                ConsentRecord.consent_type == ConsentType.DATA_PROCESSING,
-            )
-        )
-    }
+    consent = await permission_statuses(
+        session, await session.scalars(select(User.id).where(User.school_id == school_id))
+    )
     stages = (
         ConsentStatus.CONFIRMED,
         ConsentStatus.PENDING,

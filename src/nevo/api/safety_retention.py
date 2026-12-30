@@ -230,8 +230,13 @@ async def safety_events(
     pending_only: bool = True,
     limit: int = Query(50, ge=1, le=200),
     before: datetime | None = None,
+    student_id: UUID | None = None,
 ):
-    """Learning Support holders only; never child questions or responses."""
+    """Learning Support holders only; never child questions or responses.
+
+    ``student_id`` answers with that child's entries alone. Every entry
+    returned is logged as opened, so a child's page should ask with it (S213).
+    """
     actor = await _safeguarding_actor(session, principal)
     rows = await safety_service.pending_safety_events(
         session,
@@ -240,8 +245,11 @@ async def safety_events(
         limit=limit,
         before=before,
         actionable_filter=actionable_by_an_adult(),
+        student_id=student_id,
     )
-    return [await _event(session, row) for row in rows]
+    entries = [await _event(session, row) for row in rows]
+    await safety_service.log_openings(session, actor, [row.id for row in rows], "list")
+    return entries
 
 
 @router.post(
@@ -262,7 +270,9 @@ async def acknowledge_safety(
         )
     except safety_service.SafetyEventNotFound as error:
         raise HTTPException(404, detail={"code": "safety_event_not_found"}) from error
-    return await _event(session, row)
+    entry = await _event(session, row)
+    await safety_service.log_openings(session, actor, [row.id], "seen")
+    return entry
 
 
 class RetentionState(CamelResponse):

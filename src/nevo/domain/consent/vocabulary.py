@@ -1,6 +1,7 @@
+from collections.abc import Iterable, Mapping
 from enum import StrEnum
 
-from nevo.domain.accounts.vocabulary import ConsentType
+from nevo.domain.accounts.vocabulary import ConsentStatus, ConsentType
 
 
 class ParentContactMethod(StrEnum):
@@ -72,7 +73,42 @@ class ParentRightType(StrEnum):
 
 
 REQUIRED_LEARNING_CONSENT = ConsentType.DATA_PROCESSING
-"""The one consent a learner cannot start without."""
+"""The record a learner's permission is known by. Never enough on its own:
+ask nevo.consent.permission whether the permission is held."""
+
+LEARNING_PERMISSION = frozenset({ConsentType.DATA_PROCESSING, ConsentType.CROSS_BORDER_TRANSFER})
+"""The one permission a learner cannot start without, and what it is made of.
+
+Lydia, 28 December 2026: handling outside Nigeria is part of the single
+permission. The child is held until it is given, and a no means the child
+cannot use Nevo.
+"""
+
+
+def permission_status(records: Mapping[ConsentType, ConsentStatus]) -> ConsentStatus:
+    """Where the one permission stands, from the records it is made of."""
+
+    held = {kind: status for kind, status in records.items() if kind in LEARNING_PERMISSION}
+    if ConsentStatus.WITHDRAWN in held.values():
+        return ConsentStatus.WITHDRAWN
+    if set(held.values()) <= {ConsentStatus.NOT_SENT}:
+        return ConsentStatus.NOT_SENT
+    if len(held) == len(LEARNING_PERMISSION) and set(held.values()) == {ConsentStatus.CONFIRMED}:
+        return ConsentStatus.CONFIRMED
+    return ConsentStatus.PENDING
+
+
+def whole_permission(consent_types: Iterable[ConsentType]) -> frozenset[ConsentType]:
+    """These types, with all of the permission wherever any of it is named."""
+
+    named = frozenset(consent_types)
+    return named | LEARNING_PERMISSION if named & LEARNING_PERMISSION else named
+
+
+def splits_permission(consent_types: Iterable[ConsentType]) -> bool:
+    """Whether these types name some of the permission and not the rest."""
+
+    return whole_permission(consent_types) != frozenset(consent_types)
 
 
 class AgeCheckState(StrEnum):

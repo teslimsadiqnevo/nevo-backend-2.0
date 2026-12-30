@@ -18,7 +18,11 @@ from nevo.consent.service import DEFAULT_REQUESTED_CONSENT, PARENT_CONSENT_LIFET
 from nevo.db.models.account import ConsentRecord
 from nevo.db.models.consent_assurance import AgeCheck, ConsentRefusal
 from nevo.domain.accounts.vocabulary import ConsentType
-from nevo.domain.consent.vocabulary import AgeCheckState, ConsentRefusalReason
+from nevo.domain.consent.vocabulary import (
+    LEARNING_PERMISSION,
+    AgeCheckState,
+    ConsentRefusalReason,
+)
 from nevo.main import app
 
 
@@ -86,10 +90,13 @@ def test_the_transfer_out_of_nigeria_is_its_own_consent() -> None:
     assert ConsentType.CROSS_BORDER_TRANSFER is not ConsentType.DATA_PROCESSING
 
 
-def test_one_request_asks_one_thing_by_default() -> None:
-    # S42: a two-type request is one the parent page cannot take. The
-    # transfer outside Nigeria is asked as its own request (L108).
-    assert DEFAULT_REQUESTED_CONSENT == frozenset({ConsentType.DATA_PROCESSING})
+def test_a_parent_is_asked_for_the_whole_permission() -> None:
+    # Lydia, 28 December (L241): the transfer outside Nigeria is part of the
+    # single permission. It replaces one consent per request (S42, L108).
+    assert DEFAULT_REQUESTED_CONSENT == LEARNING_PERMISSION
+    assert LEARNING_PERMISSION == frozenset(
+        {ConsentType.DATA_PROCESSING, ConsentType.CROSS_BORDER_TRANSFER}
+    )
 
 
 def test_nothing_is_pre_selected(spec: dict) -> None:
@@ -192,8 +199,9 @@ def test_withdrawing_the_learning_consent_stops_the_child() -> None:
     source = inspect.getsource(parent_rights.withdraw_consent)
 
     assert "UserStatus.DEACTIVATED" in source
-    # Withdrawing only the cross-border consent does not stop them learning.
-    assert "REQUIRED_LEARNING_CONSENT in withdrawn" in source
+    # Naming either half withdraws the permission, and stops them.
+    assert "whole_permission(" in source
+    assert "LEARNING_PERMISSION & set(withdrawn)" in source
 
 
 def test_objecting_is_not_the_same_as_withdrawing() -> None:
@@ -220,20 +228,3 @@ def test_the_consent_record_now_carries_the_missing_definition_fields() -> None:
         "confirmed_via",
         "confirmed_at",
     } <= columns
-
-
-def test_a_request_for_two_consents_is_refused() -> None:
-    from pydantic import ValidationError
-
-    from nevo.api.consent import ParentConsentRequest
-    from nevo.consent.service import ConsentService
-
-    assert "len(consent_types) > 1" in inspect.getsource(ConsentService.request_parent_consent)
-    with pytest.raises(ValidationError):
-        ParentConsentRequest.model_validate(
-            {
-                "parentContact": "parent@example.com",
-                "contactMethod": "email",
-                "consentTypes": ["data_processing", "cross_border_transfer"],
-            }
-        )

@@ -45,6 +45,7 @@ from nevo.auth.config import AuthSettings
 from nevo.auth.errors import AuthError, RateLimitExceededError
 from nevo.auth.parent_codes import ParentLoginCodes
 from nevo.auth.security import Argon2idCredentialHasher
+from nevo.compliance.documents import notice_version
 from nevo.consent.errors import ConsentBelongsToAnotherGuardianError, ConsentError
 from nevo.consent.service import ConsentService
 from nevo.db.models.account import (
@@ -61,14 +62,13 @@ from nevo.domain.accounts.age_bands import band_for_age
 from nevo.domain.accounts.vocabulary import (
     AuthMethod,
     ConsentStatus,
-    ConsentType,
     InvitableRole,
     UserRole,
     UserStatus,
 )
 from nevo.domain.consent.entities import ConsentActor, ParentAccount
 from nevo.domain.consent.vocabulary import (
-    REQUIRED_LEARNING_CONSENT,
+    LEARNING_PERMISSION,
     ParentContactMethod,
     ParentRightType,
 )
@@ -1625,6 +1625,11 @@ async def accept_join(
         user.status = UserStatus.ACTIVE
     else:
         session.add(user)
+    if record.role == "teacher":
+        # The form cannot be sent without agreeing to the privacy policy and
+        # the acceptable use policy (S201).
+        user.terms_version = notice_version()
+        user.terms_accepted_at = datetime.now(UTC)
     await session.flush()
     if record.class_id and record.role == "student":
         session.add(StudentClassEnrollment(student_id=user.id, class_id=record.class_id))
@@ -1657,7 +1662,7 @@ async def accept_join(
                         parent_name="Parent or guardian",
                         parent_contact=record.parent_contact,
                         contact_method=method,
-                        consent_types=frozenset({ConsentType.DATA_PROCESSING}),
+                        consent_types=LEARNING_PERMISSION,
                     )
                     consent_status = ConsentStatus.PENDING
                     record.consent_request_status = ConsentStatus.PENDING.value
@@ -1852,7 +1857,7 @@ async def exercise_parent_right(
             detail={
                 "code": error.code,
                 "message": error.public_message,
-                "consentTypes": [REQUIRED_LEARNING_CONSENT.value],
+                "consentTypes": sorted(kind.value for kind in LEARNING_PERMISSION),
             },
         ) from error
     if outcome is None:

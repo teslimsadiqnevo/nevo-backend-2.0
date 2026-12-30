@@ -283,3 +283,20 @@ def test_a_missing_reason_is_not_an_error_either(model_name) -> None:
         else {"findings": []}
     )
     assert model.model_validate(payload).reason == ""
+
+
+@pytest.mark.parametrize(
+    ("phase", "repeats"),
+    [
+        ("input:ask_nevo.student", True),
+        ("output:ask_nevo.student", True),
+        ("final:ask_nevo.individual", True),
+        ("input:ask_nevo.teacher", False),
+        ("lesson_source", False),
+        ("output:lesson_generation.default", False),
+    ],
+)
+def test_the_checks_sentence_is_not_kept_about_what_a_learner_typed(phase, repeats):
+    from nevo.ai_gateway.safety import about_a_learners_words
+
+    assert about_a_learners_words(phase) is repeats

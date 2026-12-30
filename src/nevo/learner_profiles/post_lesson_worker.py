@@ -9,10 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.attention_flags.service import AttentionFlagDetectionService
 from nevo.consent.guardian import consent_view
-from nevo.db.models.account import ConsentRecord, User
+from nevo.consent.permission import permission_status_of
+from nevo.db.models.account import User
 from nevo.db.models.product import PostLessonProcessing
 from nevo.domain.accounts.vocabulary import ConsentStatus
-from nevo.domain.consent.vocabulary import REQUIRED_LEARNING_CONSENT
 from nevo.intelligence.accommodation_service import AccommodationInferenceService
 from nevo.intelligence.learner_scope import is_individual
 from nevo.learner_profiles.accommodation_history import record_accommodation_changes
@@ -141,12 +141,7 @@ class PostLessonProcessingWorker:
 
     async def _check_consent(self, session_id: UUID, student_id: UUID) -> bool:
         async with self._sessions.begin() as session:
-            consent = await session.scalar(
-                select(ConsentRecord.status).where(
-                    ConsentRecord.subject_user_id == student_id,
-                    ConsentRecord.consent_type == REQUIRED_LEARNING_CONSENT,
-                )
-            )
+            consent = await permission_status_of(session, student_id)
             student = await session.get(User, student_id)
             if student is not None and is_individual(student):
                 # /me: no school consent record exists. An adult needs nobody's

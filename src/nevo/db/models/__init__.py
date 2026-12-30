@@ -90,6 +90,7 @@ from nevo.db.models.product import (
     OfflineDownload,
     ParentDataRequest,
     PostLessonProcessing,
+    SchoolAgreement,
     SchoolInvitation,
     SharedDeviceProfile,
     StudentOnboardingGrant,
@@ -107,7 +108,12 @@ from nevo.db.models.safeguarding_record import (
     SafeguardingReviewer,
     SafeguardingSignIn,
 )
-from nevo.db.models.safety import ContentSafetyEvent, SafeguardingNotice, SafetyReviewAccess
+from nevo.db.models.safety import (
+    ContentSafetyEvent,
+    SafeguardingNotice,
+    SafetyEventOpening,
+    SafetyReviewAccess,
+)
 from nevo.db.models.scheduled_job import ScheduledJobRun
 from nevo.db.models.school_logo import SchoolLogo
 from nevo.db.models.school_results import (
@@ -221,11 +227,13 @@ __all__ = [
     "SafeguardingRecord",
     "SafeguardingReviewer",
     "SafeguardingSignIn",
+    "SafetyEventOpening",
     "SafetyReviewAccess",
     "ScaffoldProblemLog",
     "ScheduledClassMove",
     "ScheduledJobRun",
     "School",
+    "SchoolAgreement",
     "SchoolAssessment",
     "SchoolAssessmentResult",
     "SchoolAssessmentResultRevision",

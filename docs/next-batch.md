@@ -20,6 +20,7 @@ with its commit when it ships.
 
 | Ask | Commit | Date |
 |-----|--------|------|
+| S212: no day is named while a refused /me renewal is still being tried, and the seven-day email names the day the card is charged. S216 (2): `GET /me/consent` lists `ask_nevo` as blocked too. S207: each legal document holds its own versions, all still 1.0 | 9e63ed8 and the commit adding this row | 30 Dec 2026 |
 | S213: each time a safeguarding entry is handed to somebody at a school, who and when is kept in `safety_event_openings` (list, seen or profile). It starts with this deploy; openings before it were never kept. S214: the two shares behind the gap. S215 (2): the check's sentence is no longer kept about what a learner typed | the commit adding this row | 30 Dec 2026 |
 | One parent permission (L241); S200 to S205, S210, S211: dead connections replaced and a restart waited out, agreements kept, a refused card keeps its plan until the last try, an unanswered consent link can be sent again, a class counted apart from a child on its first morning | the commit adding this row | 29 Dec 2026 |
 | Lydia's three /me renewal emails; with nobody in Learning Support the founding admin is told; an adult on /me being told is recorded | the commit adding this row | 28 Dec 2026 |

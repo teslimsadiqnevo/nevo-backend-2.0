@@ -364,6 +364,10 @@ async def opening_source(session: AsyncSession, student: Any, sitting: Any) -> A
     """
     if sitting is not None:
         return sitting
+    from nevo.intelligence.adjustments import stopped
+
+    if stopped(student):
+        return SimpleNamespace(delivery_state={})
     read = await format_read(session, student)
     opening = {"openingFormat": read.default} if read.default != "text" else {}
     return SimpleNamespace(delivery_state=opening)

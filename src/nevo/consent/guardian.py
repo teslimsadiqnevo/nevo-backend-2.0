@@ -93,6 +93,10 @@ class SendPaused(GuardianConsentError):
         self.retry_at = retry_at
 
 
+#: What waits for the guardian: uploading, and asking Nevo (S216).
+BLOCKED_WITHOUT_CONSENT = ("upload", "ask_nevo")
+
+
 @dataclass(frozen=True)
 class ConsentView:
     required: bool
@@ -111,6 +115,8 @@ class GuardianLinkView:
     state: Literal["awaiting", "consented", "replaced"]
     consent_types: tuple[str, ...]
     notice_version: str
+    #: They said no, and have not agreed since (S206).
+    declined_at: datetime | None = None
 
 
 def digest(token: str) -> str:
@@ -171,7 +177,7 @@ async def consent_view(
         invited_at=live.created_at if live else None,
         last_sent_at=live.last_sent_at if live else None,
         dormant_since=clock + DORMANT_AFTER if dormant else None,
-        blocked=("upload",),
+        blocked=BLOCKED_WITHOUT_CONSENT,
         actions=("resend_invite", "change_contact") if live else ("invite_guardian",),
     )
 
@@ -256,6 +262,7 @@ async def resend(
     await _check_send_allowance(session, user.id, now)
     token = secrets.token_urlsafe(32)
     live.token_digest = digest(token)
+    live.declined_at = None
     live.last_sent_at = now
     live.send_count += 1
     return live, token
@@ -283,7 +290,28 @@ async def link_view(session: AsyncSession, token: str) -> GuardianLinkView | Non
         state=state,
         consent_types=tuple(item.value for item in GUARDIAN_CONSENT_TYPES),
         notice_version=consent_version(ConsentType.DATA_PROCESSING),
+        declined_at=invitation.declined_at if state == "awaiting" else None,
     )
+
+
+async def decline_consent(
+    session: AsyncSession, token: str, *, now: datetime | None = None
+) -> Literal["declined", "already_consented", "replaced"] | None:
+    """Record the guardian's no (S206), as a school parent's is recorded.
+
+    The link is not used up, so they can come back to it and agree. No consent
+    record is written: nothing was granted, and the learner stays held.
+    """
+
+    invitation = await _by_token(session, token)
+    if invitation is None:
+        return None
+    if invitation.consented_at is not None:
+        return "already_consented"
+    if invitation.superseded_at is not None:
+        return "replaced"
+    invitation.declined_at = now or datetime.now(UTC)
+    return "declined"
 
 
 async def give_consent(
@@ -344,6 +372,7 @@ async def give_consent(
         record.notice_version = consent_version(consent_type)
 
     invitation.consented_at = now
+    invitation.declined_at = None
     invitation.guardian_name = guardian_name
     invitation.guardian_contact = guardian_contact.strip().casefold()
     invitation.guardian_relationship = relationship

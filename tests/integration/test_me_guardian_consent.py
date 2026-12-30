@@ -76,7 +76,7 @@ def test_the_whole_route_outstanding_to_granted(me):
 
     before = client.get("/api/v1/me/consent", headers=auth).json()
     assert before["state"] == "outstanding"
-    assert before["blocked"] == ["upload"]
+    assert before["blocked"] == ["upload", "ask_nevo"]
     assert before["actions"] == ["invite_guardian"]
 
     guardian = _address()
@@ -120,6 +120,39 @@ def test_the_whole_route_outstanding_to_granted(me):
         assert row.confirmed_by_parent_id is None  # no account was made
         assert row.parent_name_on_form == "Funmi Adeyemi"
         assert row.confirmed_via is ConsentMethod.DIGITAL
+
+
+def test_a_guardian_can_say_no_and_agree_later_from_the_same_link(me):
+    """S206: the no is kept, nothing is granted, and the link stays open."""
+
+    client, mailer, _ = me
+    _, auth = _signed_in(client, mailer, born=_sixteen())
+    guardian = _address()
+    client.post("/api/v1/me/guardian-invite", headers=auth, json={"contact": guardian})
+    token = _guardian_token(mailer, guardian)
+    assert client.get(f"/api/v1/guardian/{token}").json()["declinedAt"] is None
+
+    half = _consent(client, token, crossBorderTransfer=False)
+    unnamed = client.post(
+        f"/api/v1/guardian/{token}/consent",
+        json={"dataProcessing": True, "crossBorderTransfer": True},
+    )
+    assert half.status_code == unnamed.status_code == 422
+
+    no = client.post(
+        f"/api/v1/guardian/{token}/consent",
+        json={"dataProcessing": False, "crossBorderTransfer": False},
+    )
+    assert no.status_code == 200 and no.json() == {"status": "declined"}
+    view = client.get(f"/api/v1/guardian/{token}").json()
+    assert view["state"] == "awaiting" and view["declinedAt"] is not None
+    held = client.get("/api/v1/me/consent", headers=auth).json()
+    assert held["state"] == "outstanding" and held["blocked"] == ["upload", "ask_nevo"]
+
+    assert _consent(client, token).json() == {"status": "consented"}
+    agreed = client.get(f"/api/v1/guardian/{token}").json()
+    assert agreed["state"] == "consented" and agreed["declinedAt"] is None
+    assert client.get("/api/v1/me/consent", headers=auth).json()["state"] == "granted"
 
 
 def test_upload_blocked_by_consent_until_it_lands(me):

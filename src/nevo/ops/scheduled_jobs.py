@@ -138,6 +138,9 @@ def build_scheduled_jobs(
             raise RuntimeError(result.summary())
         return result.summary()
 
+    async def retention_schedule() -> str:
+        return (await retention_service.apply_schedule()).summary()
+
     async def consent_expiry_sweep() -> str:
         return (await ConsentExpiryService(sessions).sweep()).summary()
 
@@ -215,6 +218,7 @@ def build_scheduled_jobs(
             run=attention_digests,
         ),
         ScheduledJob(name="retention.anonymise", interval=HOURLY, run=retention_sweep),
+        ScheduledJob(name="retention.schedule", interval=DAILY, run=retention_schedule),
         ScheduledJob(name="consent.expire_unanswered", interval=DAILY, run=consent_expiry_sweep),
         ScheduledJob(
             name="safety.expire_review_text", interval=DAILY, run=expire_safety_review_text

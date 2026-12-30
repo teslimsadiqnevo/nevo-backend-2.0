@@ -98,7 +98,7 @@ from nevo.db.models.product import (
     UploadSourceBlob,
     UserConnection,
 )
-from nevo.db.models.retention import LearnerPurgeReceipt
+from nevo.db.models.retention import KeptConsent, LearnerPurgeReceipt
 from nevo.db.models.review_evidence import ConceptReviewEvidence
 from nevo.db.models.safety import (
     ContentSafetyEvent,
@@ -171,6 +171,7 @@ __all__ = [
     "IepExportShare",
     "InterventionRecommendation",
     "Invoice",
+    "KeptConsent",
     "LearnerEngagementAnomaly",
     "LearnerProfile",
     "LearnerProfileAttentionFlag",

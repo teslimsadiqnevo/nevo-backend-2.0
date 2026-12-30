@@ -13,6 +13,8 @@ with its commit when it ships.
 | Children held by the one permission | 5 at real schools gave the first half only (Brightwater Academy 4, Lydia's College 1). Their schools send the request again. | When each school next uses Nevo | Counted 29 Dec. |
 | The live database's memory | It is on Render's 256 MB plan and was killed for memory on 29 Dec, which failed sign-ins (S210). The app now copes with a restart; the plan is Teslim's to change. | Before 4 Jan | S210. |
 | A school's renewal | See the answer to question 30. | After January | Lydia, 28 Dec. |
+| S195, S196, S206, S216 (1) | Built on the branch `waits-on-lydia`. Before it merges: questions 40 to 44 are answered and what they change is changed; the number of people the first run of `retention.schedule` would clear is counted and told to Lydia, because it cannot be undone (30 Dec: 5 children, 4 of them test ones, 5 parents, no staff); the migration follows main's latest one. | When Lydia answers | Yinka, 30 Dec. |
+| S207: the corrected documents become 1.1 | One `Edition` line on each in `nevo.compliance.documents`, on the day Yinka's pages change. | Before 1 Jan, if the corrected lines come | Yinka, 30 Dec. |
 
 ## Done
 

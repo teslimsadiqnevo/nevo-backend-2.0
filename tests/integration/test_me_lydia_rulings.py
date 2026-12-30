@@ -221,7 +221,7 @@ def test_the_emails_use_the_approved_words(me):
     invite = [m for m in mailer.sent if m["to"] == guardian][-1]
     assert invite["subject"] == "Ada needs your consent to use Nevo"
     assert "Ada has named you as their parent or guardian." in invite["text"]
-    assert "Ada will not be able to upload anything." in invite["text"]
+    assert "Ada will not be able to upload anything or ask Nevo a question." in invite["text"]
 
 
 def test_a_failed_preparation_reads_as_lydia_wrote_it(me):

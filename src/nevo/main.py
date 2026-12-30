@@ -55,6 +55,7 @@ from nevo.api.intelligence import router as intelligence_router
 from nevo.api.learning_readiness import router as learning_readiness_router
 from nevo.api.learning_support import router as learning_support_router
 from nevo.api.learning_support_records import router as learning_support_records_router
+from nevo.api.lesson_adjustments import router as lesson_adjustments_router
 from nevo.api.lesson_contracts import STRIP_STUDENT_ANSWERS
 from nevo.api.lesson_review import router as lesson_review_router
 from nevo.api.licences import router as licences_router
@@ -544,6 +545,7 @@ app.include_router(mastery_router)
 app.include_router(learning_readiness_router)
 app.include_router(parent_router)
 app.include_router(parent_rights_router)
+app.include_router(lesson_adjustments_router)
 app.include_router(partner_inquiry_router)
 app.include_router(tosse_router)
 app.include_router(permission_router)

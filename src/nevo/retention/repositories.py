@@ -1,20 +1,53 @@
 import hashlib
 import hmac
 from datetime import datetime, timedelta
+from typing import cast
 from uuid import UUID
 
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import aliased
 
 from nevo.db.models.account import ConsentRecord, School, User
 from nevo.db.models.ask_nevo import AskNevoThread
+from nevo.db.models.consent import ParentLink
 from nevo.db.models.retention import LearnerPurgeReceipt
-from nevo.domain.accounts.vocabulary import UserRole
+from nevo.db.models.safety import ContentSafetyEvent
+from nevo.domain.accounts.vocabulary import UserRole, UserStatus
 from nevo.domain.ask_nevo.vocabulary import AskNevoRole
 from nevo.retention.purge import clear_identity, delete_learner_records
 
 #: Lydia, 26 Dec: long enough that an audit in any year can see the year before.
 RECEIPT_MONTHS = 24
+
+
+async def _close_parents_left_with_no_child(
+    session: AsyncSession, student_id: UUID, now: datetime
+) -> None:
+    """Start the parent's own thirty days, since the link that shows it is going."""
+
+    others = aliased(ParentLink)
+    for parent in await session.scalars(
+        select(User)
+        .where(
+            User.id.in_(
+                select(ParentLink.parent_id).where(
+                    ParentLink.student_id == student_id,
+                    ParentLink.parent_id.is_not(None),
+                    ~select(others.id)
+                    .where(
+                        others.parent_id == ParentLink.parent_id,
+                        others.student_id != student_id,
+                    )
+                    .exists(),
+                )
+            ),
+            User.deactivated_at.is_(None),
+        )
+        .with_for_update()
+    ):
+        parent.status = UserStatus.DEACTIVATED
+        parent.deactivated_at = now
 
 
 class SqlAlchemyRetentionRepository:
@@ -96,6 +129,10 @@ class SqlAlchemyRetentionRepository:
             consent_stores = [storage] + ([consent_storage] if consent_storage else [])
             for store in consent_stores:
                 paths.update(await store.list_paths(f"consent/written/{student_id}"))
+            from nevo.retention.schedule import keep_consents
+
+            # Proof of a consent has twelve months of its own (S195).
+            kept_forms = await keep_consents(session, cast(User, student))
             image_path = (student.preferences or {}).get("profileImagePath")
             if isinstance(image_path, str) and image_path.startswith(
                 f"images/profiles/{student_id}/"
@@ -110,7 +147,7 @@ class SqlAlchemyRetentionRepository:
                 )
                 if path
             )
-            for path in paths:
+            for path in paths - kept_forms:
                 if not any(
                     path.startswith(prefix)
                     for prefix in (
@@ -124,6 +161,18 @@ class SqlAlchemyRetentionRepository:
                         await store.delete(path)
                 else:
                     await storage.delete(path)
+            # Safety records stay their twelve months; the child's words in them do not.
+            await session.execute(
+                update(ContentSafetyEvent)
+                .where(
+                    or_(
+                        ContentSafetyEvent.student_id == student_id,
+                        ContentSafetyEvent.actor_user_id == student_id,
+                    )
+                )
+                .values(review_material=None, allowed_material=None)
+            )
+            await _close_parents_left_with_no_child(session, student_id, now)
             counts = await delete_learner_records(session, student)
             clear_identity(student, now)
             job.status, job.error_code, job.completed_at = "completed", None, now

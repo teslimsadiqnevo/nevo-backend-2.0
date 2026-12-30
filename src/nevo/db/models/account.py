@@ -407,6 +407,12 @@ class User(TimestampMixin, Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    #: S196: somebody objected, so nothing Nevo reads from this learner changes
+    #: their lessons. Set and lifted by nevo.intelligence.adjustments.
+    adjustments_stopped_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    adjustments_stopped_by_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     #: The administrator who added this person, where one did. Null for
     #: accounts made before 1 December 2026 and for self sign-ups. S31.
     added_by_user_id: Mapped[uuid.UUID | None] = mapped_column(

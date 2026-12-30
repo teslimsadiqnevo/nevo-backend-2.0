@@ -136,6 +136,8 @@ class SqlAlchemyTeacherDirectoryRepository:
             query = select(User, classes, last_active).where(
                 User.school_id == school_id,
                 User.role == UserRole.TEACHER,
+                # One whose account was cleared has no name left to list.
+                User.anonymised_at.is_(None),
             )
             if search:
                 value = f"%{search.casefold()}%"
@@ -213,6 +215,8 @@ class SqlAlchemyTeacherDirectoryRepository:
                 teacher is None
                 or teacher.school_id != school_id
                 or teacher.role is not UserRole.TEACHER
+                # Cleared thirty days after they left: they are invited afresh.
+                or teacher.anonymised_at is not None
             ):
                 return False
             teacher.status = UserStatus.ACTIVE

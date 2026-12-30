@@ -1,12 +1,21 @@
 """Delete linked learner data; never mistake clearing a name for erasure."""
 
+from __future__ import annotations
+
 import hashlib
 from collections import defaultdict
+from typing import TYPE_CHECKING
+from uuid import UUID
 
-from sqlalchemy import Text, delete, or_, select, text
+from sqlalchemy import ColumnElement, Text, delete, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.db.base import Base
+
+if TYPE_CHECKING:
+    from nevo.db.models.account import User
+
+Targets = defaultdict[str, set[UUID]]
 
 # Explicit ownership, rather than guessing that every staff author owns a pupil.
 OWNERS = {
@@ -18,13 +27,20 @@ OWNERS = {
     "sender_id",
     "recipient_id",
 }
-EXCLUDED = {"users", "learner_purge_receipts"}
+EXCLUDED = {
+    "users",
+    "learner_purge_receipts",
+    # Safety records have twelve months of their own (S195, section 6), so they
+    # do not go with the account. nevo.retention.schedule deletes them.
+    "content_safety_events",
+    "safeguarding_notices",
+    "safety_event_openings",
+    "safety_review_access",
+}
 
 
 async def delete_learner_records(session: AsyncSession, student):
-    from nevo.db.models.account import User
-    from nevo.db.models.ask_nevo import AskNevoInteraction, AskNevoMessage, AskNevoThread
-    from nevo.db.models.frontend_support import Message, MessageThread, Notification
+    from nevo.db.models.ask_nevo import AskNevoInteraction, AskNevoMessage
     from nevo.db.models.product import FeedbackSubmission
 
     # The append-only event trigger permits only a due, receipted retention purge.
@@ -79,6 +95,27 @@ async def delete_learner_records(session: AsyncSession, student):
                 )
             )
         )
+    await _records_naming(session, student, targets)
+    return await _delete(session, targets, composite)
+
+
+async def delete_records_naming(session: AsyncSession, student: User) -> dict[str, int]:
+    """What only the child's name finds, while the account still holds a name.
+
+    Run before a name is cleared: afterwards nothing could tell that a staff
+    chat or a message is about this child, and it would never be deleted.
+    """
+
+    targets: Targets = defaultdict(set)
+    await _records_naming(session, student, targets)
+    return await _delete(session, targets, {})
+
+
+async def _records_naming(session: AsyncSession, student: User, targets: Targets) -> None:
+    from nevo.db.models.account import User
+    from nevo.db.models.ask_nevo import AskNevoMessage, AskNevoThread
+    from nevo.db.models.frontend_support import Message, MessageThread, Notification
+
     # Legacy transcripts/notifications may name a pupil without a structured context ID.
     names = [student.email, student.admission_number, student.login_identifier]
     if student.first_name not in {None, "Former"}:
@@ -117,6 +154,12 @@ async def delete_learner_records(session: AsyncSession, student):
                 .where(MessageThread.school_id == student.school_id, or_(*message_filters))
             )
         )
+
+
+async def _delete(
+    session: AsyncSession, targets: Targets, composite: dict[str, ColumnElement[bool]]
+) -> dict[str, int]:
+    from nevo.db.models.frontend_support import Message, MessageThread
 
     affected_threads = (
         set(

@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.retention.repositories import SqlAlchemyRetentionRepository
+from nevo.retention.schedule import ScheduleResult, apply_schedule
 
 DEFAULT_BATCH_SIZE = 200
 
@@ -76,6 +77,16 @@ class RetentionService:
             chats_removed=chats_removed,
             failed=failed,
             receipts_removed=receipts_removed,
+        )
+
+    async def apply_schedule(self, *, now: datetime | None = None) -> ScheduleResult:
+        """The clocks other than the 180-day one: nevo.retention.schedule (S195)."""
+
+        return await apply_schedule(
+            self._sessions,
+            storage=self._storage,
+            consent_storage=self._consent_storage,
+            now=now,
         )
 
     async def _purge(self, student_id: UUID, now):

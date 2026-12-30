@@ -2350,6 +2350,8 @@ async def start_lesson_session(
     session.add(record)
     await delivery_snapshot(session, actor, record)
     if progress and progress.session_id:
+        from nevo.intelligence.adjustments import stopped
+
         prior = await session.get(LessonSession, progress.session_id)
         if prior and prior.student_id == actor.id and prior.lesson_id == lesson_id:
             record.delivery_state = {
@@ -2358,6 +2360,7 @@ async def start_lesson_session(
                     key: value
                     for key, value in (prior.delivery_state or {}).items()
                     if key in {"reteaching", "guidedProgress", "hintedQuestions"}
+                    and not stopped(actor)
                 },
             }
             # Lydia's checklist, 16: a chosen depth, Slower or More support
@@ -2794,7 +2797,9 @@ async def step_up(
     latest = previous.get("askedIn") or previous.get("segmentId")
     if latest and str(latest) not in asked:
         asked.append(str(latest))
-    if str(segment.id) in asked:
+    from nevo.intelligence.adjustments import stopped
+
+    if str(segment.id) in asked or stopped(actor):
         return StepUpResponse(session_id=sitting.id, available=False)
     item = await harder_item(session, sitting, segment)
     if item is None:

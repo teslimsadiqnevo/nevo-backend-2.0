@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
@@ -5,6 +6,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.api.auth import PrincipalDependency
 from nevo.api.casing import CAMEL_CONFIG
@@ -19,8 +21,10 @@ from nevo.domain.intelligence.entities import (
     AccommodationAnalysis,
     AccommodationSignal,
     AdaptationPlan,
+    AdaptationRequest,
     BreakThresholdResult,
     ContentSegment,
+    LearnerProfileSnapshot,
     ModalitySuggestion,
     ProactiveAdjustment,
     RuntimeSignals,
@@ -47,7 +51,7 @@ from nevo.domain.intelligence.vocabulary import (
 )
 from nevo.domain.learner_profiles.vocabulary import ConfidenceLevel
 from nevo.intelligence.accommodation_service import AccommodationInferenceService
-from nevo.intelligence.adaptation import AdaptationEngineService
+from nevo.intelligence.adaptation import AdaptationEngineService, rule_based_adaptation_plan
 from nevo.intelligence.comprehension import ComprehensionGate, gate_for_position
 from nevo.intelligence.scaffold_service import ScaffoldFadingService
 
@@ -763,6 +767,46 @@ ScaffoldFadingDependency = Annotated[
 ]
 
 
+async def _unadjusted(session: AsyncSession, context: AdaptationRequest) -> AdaptResponse:
+    """The lesson as written, plus only what the learner chose by hand (S196)."""
+
+    from nevo.api.lesson_contracts import student_modalities
+    from nevo.intelligence.delivery_preferences import segment_choice
+
+    plain = replace(
+        context,
+        mode=AdaptationMode.LESSON_LOAD,
+        segments=tuple(replace(item, scaffold_intensity=None) for item in context.segments),
+        signals=RuntimeSignals(),
+    )
+    response = AdaptResponse.from_plan(
+        rule_based_adaptation_plan(request=plain, profile=LearnerProfileSnapshot())
+    )
+    sitting = await session.get(LessonSession, context.session_id) if context.session_id else None
+    rows = {
+        key: row
+        for row in await session.scalars(
+            select(LessonSegment).where(LessonSegment.lesson_id == context.lesson_id)
+        )
+        for key in (str(row.id), row.segment_key)
+    }
+    for item in response.segments:
+        row = rows[item.segment_id]
+        formats = student_modalities(row)  # type: ignore[no-untyped-call]
+        item.available_formats = [ContentModality(value) for value in formats]
+        choice = segment_choice(sitting, row)  # type: ignore[no-untyped-call]
+        if choice.get("modality") in item.available_formats:
+            item.modality = ContentModality(choice["modality"])
+        item.chosen_depth, item.slower = choice.get("depth"), choice.get("slower")
+    current = rows.get(context.signals.current_segment_id or "")
+    if sitting is not None and current is not None:
+        response.comprehension_gate = await gate_for_position(
+            session, sitting, current.sequence_order
+        )
+    await session.commit()
+    return response
+
+
 @router.post("/adapt", response_model=AdaptResponse)
 async def adapt_lesson(
     payload: AdaptRequest,
@@ -785,6 +829,10 @@ async def adapt_lesson(
     context = await prepare_adaptation(
         session, principal, payload, _signals_from_request(payload.signals)
     )
+    from nevo.intelligence.adjustments import stopped
+
+    if stopped(await session.get(User, principal.user_id)):
+        return await _unadjusted(session, context)
     plan = await service.adapt(
         request=context,
         requested_by_user_id=principal.user_id,

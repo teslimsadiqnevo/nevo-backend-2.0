@@ -183,13 +183,14 @@ def guardian_subject(*, learner_first_name: str | None) -> str:
     return f"{learner_first_name or 'A learner'} needs your consent to use Nevo"
 
 
+#: PROPOSED (S216): the two mentions of asking Nevo wait on Lydia (L260).
 def guardian_paragraphs(*, learner_first_name: str | None) -> list[str]:
     name = learner_first_name or "A learner"
     return [
         "Hello,",
         f"{name} has named you as their parent or guardian. They want to use Nevo to "
         "study their own course material, and because they are under 18 we need your "
-        "consent before they can upload anything.",
+        "consent before they can upload anything or ask Nevo a question.",
         "Nevo teaches a lesson to one learner at a time, adapting the level, pace and "
         "format as it reads how they are working.",
         "You do not need to create an account. The page below explains what Nevo does "
@@ -204,7 +205,7 @@ def guardian_footnote(*, learner_first_name: str | None) -> str:
     name = learner_first_name or "they"
     return (
         "If you were not expecting this, you can ignore this email and "
-        f"{name} will not be able to upload anything."
+        f"{name} will not be able to upload anything or ask Nevo a question."
     )
 
 

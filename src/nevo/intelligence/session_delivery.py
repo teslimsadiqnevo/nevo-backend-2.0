@@ -69,6 +69,13 @@ async def delivery_snapshot(session: AsyncSession, student, lesson_session=None)
         from nevo.intelligence.delivery_preferences import delivery_for_read
 
         return delivery_for_read(lesson_session)
+    from nevo.intelligence.adjustments import stopped, unadjusted
+
+    if stopped(student):
+        plain = unadjusted()
+        if lesson_session is not None:
+            lesson_session.delivery_state = plain
+        return plain
     aggregate = await SqlAlchemyAccommodationPatternRepository(
         async_sessionmaker(session.bind, expire_on_commit=False)
     ).aggregate_for_student(student_id=student.id)

@@ -70,7 +70,7 @@ class SqlAlchemyPermissionRepository:
                 await session.execute(
                     select(Admin, User)
                     .join(User, User.id == Admin.user_id)
-                    .where(Admin.school_id == school_id)
+                    .where(Admin.school_id == school_id, User.anonymised_at.is_(None))
                     .order_by(User.last_name, User.first_name, User.email)
                 )
             ).all()
@@ -356,6 +356,9 @@ class SqlAlchemyPermissionRepository:
             if not active and user.status is UserStatus.DEACTIVATED:
                 return self._team_member(admin, user, scopes)
             if user.status not in {UserStatus.ACTIVE, UserStatus.DEACTIVATED}:
+                return None
+            if user.anonymised_at is not None:
+                # Cleared thirty days after they left: they are invited afresh.
                 return None
             if not active and PermissionScope.OVERSIGHT in scopes:
                 oversight_count = await session.scalar(

@@ -280,7 +280,7 @@ class SqlAlchemyStudentRosterRepository:
             ):
                 raise StudentNotFoundError
             if active:
-                if student.retention_purged_at is not None:
+                if student.retention_purged_at is not None or student.anonymised_at is not None:
                     raise RetentionPurgedError
                 if await permission_status_of(session, student.id) is ConsentStatus.WITHDRAWN:
                     raise ConsentWithdrawnError

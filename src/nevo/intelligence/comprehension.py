@@ -384,6 +384,8 @@ def current_teaching(segment, response, current_depth="original", current_format
 
 async def note_attempt(session: Any, sitting: Any, segment: Any, attempt: Any) -> None:
     """Advance the help ladder once per new marked miss, not once per polling request."""
+    from nevo.intelligence.adjustments import stopped_here
+
     if attempt.source == "assessment":
         return
     delivery = dict(sitting.delivery_state or {})
@@ -500,7 +502,10 @@ async def note_attempt(session: Any, sitting: Any, segment: Any, attempt: Any) -
             {
                 "misses": misses,
                 "passed": False,
-                "response": response.model_dump(mode="json", by_alias=True),
+                # S196: the check is asked again, with no other way through it.
+                "response": None
+                if stopped_here(sitting)
+                else response.model_dump(mode="json", by_alias=True),
             }
         )
         states[str(segment.id)] = state

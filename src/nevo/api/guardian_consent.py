@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Request, status
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 from nevo.api import me_responses
 from nevo.api.auth import PrincipalDependency
@@ -56,23 +56,25 @@ class GuardianLinkResponse(CamelResponse):
     state: Literal["awaiting", "consented", "replaced"]
     consent_types: list[str]
     notice_version: str
+    #: When they said no, while they have not agreed since. The link still works.
+    declined_at: datetime | None = None
 
 
 class GuardianConsentRequest(BaseModel):
-    """The guardian names themselves and ticks each consent on its own.
+    """The guardian's answer to the one permission: yes to both, or no.
 
-    Both ticks must be true: a lesson cannot be prepared without sending the
-    material outside Nigeria, so consenting to one and not the other would
-    open nothing. They stay two fields so the answer is specific to each.
+    A lesson cannot be prepared without sending the material outside Nigeria,
+    so agreeing to one and not the other would open nothing: the two always
+    carry the same answer. A yes names the guardian; a no need not (S206).
     """
 
     model_config = CAMEL_CONFIG
 
-    guardian_name: Annotated[str, Field(min_length=1, max_length=255)]
-    guardian_contact: EmailStr
+    guardian_name: Annotated[str, Field(min_length=1, max_length=255)] | None = None
+    guardian_contact: EmailStr | None = None
     relationship: Annotated[str, Field(min_length=1, max_length=80)] | None = None
-    data_processing: Literal[True]
-    cross_border_transfer: Literal[True]
+    data_processing: bool
+    cross_border_transfer: bool
 
     @field_validator("guardian_name", "relationship")
     @classmethod
@@ -84,9 +86,17 @@ class GuardianConsentRequest(BaseModel):
             raise ValueError("must not be blank")
         return stripped
 
+    @model_validator(mode="after")
+    def _one_answer(self) -> GuardianConsentRequest:
+        if self.data_processing != self.cross_border_transfer:
+            raise ValueError("dataProcessing and crossBorderTransfer carry the same answer")
+        if self.data_processing and (self.guardian_name is None or self.guardian_contact is None):
+            raise ValueError("guardianName and guardianContact are required to agree")
+        return self
+
 
 class GuardianConsentResult(CamelResponse):
-    status: Literal["consented", "already_consented"]
+    status: Literal["consented", "already_consented", "declined"]
 
 
 def _view(view: guardian.ConsentView) -> ConsentResponse:
@@ -214,6 +224,7 @@ async def guardian_link(token: str, session: DatabaseSession) -> GuardianLinkRes
         state=view.state,
         consent_types=list(view.consent_types),
         notice_version=view.notice_version,
+        declined_at=view.declined_at,
     )
 
 
@@ -227,16 +238,24 @@ async def guardian_consents(
     payload: GuardianConsentRequest,
     session: DatabaseSession,
 ) -> GuardianConsentResult:
-    """The guardian consents. Writes the learner's consent records; makes no account."""
+    """The guardian agrees or says no. Makes no account either way.
 
+    A yes writes the learner's consent records. A no is kept with the request,
+    and the same link can still be used to agree.
+    """
+
+    outcome: Literal["consented", "already_consented", "declined", "replaced"] | None
     try:
-        outcome = await guardian.give_consent(
-            session,
-            token,
-            guardian_name=payload.guardian_name,
-            guardian_contact=str(payload.guardian_contact),
-            relationship=payload.relationship,
-        )
+        if payload.data_processing:
+            outcome = await guardian.give_consent(
+                session,
+                token,
+                guardian_name=str(payload.guardian_name),
+                guardian_contact=str(payload.guardian_contact),
+                relationship=payload.relationship,
+            )
+        else:
+            outcome = await guardian.decline_consent(session, token)
     except guardian.GuardianConsentError as error:
         raise _public(error) from error
     if outcome is None:

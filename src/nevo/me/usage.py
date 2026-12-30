@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Literal
 from zoneinfo import ZoneInfo
 
@@ -44,7 +44,9 @@ class Usage:
     tier: Tier
     used: int
     allowance: int
-    resets_at: datetime
+    #: Null while a refused renewal is still being tried: the month is over and
+    #: nothing says yet when the next one starts (S212).
+    resets_at: datetime | None
 
     @property
     def remaining(self) -> int:
@@ -112,10 +114,13 @@ async def current_tier(session: AsyncSession, user: User, now: datetime) -> Tier
 
 async def allowance_period(
     session: AsyncSession, user: User, now: datetime
-) -> tuple[Tier, datetime, datetime]:
+) -> tuple[Tier, datetime, datetime | None]:
     """The tier in force and its period [start, end): the paid month, or the
     calendar month on the free tier. Lessons and Ask Nevo count against the
-    same period, so both reset together."""
+    same period, so both reset together.
+
+    The end is None for a month that is over while its renewal is still being
+    tried: it runs on, and has no day of its own to end on (S212)."""
 
     from nevo.me.billing import current_purchase
 
@@ -127,9 +132,7 @@ async def allowance_period(
         # stands in for a row written without one. A month whose renewal is
         # still being tried runs on, against the same allowance (S204).
         end = purchase.period_end or month_end
-        if end <= now:
-            end = now + timedelta(hours=1)
-        return (tier, purchase.period_start or month_start, end)
+        return (tier, purchase.period_start or month_start, end if end > now else None)
     return tiers.FREE, month_start, month_end
 
 
@@ -143,9 +146,9 @@ async def usage_for(session: AsyncSession, user: User, now: datetime | None = No
             UploadJob.requested_by_id == user.id,
             UploadJob.school_id.is_(None),
             UploadJob.created_at >= start,
-            UploadJob.created_at < end,
             # Neither left the learner a lesson.
             UploadJob.status.not_in(("failed", "cancelled")),
+            *([UploadJob.created_at < end] if end is not None else []),
         )
     )
     return Usage(tier=tier, used=int(used or 0), allowance=tier.lessons_per_month, resets_at=end)

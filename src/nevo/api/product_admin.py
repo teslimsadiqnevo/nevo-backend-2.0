@@ -53,7 +53,7 @@ from nevo.api.response_models import (
 )
 from nevo.class_roster.errors import ClassNotFoundError, DuplicateClassError
 from nevo.class_roster.service import ClassRosterService
-from nevo.compliance.documents import DATA_SHARING_VERSION, EFFECTIVE
+from nevo.compliance.documents import DATA_SHARING, EFFECTIVE
 from nevo.consent.errors import ConsentError
 from nevo.consent.service import DEFAULT_REQUESTED_CONSENT
 from nevo.consent.summary import empty_consent_summary, student_consent_summaries
@@ -841,9 +841,10 @@ async def current_dpa_agreement(
         )
     else:
         address = str(raw_address).strip() if raw_address else None
+    edition = DATA_SHARING.edition()
     return DpaAgreementResponse(
-        version=DATA_SHARING_VERSION,
-        effectiveDate=EFFECTIVE,
+        version=DATA_SHARING.version(),
+        effectiveDate=edition.effective if edition else EFFECTIVE,
         controllers=[school.name, "Nevo Learning Limited"],
         controller=f"{school.name} and Nevo Learning Limited, each in its own right",
         schoolId=school.id,

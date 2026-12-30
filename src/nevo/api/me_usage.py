@@ -24,8 +24,9 @@ class UsageResponse(CamelResponse):
     used: int
     allowance: int
     remaining: int
-    #: The first moment of next month, Lagos time. Nothing rolls over.
-    resets_at: datetime
+    #: When the paid month ends, or the first moment of next month on the free
+    #: plan. Nothing rolls over. Null while a refused renewal is being tried.
+    resets_at: datetime | None
 
 
 @router.get("/me/usage", response_model=UsageResponse, responses=me_responses.NOT_FOUND)

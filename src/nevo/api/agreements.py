@@ -60,18 +60,19 @@ class AgreementsResponse(CamelResponse):
 def _row(
     document: documents.LegalDocument,
     *,
-    current: str,
     accepted: str | None = None,
     accepted_at: datetime | None = None,
     **rest: Any,
 ) -> AgreementRow:
+    edition = document.edition()
+    current = document.version()
     return AgreementRow(
         document=document.key,
         title=document.title,
         accepted_version=accepted,
         accepted_at=accepted_at,
         current_version=current,
-        effective_date=documents.EFFECTIVE if current == documents.VERSION else None,
+        effective_date=edition.effective if edition else None,
         is_current=accepted == current if accepted else None,
         **rest,
     )
@@ -79,15 +80,15 @@ def _row(
 
 def _learner(user: User) -> list[AgreementRow]:
     # The learner's terms say the acceptable use policy forms part of them and
-    # is agreed to when they are accepted, so one acceptance covers both.
+    # is agreed to when they are accepted, so one acceptance covers both. Only
+    # the terms' version is stored; the policy's is the one in force that day.
+    accepted_at = user.terms_accepted_at
+    policy = user.terms_version
+    if policy is not None and accepted_at is not None:
+        policy = documents.ACCEPTABLE_USE.version(accepted_at.astimezone(documents.LAGOS).date())
     return [
-        _row(
-            document,
-            current=documents.notice_version(),
-            accepted=user.terms_version,
-            accepted_at=user.terms_accepted_at,
-        )
-        for document in (documents.LEARNER_TERMS, documents.ACCEPTABLE_USE)
+        _row(documents.LEARNER_TERMS, accepted=user.terms_version, accepted_at=accepted_at),
+        _row(documents.ACCEPTABLE_USE, accepted=policy, accepted_at=accepted_at),
     ]
 
 
@@ -125,7 +126,6 @@ async def _school(session: AsyncSession, school_id: UUID) -> list[AgreementRow]:
         agreement, payer = paid.get(document.key, (None, None))
         return _row(
             document,
-            current=documents.notice_version(),
             accepted=agreement.version if agreement else None,
             accepted_at=agreement.accepted_at if agreement else None,
             accepted_by_name=_name(payer),
@@ -135,7 +135,6 @@ async def _school(session: AsyncSession, school_id: UUID) -> list[AgreementRow]:
         by_paying(documents.SCHOOL_TERMS),
         _row(
             documents.DATA_SHARING,
-            current=documents.DATA_SHARING_VERSION,
             accepted=acceptance.version if acceptance else None,
             accepted_at=acceptance.accepted_at if acceptance else None,
             accepted_by_name=_name(admin),
@@ -169,8 +168,7 @@ async def _parent(session: AsyncSession, parent_id: UUID) -> list[AgreementRow]:
                 continue
             rows.append(
                 _row(
-                    documents.CONSENT_STATEMENT,
-                    current=documents.consent_version(record.consent_type),
+                    documents.consent_document(record.consent_type),
                     accepted=record.notice_version,
                     accepted_at=record.confirmed_at,
                     student_id=child.id,

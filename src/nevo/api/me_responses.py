@@ -64,7 +64,8 @@ class UploadTier(CamelResponse):
 class UploadUsage(CamelResponse):
     used: int
     allowance: int
-    resets_at: datetime
+    #: Null while a refused renewal is still being tried.
+    resets_at: datetime | None
     tier: str
 
 

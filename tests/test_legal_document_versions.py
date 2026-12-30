@@ -3,7 +3,13 @@
 import re
 from datetime import date
 
-from nevo.compliance.documents import consent_version, notice_version
+from nevo.compliance.documents import (
+    LEARNER_TERMS,
+    PRIVACY_POLICY,
+    Edition,
+    LegalDocument,
+    consent_version,
+)
 from nevo.compliance.subprocessors import SUBPROCESSORS
 from nevo.consent.cross_border import WHERE
 from nevo.consent.written import consent_form_lines, render_consent_form
@@ -14,14 +20,25 @@ BORDER = ConsentType.CROSS_BORDER_TRANSFER
 
 
 def test_the_new_documents_are_stored_from_the_first_of_january() -> None:
-    assert notice_version(date(2026, 12, 31)) == "2026-09-v1"
-    assert notice_version(date(2027, 1, 1)) == "1.0"
+    assert LEARNER_TERMS.version(date(2026, 12, 31)) == "2026-09-v1"
+    assert PRIVACY_POLICY.version(date(2027, 1, 1)) == "1.0"
     assert consent_version(DATA, date(2026, 12, 31)) == "2026-09-v1"
 
 
 def test_the_consent_outside_nigeria_has_a_version_of_its_own() -> None:
     assert consent_version(BORDER, date(2026, 12, 26)) == "2026-09-v1"
     assert consent_version(BORDER, date(2026, 12, 27)) == "1.0"
+
+
+def test_correcting_one_document_leaves_the_day_before_as_it_was() -> None:
+    corrected = LegalDocument(
+        "learner_terms",
+        "Terms of Use",
+        (*LEARNER_TERMS.editions, Edition("1.1", date(2027, 1, 5))),
+    )
+    assert corrected.version(date(2027, 1, 4)) == "1.0"
+    assert corrected.version(date(2027, 1, 5)) == "1.1"
+    assert LEARNER_TERMS.version(date(2027, 1, 5)) == "1.0"
 
 
 def test_the_paper_form_carries_lydias_words_and_names_no_company() -> None:

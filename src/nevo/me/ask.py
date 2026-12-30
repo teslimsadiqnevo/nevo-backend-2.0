@@ -88,13 +88,23 @@ class AskPlan:
 
         if not self.exhausted:
             return ""
-        when = self.allowance.available_again_at.astimezone(LAGOS)
+        upgrade = self.upgrade_to
+        again = self.allowance.available_again_at
+        if again is None:
+            # A refused renewal is still being tried, so no day is true (S212).
+            # Lydia's own lines without their date, until she writes this one.
+            if upgrade is not None:
+                return (
+                    "You've used this month's questions on your plan. "
+                    f"{upgrade.name} gives you more."
+                )
+            return "You've used this month's questions. If you need more, get in touch."
+        when = again.astimezone(LAGOS)
         if self.limit == "day":
             return (
                 "You've asked all the questions you can today. Ask Nevo is back "
                 f"{when.strftime('%A morning')}. Your lessons are all still here."
             )
-        upgrade = self.upgrade_to
         if upgrade is not None:
             return (
                 "You've used this month's questions on your plan. They come back on "
@@ -125,7 +135,7 @@ async def ask_plan(session: AsyncSession, user: User, now: datetime | None = Non
         select(func.coalesce(func.sum(AskNevoDailyUsage.units_spent), 0)).where(
             AskNevoDailyUsage.actor_user_id == user.id,
             AskNevoDailyUsage.usage_date >= school_day(start),
-            AskNevoDailyUsage.usage_date < school_day(end),
+            *([AskNevoDailyUsage.usage_date < school_day(end)] if end is not None else []),
         )
     )
     return AskPlan(

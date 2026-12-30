@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.api.product_common import can_access_student
-from nevo.compliance.documents import consent_version, notice_version
+from nevo.compliance.documents import PRIVACY_POLICY, consent_version
 from nevo.consent.cross_border import WHERE
 from nevo.db.models.account import User
 from nevo.db.models.consent import ParentLink
@@ -70,7 +70,7 @@ def consent_form_lines(*, school_name: str, student_name: str | None = None) -> 
         "Parent's name (please print): ______________________________",
         "Relationship to the child: _________________________________",
         "",
-        f"Privacy notice version {notice_version()}. Handling outside Nigeria",
+        f"Privacy notice version {PRIVACY_POLICY.version()}. Handling outside Nigeria",
         f"version {consent_version(ConsentType.CROSS_BORDER_TRANSFER)}. Keep the top copy; "
         "return this page to the",
         "school office.",

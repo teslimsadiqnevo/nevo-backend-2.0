@@ -4057,7 +4057,7 @@ def _upload_refusal(refusal: UploadRefused) -> HTTPException:
         detail["usage"] = {
             "used": refusal.usage.used,
             "allowance": refusal.usage.allowance,
-            "resetsAt": refusal.usage.resets_at.isoformat(),
+            "resetsAt": (refusal.usage.resets_at.isoformat() if refusal.usage.resets_at else None),
             "tier": refusal.usage.tier.key,
         }
     return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)

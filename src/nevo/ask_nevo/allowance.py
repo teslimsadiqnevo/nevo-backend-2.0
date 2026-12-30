@@ -126,10 +126,13 @@ class Allowance:
         return month is not None and month < RESERVE_UNITS
 
     @property
-    def available_again_at(self) -> datetime:
-        """When asking works again: tomorrow, or the next period if that is spent."""
+    def available_again_at(self) -> datetime | None:
+        """When asking works again: tomorrow, or the next period if that is spent.
 
-        if self.month_exhausted and self.month_resets_at is not None:
+        None when the period is spent and nothing says when the next begins.
+        """
+
+        if self.month_exhausted:
             return self.month_resets_at
         return self.resets_at
 

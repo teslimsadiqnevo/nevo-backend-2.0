@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.api.account_scope import AccountType
 from nevo.auth.wiring import protect_identifier
-from nevo.compliance.documents import notice_version
+from nevo.compliance.documents import LEARNER_TERMS
 from nevo.consent import guardian
 from nevo.db.models.account import User
 from nevo.db.models.auth import AuthLoginAttempt, EmailConfirmation
@@ -322,7 +322,7 @@ async def register(
         password_hash=password_hash,
         date_of_birth=date_of_birth,
         terms_accepted_at=now,
-        terms_version=notice_version(),
+        terms_version=LEARNER_TERMS.version(),
     )
     session.add(user)
     try:

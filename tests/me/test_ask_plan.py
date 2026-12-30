@@ -1,5 +1,6 @@
 """Each /me plan's Ask Nevo allowance: what is left, which limit stops, what gives more."""
 
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
 from nevo.ask_nevo.allowance import RESERVE_UNITS, Allowance
@@ -65,6 +66,14 @@ def test_the_period_runs_out_and_comes_back_when_it_renews():
     assert plan.allowance.available_again_at == plan.allowance.month_resets_at
     assert plan.upgrade_to is tiers.TWENTY_FIVE
     assert "Full" in plan.message()
+
+
+def test_no_day_is_named_while_a_refused_renewal_is_still_being_tried():
+    for tier in (tiers.TWELVE, tiers.TOP):
+        plan = _plan(tier, period=tier.ask_units_per_month)
+        plan = replace(plan, allowance=replace(plan.allowance, month_resets_at=None))
+        assert plan.limit == "plan" and plan.allowance.available_again_at is None
+        assert "come back" not in plan.message() and plan.message().startswith("You've used")
 
 
 def test_the_top_plan_offers_contact_not_a_bigger_plan():

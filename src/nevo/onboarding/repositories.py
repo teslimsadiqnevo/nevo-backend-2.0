@@ -34,7 +34,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.billing.address import address_at_issue
-from nevo.compliance.documents import ACCEPTABLE_USE, SCHOOL_TERMS, notice_version
+from nevo.compliance.documents import ACCEPTABLE_USE, SCHOOL_TERMS
 from nevo.db.models.account import Class, School, StudentClassEnrollment, User
 from nevo.db.models.billing import Invoice, PaymentTransaction
 from nevo.db.models.onboarding import OnboardingRow, SchoolOnboarding
@@ -370,7 +370,7 @@ class SqlAlchemyOnboardingRepository:
                 .values(
                     school_id=school_id,
                     document=document.key,
-                    version=notice_version(),
+                    version=document.version(),
                     accepted_by_user_id=payer or actor_id,
                     accepted_at=paid_at or datetime.now(UTC),
                 )

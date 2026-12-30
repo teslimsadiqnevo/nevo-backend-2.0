@@ -26,7 +26,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from nevo.compliance.documents import consent_version, notice_version
+from nevo.compliance.documents import consent_version
 from nevo.db.models.account import ConsentRecord, User
 from nevo.db.models.consent import GuardianInvitation
 from nevo.domain.accounts.age_bands import age_on
@@ -282,7 +282,7 @@ async def link_view(session: AsyncSession, token: str) -> GuardianLinkView | Non
         learner_first_name=learner.first_name if learner else None,
         state=state,
         consent_types=tuple(item.value for item in GUARDIAN_CONSENT_TYPES),
-        notice_version=notice_version(),
+        notice_version=consent_version(ConsentType.DATA_PROCESSING),
     )
 
 

@@ -34,6 +34,7 @@ from nevo.core.config import get_settings
 from nevo.db.models.account import User
 from nevo.db.models.me import MePurchase, MeRenewal
 from nevo.me import tiers
+from nevo.me.renewals import CHARGE_LEAD
 from nevo.me.usage import LAGOS
 from nevo.notifications import me_copy
 from nevo.notifications.branding import render_email
@@ -157,7 +158,10 @@ async def send_renewal_reminders(
                 # under it; the lapsed one has neither (ME-K25).
                 cta = (me_copy.RENEWAL_CTA, link) if kind == "ending" else None
                 if kind == "ending" and renewal is not None and renewal.on and tier is not None:
-                    date = ends_on(purchase.period_end)
+                    # The day the card is charged, which for a month ending just
+                    # after midnight is the evening before (S212): "cancel it
+                    # before then" has to come before the charge.
+                    date = ends_on(purchase.period_end - CHARGE_LEAD)
                     subject = me_copy.renewing_subject(renews_on=date)
                     paragraphs = me_copy.renewing_paragraphs(
                         renews_on=date,

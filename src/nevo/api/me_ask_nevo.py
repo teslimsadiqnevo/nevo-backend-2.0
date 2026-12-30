@@ -90,9 +90,11 @@ class MeAskAllowance(CamelResponse):
     #: Which allowance ran out: "day" (back tomorrow) or "plan" (back when
     #: the plan period renews). Null while there is some left.
     limit: Literal["day", "plan"] | None = None
-    #: When asking works again; the day's reset while there is some left.
-    resets_at: datetime
-    #: When the plan period, and with it the period's questions, renews.
+    #: When asking works again; the day's reset while there is some left. Null
+    #: when the plan's questions are used and its renewal is still being tried.
+    resets_at: datetime | None
+    #: When the plan period, and with it the period's questions, renews. Null
+    #: while a refused renewal is still being tried.
     period_resets_at: datetime | None = None
     #: Ready to render when exhausted (Lydia's approved words).
     message: str = ""
@@ -156,7 +158,7 @@ def _limit_reached(plan: AskPlan) -> HTTPException:
             # client that already handles it keeps working; limit says which.
             "code": "ask_nevo_daily_limit" if plan.limit == "day" else "ask_nevo_plan_limit",
             "message": allowance.message,
-            "resetsAt": allowance.resets_at.isoformat(),
+            "resetsAt": allowance.resets_at.isoformat() if allowance.resets_at else None,
             "allowance": allowance.model_dump(by_alias=True, mode="json"),
         },
     )

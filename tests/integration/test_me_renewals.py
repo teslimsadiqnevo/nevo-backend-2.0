@@ -286,7 +286,19 @@ def test_a_refused_card_keeps_the_plan_until_the_last_try(renewing):
     failed = datetime.fromisoformat(trying["renewal"]["paymentFailedAt"])
     again = datetime.fromisoformat(trying["renewal"]["nextChargeAt"])
     assert again - failed == timedelta(hours=24)
-    assert client.get("/api/v1/me/usage", headers=auth).json()["allowance"] == 12
+    usage = client.get("/api/v1/me/usage", headers=auth).json()
+    assert usage["allowance"] == 12 and usage["resetsAt"] is None
+
+    async def asking():
+        from nevo.db.models.account import User
+        from nevo.me.ask import ask_plan
+
+        async with sessions() as session:
+            learner = await session.scalar(select(User).where(User.email == email))
+            return await ask_plan(session, learner)
+
+    allowance = asyncio.run(asking()).allowance
+    assert allowance.month_resets_at is None and allowance.available_again_at is not None
 
     paystack.answer = "success"
     paystack.run(sessions, mailer, now=again + timedelta(minutes=1))

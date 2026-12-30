@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from nevo.compliance.documents import notice_version
+from nevo.compliance.documents import PRIVACY_POLICY
 from nevo.consent.written import consent_form_lines, render_consent_form
 from nevo.db.models.account import ConsentRecord
 from nevo.main import app
@@ -62,7 +62,7 @@ def test_the_form_is_one_permission_that_covers_handling_outside_nigeria() -> No
 
 
 def test_the_form_names_the_notice_version_a_parent_signed_against() -> None:
-    assert notice_version() in "\n".join(consent_form_lines(school_name="Sunrise Academy"))
+    assert PRIVACY_POLICY.version() in "\n".join(consent_form_lines(school_name="Sunrise Academy"))
 
 
 def test_the_form_says_withdrawal_is_no_harder_than_consenting() -> None:

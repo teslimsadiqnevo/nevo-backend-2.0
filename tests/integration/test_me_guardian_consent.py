@@ -76,7 +76,7 @@ def test_the_whole_route_outstanding_to_granted(me):
 
     before = client.get("/api/v1/me/consent", headers=auth).json()
     assert before["state"] == "outstanding"
-    assert before["blocked"] == ["upload"]
+    assert before["blocked"] == ["upload", "ask_nevo"]
     assert before["actions"] == ["invite_guardian"]
 
     guardian = _address()

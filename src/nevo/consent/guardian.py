@@ -93,6 +93,10 @@ class SendPaused(GuardianConsentError):
         self.retry_at = retry_at
 
 
+#: What waits for the guardian: uploading, and asking Nevo (S216).
+BLOCKED_WITHOUT_CONSENT = ("upload", "ask_nevo")
+
+
 @dataclass(frozen=True)
 class ConsentView:
     required: bool
@@ -171,7 +175,7 @@ async def consent_view(
         invited_at=live.created_at if live else None,
         last_sent_at=live.last_sent_at if live else None,
         dormant_since=clock + DORMANT_AFTER if dormant else None,
-        blocked=("upload",),
+        blocked=BLOCKED_WITHOUT_CONSENT,
         actions=("resend_invite", "change_contact") if live else ("invite_guardian",),
     )
 

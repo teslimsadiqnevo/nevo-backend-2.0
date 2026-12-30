@@ -1,8 +1,4 @@
-"""What a school agreed to by paying (S201).
-
-0208 is held for the safeguarding branch, whose migration is pointed here when
-it merges.
-"""
+"""What a school agreed to by paying (S201)."""
 
 from collections.abc import Sequence
 

@@ -153,8 +153,11 @@ def test_the_learning_reports_for_a_year_group_and_never_a_small_one(school):
     assert body["depthOfUnderstanding"]["knowingAndUnderstanding"] == 75
     assert body["didItHold"]["state"] == "no_evidence"
     # The five who started furthest behind had nothing secure; the rest, 6 of 7.
-    assert body["furthestBehind"]["gapAtStart"] == 86
-    assert body["furthestBehind"]["gapNow"] < 86
+    behind = body["furthestBehind"]
+    assert (behind["restSecureAtStart"], behind["lowestSecureAtStart"]) == (86, 0)
+    assert behind["gapAtStart"] == 86
+    # S214: the gap is what the two shares leave, as rounded.
+    assert behind["gapNow"] == behind["restSecureNow"] - behind["lowestSecureNow"] < 86
 
     small = _call(school, "GET", "/api/v1/reports/learning", params={"yearGroup": "JSS 2"}).json()
     assert small["fromTheStartToNow"] == {

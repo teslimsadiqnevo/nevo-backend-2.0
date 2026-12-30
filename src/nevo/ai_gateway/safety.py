@@ -153,6 +153,16 @@ class SafetyBlocked(AiGatewayError):
         super().__init__(f"content safety blocked {phase or 'content'}: {detail}")
 
 
+#: The two prompts that carry what a learner typed.
+LEARNER_PROMPTS = frozenset({"ask_nevo.student", "ask_nevo.individual"})
+
+
+def about_a_learners_words(phase: str) -> bool:
+    """Their question on its way in, or the answer to it on its way out."""
+
+    return str(phase).partition(":")[2] in LEARNER_PROMPTS
+
+
 class SafetyDecision(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal["allow", "block", "safeguard"]
@@ -793,7 +803,8 @@ class ContentSafetyGuard:
                     chunk_index=chunk_index,
                     chunk_count=chunk_count,
                     lesson_context=lesson_context,
-                    reason=reason or None,
+                    # The sentence can repeat what the child wrote (S215).
+                    reason=None if about_a_learners_words(phase) else reason or None,
                     policy_version=POLICY_VERSION_V2
                     if isinstance(decision, SafetyDecisionV2)
                     else POLICY_VERSION,

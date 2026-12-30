@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID
@@ -12,7 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from nevo.api.safety_retention import NOT_ACTIONABLE_ALONE
 from nevo.db.models.account import Class, StudentClassEnrollment, User
 from nevo.db.models.frontend_support import NotificationEmailDelivery
-from nevo.db.models.safety import ContentSafetyEvent, SafeguardingNotice, SafetyReviewAccess
+from nevo.db.models.safety import (
+    ContentSafetyEvent,
+    SafeguardingNotice,
+    SafetyEventOpening,
+    SafetyReviewAccess,
+)
 
 WEEKLY_METRICS_POLICY_VERSION = "child-safety-2026-11-v2"
 
@@ -186,6 +192,27 @@ async def told_about(session: AsyncSession, event_id: UUID) -> list[Row[Any]]:
     )
 
 
+async def log_openings(
+    session: AsyncSession,
+    actor: User,
+    event_ids: Iterable[UUID],
+    place: Literal["list", "seen", "profile"],
+) -> None:
+    """S213: who was handed each entry, and when. Kept before it is handed over.
+
+    A failure here is raised, so that no entry is read without its line.
+    """
+
+    name = " ".join(filter(None, (actor.first_name, actor.last_name))) or actor.email or ""
+    session.add_all(
+        SafetyEventOpening(
+            event_id=event_id, opened_by_user_id=actor.id, opened_by_name=name, place=place
+        )
+        for event_id in event_ids
+    )
+    await session.commit()
+
+
 async def pending_safety_events(
     session: AsyncSession,
     school_id: UUID,
@@ -194,6 +221,7 @@ async def pending_safety_events(
     limit: int,
     before: datetime | None,
     actionable_filter,
+    student_id: UUID | None = None,
 ) -> list[ContentSafetyEvent]:
     """Learning Support holders only; never child questions or responses."""
     query = (
@@ -207,6 +235,8 @@ async def pending_safety_events(
             actionable_filter,
         )
     )
+    if student_id is not None:
+        query = query.where(ContentSafetyEvent.student_id == student_id)
     if pending_only:
         query = query.where(ContentSafetyEvent.acknowledged_at.is_(None))
     if before is not None:

@@ -131,7 +131,8 @@ def _furthest_behind(
 ) -> Finding:
     """The gap between the quarter who started with least secure and the rest.
 
-    In points: the rest's share of concepts secure less the quarter's. Who is
+    Both shares, and the points between them as rounded, so that what a head
+    reads adds up (S214): the gap is never shown on its own. Who is
     in the quarter is settled at the start and does not change after. Both
     sides have to be big enough to report.
     """
@@ -152,13 +153,22 @@ def _furthest_behind(
     if len(rest) < REPORTING_FLOOR:
         return Finding("withheld")
 
-    def gap(at: dict[Pair, dict[str, bool]]) -> int:
-        def mean(group: list[UUID]) -> float:
-            return sum(share(student, at) for student in group) / len(group)
+    def secure(group: list[UUID], at: dict[Pair, dict[str, bool]]) -> int:
+        return round(100 * sum(share(student, at) for student in group) / len(group))
 
-        return round(100 * (mean(rest) - mean(behind)))
-
-    return Finding("available", {"gap_at_start": gap(start), "gap_now": gap(end)})
+    rest_start, rest_now = secure(rest, start), secure(rest, end)
+    lowest_start, lowest_now = secure(behind, start), secure(behind, end)
+    return Finding(
+        "available",
+        {
+            "rest_secure_at_start": rest_start,
+            "rest_secure_now": rest_now,
+            "lowest_secure_at_start": lowest_start,
+            "lowest_secure_now": lowest_now,
+            "gap_at_start": rest_start - lowest_start,
+            "gap_now": rest_now - lowest_now,
+        },
+    )
 
 
 async def _retention(

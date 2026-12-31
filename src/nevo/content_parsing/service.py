@@ -30,6 +30,7 @@ from nevo.content_parsing.descriptions import clean_lesson_description
 from nevo.content_parsing.failures import failure_reason, new_incident
 from nevo.content_parsing.levels import LEVEL_RULE
 from nevo.content_parsing.repositories import SqlAlchemyContentParsingRepository
+from nevo.content_parsing.standard_form import typeable_steps, written
 from nevo.domain.ai_gateway.entities import AiGenerationRequest
 from nevo.domain.ai_gateway.vocabulary import AiService
 from nevo.domain.content_parsing.entities import (
@@ -2379,17 +2380,20 @@ def calculation_working(value: object, layout: object) -> dict[str, object] | No
     return None
 
 
-def _final_answer(value: object, last_step: dict[str, object]) -> str:
+def _final_answer(value: object, last_step: dict[str, object], last_form: str = "") -> str:
     """What the whole calculation comes to, or "" when nobody said (S220).
 
     The model often leaves this out while every step is sound, and refusing
     the variant for it cost Lydia's lesson all five of its calculations on
     31 Dec. The last line of working is the answer when the learner types it
     as a number. A choice, a drag or a phrase may be a check on the result
-    rather than the result, so those are not read as one.
+    rather than the result, so those are not read as one. last_form is the
+    last line's answer when it was in standard form and asked for in parts.
     """
 
-    stated = "" if value is None or isinstance(value, bool) else str(value).strip()
+    stated = "" if value is None or isinstance(value, bool) else str(written(value)).strip()
+    if not stated and last_form:
+        return last_form
     if stated or last_step["expectedInput"] != "numeric":
         return stated
     answer = str(last_step["answer"]).strip()
@@ -2405,6 +2409,7 @@ def _validated_calculation_variant(
     steps = variant.get("steps")
     if not isinstance(steps, list) or len(steps) < 2:
         return None, "calculation_variant_too_few_steps"
+    steps, last_form = typeable_steps(steps)
     normalized_steps: list[dict[str, object]] = []
     for index, step in enumerate(steps, start=1):
         if not isinstance(step, dict):
@@ -2576,7 +2581,7 @@ def _validated_calculation_variant(
                     for highlight in step["highlights"]
                 ):
                     step["highlights"].append({"target": target, "role": "result"})
-    answer = _final_answer(variant.get("answer"), normalized_steps[-1])
+    answer = _final_answer(variant.get("answer"), normalized_steps[-1], last_form)
     if not answer:
         # The contract carries an answer so a client never has to infer one
         # from the last step. Accepting a variant without it would put the

@@ -38,3 +38,4 @@ with its commit when it ships.
 | readAloud required on every reading run (422 `read_aloud_required`), after the frontend began sending it (check 92) | the commit adding this row | 23 Dec 2026 |
 | ME-K38: the engine's six routes open to /me | a11e8bd | 18 Dec 2026 |
 | S220: a calculation whose overall answer the AI left out keeps its steps. The last step's typed number is used, or the AI is asked once more; before, all its steps were dropped and it showed as text. Lessons already made need writing again | the commit adding this row | 31 Dec 2026 |
+| S220: a step answered in standard form (3.01 × 10²³) is asked for in two parts a learner can type, the number in front and the power of ten; the overall answer is stored as 3.01 × 10²³, never 3.01e+23. New lessons only | the commit adding this row | 31 Dec 2026 |

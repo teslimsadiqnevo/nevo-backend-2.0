@@ -36,7 +36,7 @@ def test_a_stated_answer_wins_and_a_stated_nought_counts():
 
 
 @pytest.mark.parametrize(
-    "last", [CHOICE, {"prompt": "n?", "expectedInput": "numeric", "answer": "6 x 10^23"}]
+    "last", [CHOICE, {"prompt": "n?", "expectedInput": "numeric", "answer": "about 6"}]
 )
 def test_anything_but_a_typed_number_is_not_guessed_from(last):
     variant, refused = _validated_calculation_variant({"steps": [MASS, last]})

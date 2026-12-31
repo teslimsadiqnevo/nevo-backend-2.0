@@ -26,6 +26,8 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from nevo.content_parsing.standard_form import read
+
 logger = logging.getLogger(__name__)
 
 PROMPT_NAME = "calculation_support.default"
@@ -152,6 +154,8 @@ def clean_support(payload: dict[str, Any], step_ids: set[str]) -> dict[str, dict
                 )
             except ValidationError:
                 continue
+            if mini.input != "choice" and read(mini.answer) is not None:
+                continue  # standard form cannot be typed on the number pad
             minis.append(mini.model_dump(by_alias=True, exclude_none=True))
         if len({mini["id"] for mini in minis}) != len(minis):
             minis = []

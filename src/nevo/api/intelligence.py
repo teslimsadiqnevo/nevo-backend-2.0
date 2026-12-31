@@ -1,5 +1,5 @@
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal, cast
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -48,7 +48,11 @@ from nevo.domain.intelligence.vocabulary import (
 from nevo.domain.learner_profiles.vocabulary import ConfidenceLevel
 from nevo.intelligence.accommodation_service import AccommodationInferenceService
 from nevo.intelligence.adaptation import AdaptationEngineService
-from nevo.intelligence.comprehension import ComprehensionGate, gate_for_position
+from nevo.intelligence.comprehension import (
+    ComprehensionGate,
+    comprehension_gate_enabled,
+    gate_for_position,
+)
 from nevo.intelligence.scaffold_service import ScaffoldFadingService
 
 router = APIRouter(prefix="/api/intelligence", tags=["intelligence"])
@@ -973,6 +977,52 @@ async def adapt_lesson(
         ):
             # A direct attempt hand-off may be on screen without an engine-issued decision.
             response.adjustment_disposition = "retain"
+    if (
+        sitting is not None
+        and current_row is not None
+        and latest is not None
+        and latest.correct is False
+        and not comprehension_gate_enabled()
+    ):
+        from nevo.api.lesson_contracts import student_modalities
+        from nevo.intelligence.format_offer import LABELS, format_to_offer, settled
+
+        modes = student_modalities(current_row)  # type: ignore[no-untyped-call]
+        standing = response.proactive_adjustment
+        if standing is not None and standing.action is ProactiveAction.OFFER_MODALITY_SHIFT:
+            suggested = standing.suggested_modality
+            if settled(delivery, current_row, modes, context.signals, suggested):
+                response.proactive_adjustment = None
+                response.decision_id = None
+                response.adjustment_disposition = "clear"
+                delivery.pop("activeSupport", None)
+        elif standing is None:
+            fmt = format_to_offer(delivery, current_row, modes, context.signals, latest.question_id)
+            if fmt is not None:
+                response.proactive_adjustment = ProactiveAdjustmentResponse(
+                    action=ProactiveAction.OFFER_MODALITY_SHIFT,
+                    reason=LABELS[fmt],
+                    confidence=1.0,
+                    trigger_signals=[
+                        TriggerSignalResponse(
+                            category="question_support", name="server_marked_miss", confidence=1.0
+                        )
+                    ],
+                    segmentId=str(current_row.id),
+                    suggestedModality=ContentModality(fmt),
+                    requiresChoice=True,
+                )
+                # A known wrong answer is not an inference about the learner,
+                # so it does not wait out the cooldown.
+                response.suppressed_attempt = None
+                response.cooldown_until = None
+                response.adjustment_disposition = "apply"
+                made: dict[str, Any] = dict(cast(Any, delivery.get("formatOffers")) or {})
+                delivery["formatOffers"] = {**made, str(current_row.id): fmt}
+                recommendations[str(current_row.id)] = fmt
+                for item in response.segments:
+                    if item.segment_id in {str(current_row.id), current_row.segment_key}:
+                        item.recommended_format = ContentModality(fmt)
     # SCRUM-272 replaces the separate pill with the recommendation in the control.
     if sitting and current_row:
         response.comprehension_gate = await gate_for_position(

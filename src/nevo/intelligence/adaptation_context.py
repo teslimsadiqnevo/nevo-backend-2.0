@@ -405,10 +405,15 @@ async def prepare_adaptation(session: AsyncSession, principal, payload, signals)
             ),
             declined_modalities=tuple(
                 dict.fromkeys(
-                    ContentModality(event.event_data["suggestedModality"])
+                    ContentModality(suggested)
                     for event in events
                     if event.event_type is SignalEventType.MODALITY_SUGGESTION_DECLINED
-                    and event.event_data.get("suggestedModality")
+                    # The event contract's name is "suggested"; older players
+                    # sent "suggestedModality".
+                    and (
+                        suggested := event.event_data.get("suggested")
+                        or event.event_data.get("suggestedModality")
+                    )
                     in {item.value for item in ContentModality}
                 )
             ),

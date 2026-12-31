@@ -321,6 +321,7 @@ async def format_read(session: AsyncSession, student: Any) -> FormatRead:
         await session.execute(
             select(
                 LessonQuestionAttempt.segment_id,
+                LessonQuestionAttempt.question_id,
                 LessonQuestionAttempt.correct,
                 LessonQuestionAttempt.attempt_number,
                 LessonQuestionAttempt.submitted_at,
@@ -340,8 +341,14 @@ async def format_read(session: AsyncSession, student: Any) -> FormatRead:
     offered = await _offered(session, {row.segment_id for row in first})
     evidence: list[tuple[datetime, str, bool]] = []
     for row in first:
-        fmt = section_format(
-            row.delivery_state or {}, row.segment_id, offered.get(str(row.segment_id))
+        delivery = row.delivery_state or {}
+        answered = delivery.get("answeredFormats") or {}
+        # As it was when they answered. Sittings before 31 Dec 2026 did not
+        # keep it, so those are read from the section's last choice.
+        fmt = (
+            answered[row.question_id]
+            if row.question_id in answered
+            else section_format(delivery, row.segment_id, offered.get(str(row.segment_id)))
         )
         if fmt is not None:
             evidence.append((row.submitted_at, fmt, bool(row.correct)))

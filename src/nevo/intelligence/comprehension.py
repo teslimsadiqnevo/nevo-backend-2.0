@@ -387,6 +387,17 @@ async def note_attempt(session: Any, sitting: Any, segment: Any, attempt: Any) -
     if attempt.source == "assessment":
         return
     delivery = dict(sitting.delivery_state or {})
+    from nevo.intelligence.format_memory import section_format
+
+    offered = student_modalities(segment)
+    taken_in = section_format(delivery, segment.id, offered)
+    if attempt.attempt_number == 1:
+        # Kept with the answer: a format picked after a miss must not be
+        # charged with it (nevo.intelligence.format_memory).
+        delivery["answeredFormats"] = {
+            attempt.question_id: taken_in,
+            **(delivery.get("answeredFormats") or {}),
+        }
     states = dict(delivery.get("reteaching") or {})
     state = dict(states.get(str(segment.id)) or {})
     supported = bool(
@@ -426,11 +437,8 @@ async def note_attempt(session: Any, sitting: Any, segment: Any, attempt: Any) -
         misses = int(state.get("misses", 0)) + 1
         from nevo.intelligence.delivery_preferences import segment_choice
 
-        available_formats = student_modalities(segment)
         choice = segment_choice(sitting, segment)
-        current_format = choice.get(
-            "modality", available_formats[0] if available_formats else "text"
-        )
+        current_format = choice.get("modality") or taken_in or (offered[0] if offered else "text")
         routes = teaching_routes(
             segment,
             current_format,

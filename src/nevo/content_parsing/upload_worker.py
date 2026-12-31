@@ -448,6 +448,7 @@ class UploadParsingWorker:
 
         async def write() -> None:
             try:
+                await self._repaired(parsed)
                 await self._complete_lesson(parsed, actor_id)
                 async with self.sessions.begin() as session:
                     job = await session.get(UploadJob, upload_id)
@@ -477,6 +478,7 @@ class UploadParsingWorker:
             lesson_id = getattr(parsed, "lesson_id", None)
             if not isinstance(gateway, AiGatewayService) or lesson_id is None:
                 return
+            await self._repaired(parsed)
             try:
                 async with asyncio.timeout(10 * 60):
                     written = await add_practice(self.sessions, gateway, lesson_id, actor_id)
@@ -584,6 +586,36 @@ class UploadParsingWorker:
                 logger.info("Earlier ideas lesson=%s linked=%s", lesson_id, linked)
             except Exception:
                 logger.warning("Earlier ideas not linked lesson=%s", lesson_id, exc_info=True)
+
+    async def _repaired(self, parsed: object) -> None:
+        """Once what the parse got wrong is repaired. Never the upload's failure.
+
+        Ahead of the extras and Practice, which then find the repaired
+        sections; they start together, so they wait on the one run.
+        """
+
+        from nevo.ai_gateway.service import AiGatewayService
+        from nevo.content_parsing.repair import sweep
+
+        lesson_id = getattr(parsed, "lesson_id", None)
+        gateway = getattr(self.parser, "_ai_gateway", None)
+        if not isinstance(gateway, AiGatewayService) or lesson_id is None:
+            return
+
+        async def repair() -> None:
+            try:
+                async with asyncio.timeout(6 * 60):
+                    await sweep(self.sessions, self.parser, lesson_id=lesson_id, extras=False)
+            except Exception:
+                logger.warning("Lesson not repaired lesson=%s", lesson_id, exc_info=True)
+
+        name = f"lesson-repair-{lesson_id}"
+        task = next((item for item in self.extras if item.get_name() == name), None)
+        if task is None:
+            task = asyncio.create_task(repair(), name=name)
+            self.extras.add(task)
+            task.add_done_callback(self.extras.discard)
+        await asyncio.shield(task)
 
     async def _release(self, upload_id: UUID, token: UUID):
         async with self.sessions.begin() as session:

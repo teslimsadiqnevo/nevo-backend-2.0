@@ -56,6 +56,7 @@ from nevo.api.learning_readiness import router as learning_readiness_router
 from nevo.api.learning_support import router as learning_support_router
 from nevo.api.learning_support_records import router as learning_support_records_router
 from nevo.api.lesson_contracts import STRIP_STUDENT_ANSWERS
+from nevo.api.lesson_repairs import router as lesson_repairs_router
 from nevo.api.lesson_review import router as lesson_review_router
 from nevo.api.licences import router as licences_router
 from nevo.api.mastery import router as mastery_router
@@ -69,6 +70,7 @@ from nevo.api.media_ops import basic_auth, holds_api_shape_key, ops_access
 from nevo.api.media_ops import router as media_ops_router
 from nevo.api.onboarding import router as onboarding_router
 from nevo.api.ops_learning_experience import router as ops_learning_experience_router
+from nevo.api.ops_lesson_repairs import router as ops_lesson_repairs_router
 from nevo.api.ops_money_obligations import router as ops_money_obligations_router
 from nevo.api.ops_outcomes import router as ops_outcomes_router
 from nevo.api.ops_product_operations import router as ops_product_operations_router
@@ -536,6 +538,7 @@ app.include_router(exports_student_router)
 app.include_router(year_end_router)
 app.include_router(segment_edits_router)
 app.include_router(calculation_support_router)
+app.include_router(lesson_repairs_router)
 app.include_router(parent_updates_router)
 app.include_router(frontend_unblockers_router)
 app.include_router(intelligence_router)
@@ -573,6 +576,7 @@ app.include_router(media_ops_router)
 app.include_router(ops_outcomes_router)
 app.include_router(ops_learning_experience_router)
 app.include_router(ops_product_operations_router)
+app.include_router(ops_lesson_repairs_router)
 app.include_router(ops_money_obligations_router)
 app.include_router(ops_term_report_router)
 app.include_router(school_results_router)

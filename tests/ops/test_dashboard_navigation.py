@@ -86,7 +86,10 @@ def rendered(active="Term report", period=PERIOD, show_period=True):
 
 def test_every_existing_report_and_new_term_report_has_one_navigation_destination():
     console = Console(rendered())
-    expected = {BASE + path for path in EXISTING_DESTINATIONS.values()} | {BASE + "/term-report"}
+    expected = {BASE + path for path in EXISTING_DESTINATIONS.values()} | {
+        BASE + "/term-report",
+        BASE + "/lesson-repairs",
+    }
     paths = [urlsplit(link["href"]).path for link in console.links]
     assert set(paths) == expected
     assert len(paths) == len(expected)

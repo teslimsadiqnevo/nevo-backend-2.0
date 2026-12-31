@@ -114,6 +114,11 @@ PAGES: tuple[tuple[str, str, str], ...] = (
         '<path d="m12 3 8.5 4.5L12 12 3.5 7.5z"/><path d="m3.5 12 8.5 4.5 8.5-4.5"/>'
         '<path d="m3.5 16.5 8.5 4.5 8.5-4.5"/>',
     ),
+    (
+        "Lesson repairs",
+        "/lesson-repairs",
+        '<path d="M14.5 5.5a4 4 0 0 0 5 5L11 19a2.8 2.8 0 0 1-4-4zM5 5l4 4"/>',
+    ),
     ("Lesson costs", "/lessons", '<path d="M4 3h16v18H4zM8 7h8M8 12h8M8 17h4"/>'),
     ("Invoice comparison", "/reconcile", '<path d="M5 3h14v18l-3-2-4 2-4-2-3 2zM8 8h8M8 12h8"/>'),
     (
@@ -145,7 +150,7 @@ NAV_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ),
     ),
     ("Learning", ("Learning and engagement",)),
-    ("Lesson media", ("Images", "Audio", "Assets", "Overview")),
+    ("Lesson media", ("Lesson repairs", "Images", "Audio", "Assets", "Overview")),
     ("Finance tools", ("Lesson costs", "Invoice comparison", "Narration rate")),
     ("Reporting", ("Term report",)),
 )

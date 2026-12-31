@@ -655,6 +655,8 @@ class ContentSafetyGuard:
         "concept_prerequisites",
         "calculation_support",
         "calculation_answer",
+        "calculation_repair",
+        "calculation_check",
     )
     PHASE_PREFIXES = ("input:", "output:", "final:")
 

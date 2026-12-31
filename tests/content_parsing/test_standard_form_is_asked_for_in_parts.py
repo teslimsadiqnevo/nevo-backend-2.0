@@ -55,6 +55,10 @@ def test_every_way_of_writing_it_becomes_two_typed_numbers(answer):
     assert variant["answer"] == "3.01 × 10²³"
 
 
+def test_a_single_standard_form_step_is_two_steps_and_enough():
+    assert [step["answer"] for step in _checked([_last(3.01e23)])["steps"]] == [3.01, 23]
+
+
 def test_the_front_is_not_asked_for_twice():
     variant = _checked([FIRST, _last(3.01e23)])
     assert [step["answer"] for step in variant["steps"]] == [3.01, 23]

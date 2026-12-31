@@ -184,6 +184,14 @@ def build_scheduled_jobs(
         failed = await content_parsing_service.fail_stale_runs()
         return f"closed {failed} stale parses and uploads"
 
+    async def repair_lessons() -> str:
+        from nevo.content_parsing.repair import sweep
+        from nevo.ops.support_alerts import support_alert
+
+        return str(
+            await sweep(sessions, content_parsing_service, alert=support_alert(email_delivery))
+        )
+
     async def close_stale_roster_syncs() -> str:
         failed = await sso_service.fail_stale_roster_syncs()
         return f"closed {failed} stale roster syncs"
@@ -250,6 +258,9 @@ def build_scheduled_jobs(
         ScheduledJob(name="me.waitlist_digest", interval=WEEKLY, run=waitlist_digest),
         # S135: a class move dated for a later day happens on its day.
         ScheduledJob(name="class_moves.scheduled", interval=HOURLY, run=scheduled_class_moves),
+        # Last: it can take several minutes, and the jobs run one at a time.
+        # Every upload is also checked as it finishes (upload_worker).
+        ScheduledJob(name="lessons.repair", interval=timedelta(hours=12), run=repair_lessons),
     )
 
 

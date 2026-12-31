@@ -2407,9 +2407,12 @@ def _validated_calculation_variant(
     # so two rejected co-constructions in a live lesson told nobody which of
     # four things had gone wrong, and the only way to find out was to guess.
     steps = variant.get("steps")
-    if not isinstance(steps, list) or len(steps) < 2:
+    if not isinstance(steps, list):
         return None, "calculation_variant_too_few_steps"
+    # First, since one step in standard form becomes two.
     steps, last_form = typeable_steps(steps)
+    if len(steps) < 2:
+        return None, "calculation_variant_too_few_steps"
     normalized_steps: list[dict[str, object]] = []
     for index, step in enumerate(steps, start=1):
         if not isinstance(step, dict):

@@ -377,14 +377,19 @@ def test_the_image_budget_is_not_the_thing_that_fails_a_lesson() -> None:
 
 
 def test_a_calculation_without_an_answer_is_refused() -> None:
-    """The contract carries an answer so no client has to infer one from the
-    last step. Accepting a variant without it puts the field on the wire and
-    leaves it permanently empty, which is worse than not having it."""
+    """The contract carries an answer so no client has to infer one. Since S220
+    the server reads it from a last step typed as a number; with any other
+    last step, a variant without it would leave the field permanently empty."""
     from nevo.content_parsing.service import _validated_calculation_variant
 
     steps = [
         {"prompt": "What is 3 x 4?", "expectedInput": "numeric", "answer": 12},
-        {"prompt": "Now add 5.", "expectedInput": "numeric", "answer": 17},
+        {
+            "prompt": "Now add 5.",
+            "expectedInput": "selection",
+            "answer": 17,
+            "options": [{"value": 17, "label": "17"}, {"value": 19, "label": "19"}],
+        },
     ]
 
     without, reason = _validated_calculation_variant(

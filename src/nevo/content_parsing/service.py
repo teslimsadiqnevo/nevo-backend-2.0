@@ -564,6 +564,19 @@ class ContentParsingService:
                             if index == len(chunks):
                                 _assessment_questions(candidate)
                         generated = replace(generated, text=json.dumps(candidate))
+                    from nevo.content_parsing.calculation_answer import add_missing_answers
+
+                    asked = await add_missing_answers(
+                        candidate,
+                        gateway=self._ai_gateway,
+                        requester_user_id=requested_by_user_id,
+                        lesson_safety_context=lesson_safety_context.model_copy(
+                            update={"section_id": f"source-chunk-{index}"}
+                        ),
+                    )
+                    if asked:
+                        calls += asked
+                        generated = replace(generated, text=json.dumps(candidate))
                     start_depth(index, candidate)
                     return generated, calls
                 except json.JSONDecodeError:
@@ -2366,6 +2379,23 @@ def calculation_working(value: object, layout: object) -> dict[str, object] | No
     return None
 
 
+def _final_answer(value: object, last_step: dict[str, object]) -> str:
+    """What the whole calculation comes to, or "" when nobody said (S220).
+
+    The model often leaves this out while every step is sound, and refusing
+    the variant for it cost Lydia's lesson all five of its calculations on
+    31 Dec. The last line of working is the answer when the learner types it
+    as a number. A choice, a drag or a phrase may be a check on the result
+    rather than the result, so those are not read as one.
+    """
+
+    stated = "" if value is None or isinstance(value, bool) else str(value).strip()
+    if stated or last_step["expectedInput"] != "numeric":
+        return stated
+    answer = str(last_step["answer"]).strip()
+    return answer if re.fullmatch(r"[-\u2212]?\d[\d,]*(?:\.\d+)?", answer) else ""
+
+
 def _validated_calculation_variant(
     variant: dict[str, object],
 ) -> tuple[dict[str, object] | None, str | None]:
@@ -2546,7 +2576,7 @@ def _validated_calculation_variant(
                     for highlight in step["highlights"]
                 ):
                     step["highlights"].append({"target": target, "role": "result"})
-    answer = str(variant.get("answer") or "").strip()
+    answer = _final_answer(variant.get("answer"), normalized_steps[-1])
     if not answer:
         # The contract carries an answer so a client never has to infer one
         # from the last step. Accepting a variant without it would put the

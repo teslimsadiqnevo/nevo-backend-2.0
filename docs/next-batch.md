@@ -37,3 +37,4 @@ with its commit when it ships.
 | T5: the paper-work photo route is on the server; a read stops at 25 seconds and a reader failure is a 503. App screens stay off until Lydia words them | the commit adding this row | 24 Dec 2026 |
 | readAloud required on every reading run (422 `read_aloud_required`), after the frontend began sending it (check 92) | the commit adding this row | 23 Dec 2026 |
 | ME-K38: the engine's six routes open to /me | a11e8bd | 18 Dec 2026 |
+| S220: a calculation whose overall answer the AI left out keeps its steps. The last step's typed number is used, or the AI is asked once more; before, all its steps were dropped and it showed as text. Lessons already made need writing again | the commit adding this row | 31 Dec 2026 |

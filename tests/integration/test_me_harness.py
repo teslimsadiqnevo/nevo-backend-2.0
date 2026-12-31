@@ -1030,3 +1030,20 @@ def test_me_k14_a_short_token_keeps_the_route_off(monkeypatch):
 
     monkeypatch.setenv("HARNESS_SEED_TOKEN", "short")
     assert not _allowed("short")
+
+
+def test_uploads_seeded_as_a_month_begins_count_in_it():
+    """CI at 00:10 in Lagos on 1 January found the month's uploads in December."""
+
+    from datetime import UTC, datetime
+    from uuid import uuid4
+
+    from nevo.harness.seed import LearnerState, _uploads
+    from nevo.me.usage import month_window
+
+    now = datetime(2026, 12, 31, 23, 0, 30, tzinfo=UTC)
+    added = []
+    session = type("Session", (), {"add": staticmethod(added.append)})()
+    _uploads(session, LearnerState("free-exhausted", uploads_used=3), uuid4(), now)
+    start = month_window(now)[0]
+    assert len(added) == 3 and all(start <= job.created_at <= now for job in added)

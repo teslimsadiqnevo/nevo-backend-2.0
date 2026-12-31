@@ -540,6 +540,8 @@ def _purchases(session: AsyncSession, state: LearnerState, learner_id: UUID, now
 def _uploads(session: AsyncSession, state: LearnerState, learner_id: UUID, now: datetime) -> None:
     """Uploads in the current window, oldest first, a minute apart."""
 
+    from nevo.me.usage import month_window
+
     for index in range(state.uploads_used):
         session.add(
             UploadJob(
@@ -550,7 +552,11 @@ def _uploads(session: AsyncSession, state: LearnerState, learner_id: UUID, now: 
                 filename=f"seeded-{index + 1}.pdf",
                 status="completed",
                 stage="completed",
-                created_at=now - timedelta(minutes=state.uploads_used - index),
+                # In this month even when it began minutes ago: the free
+                # allowance counts from the first of the month in Lagos.
+                created_at=max(
+                    now - timedelta(minutes=state.uploads_used - index), month_window(now)[0]
+                ),
             )
         )
 

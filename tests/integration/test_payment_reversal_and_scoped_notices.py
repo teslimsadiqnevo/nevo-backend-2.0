@@ -10,7 +10,7 @@ and go to every admin when nobody at the school holds the scope.
 
 import asyncio
 import uuid
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -79,10 +79,10 @@ def test_a_reversed_payment_reopens_the_invoice_with_fourteen_days(me):
             invoice = Invoice(
                 invoice_number=f"NEVO-REV-{uuid.uuid4().hex[:6]}",
                 school_id=school.id,
-                issued_at=date.today() - timedelta(days=60),
+                issued_at=datetime.now(UTC).date() - timedelta(days=60),
                 amount=Decimal("1000.00"),
                 status="paid",
-                due_at=date.today() - timedelta(days=30),
+                due_at=datetime.now(UTC).date() - timedelta(days=30),
                 paid_at=paid_at,
                 pdf_url="invoices/x.pdf",
             )
@@ -137,7 +137,7 @@ def test_a_reversed_payment_reopens_the_invoice_with_fourteen_days(me):
     assert first is not None and not first.already_reversed
     assert again is not None and again.already_reversed
     assert invoice.status.value == "pending" and invoice.paid_at is None
-    assert invoice.access_until == date.today() + timedelta(days=14)
+    assert invoice.access_until == datetime.now(UTC).date() + timedelta(days=14)
     # The due date passed while it stood paid, yet children can still join.
     assert covered is True
     recipients = {notice.recipient_id for notice in notices}
@@ -162,10 +162,10 @@ def test_a_school_in_setup_is_told_its_bank_transfer_cleared(me):
             invoice = Invoice(
                 invoice_number=f"NEVO-TRF-{uuid.uuid4().hex[:6]}",
                 school_id=school.id,
-                issued_at=date.today(),
+                issued_at=datetime.now(UTC).date(),
                 amount=Decimal("1000.00"),
                 status="pending",
-                due_at=date.today() + timedelta(days=14),
+                due_at=datetime.now(UTC).date() + timedelta(days=14),
                 pdf_url="invoices/x.pdf",
             )
             session.add(invoice)

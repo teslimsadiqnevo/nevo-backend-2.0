@@ -74,7 +74,8 @@ PARTS = [
 class Gateway:
     """Answers by prompt; the checker says what ``says`` holds."""
 
-    def __init__(self, says=(100, 0.6), variant=VARIANT, parts=PARTS, error=None):
+    def __init__(self, says=(100, 0.6), variant=VARIANT, parts=PARTS, error=None, whole=0.6):
+        self.whole = whole
         self.says, self.variant, self.parts, self.error = says, variant, parts, error
         self.asked = []
 
@@ -84,6 +85,10 @@ class Gateway:
             raise self.error
         if request.prompt_name == repair.WRITE_PROMPT:
             answer = {"calculation_variant": self.variant}
+        elif request.prompt_name == repair.QUESTION_PROMPT:
+            # Answered from the question alone: the steps would suggest it.
+            assert set(request.variables) == {"section_text", "source_text"}
+            answer = {"asked_for": "moles", "clear": self.whole is not None, "answer": self.whole}
         elif request.prompt_name == repair.CHECK_PROMPT:
             shown = json.loads(request.variables["steps_json"])
             assert all("answer" not in step for step in shown)
@@ -283,6 +288,20 @@ def test_steps_the_second_working_out_disagrees_with_are_never_shown():
 
     gateway = run(scenario, Gateway(says=(100, 0.7)))
     assert gateway.names().count(repair.WRITE_PROMPT) == 1
+
+
+@pytest.mark.parametrize("whole,note", [(0.4, "not_what_was_asked"), (None, "no_single_answer")])
+def test_right_sums_that_miss_the_question_are_never_shown(whole, note):
+    """1 Jan: a heat balance was repaired to end at the heat left over."""
+
+    async def scenario(sessions, lesson, sweep):
+        assert (await sweep()).failed == 1
+        sums = next(i for i in await sections(sessions, lesson) if i.segment_key == "sum")
+        assert sums.calculation_variant is None
+        assert (await records(sessions, lesson))["calculation_steps"].note == note
+
+    gateway = run(scenario, Gateway(whole=whole))
+    assert repair.CHECK_PROMPT not in gateway.names()
 
 
 def test_a_failure_is_tried_once():

@@ -14,8 +14,10 @@ The rules:
   only while nobody has started the lesson.
 - On /me a repair is applied, as the safety check approves a learner's own
   lesson (ME-K24). In a school it is a proposal until the teacher approves it.
-- Nothing is applied on the writer's word alone. A calculation is worked out
-  a second time without seeing its answers, and the two must agree. Rewritten
+- Nothing is applied on the writer's word alone. A calculation's question is
+  answered again without seeing the steps, then each step without seeing its
+  answer, and both must agree: right sums can still answer the wrong
+  question. One with no single answer is left as text. Rewritten
   text must keep the source's words and add no figure of its own.
 - One try each. A provider being down is not a try, up to MAX_TRIES. After
   that it is left for a person. So is a section a learner got to first: that
@@ -43,6 +45,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nevo.ai_gateway.errors import AiGatewayError
 from nevo.ai_gateway.safety import SafetyBlocked
+from nevo.content_parsing import standard_form
 from nevo.content_parsing.chunks import reading_chunks
 from nevo.content_parsing.key_points import content_words
 from nevo.db.models.account import User
@@ -65,6 +68,7 @@ logger = logging.getLogger(__name__)
 
 WRITE_PROMPT = "calculation_repair.default"
 CHECK_PROMPT = "calculation_check.default"
+QUESTION_PROMPT = "calculation_question_check.default"
 CALCULATION, RAW_TEXT = "calculation_steps", "raw_text"
 RAW_TEXT_REASON = "deterministic_parse_used"
 #: The two reasons a calculation is left with once its steps are refused.
@@ -274,6 +278,9 @@ async def _ask(
 
 
 def _number(value: object) -> Decimal | None:
+    form = standard_form.read(value)
+    if form is not None:
+        return form.front.scaleb(form.power)
     try:
         return Decimal(str(value).replace(",", "").replace("\u2212", "-").strip())
     except InvalidOperation:
@@ -294,6 +301,41 @@ def agrees(said: object, step: dict[str, Any]) -> bool:
         if normalise(str(option.get("value"))) == normalise(str(step.get("answer"))):
             forms.append(str(option.get("label")))
     return matches(str(said), forms)
+
+
+async def unanswered(
+    gateway: Any,
+    lesson: Any,
+    segment: Any,
+    actor_id: UUID,
+    variant: dict[str, Any],
+    question: str,
+    source: str,
+) -> str | None:
+    """Why the steps do not answer their question, or None when they do.
+
+    The question is answered without the steps, which would suggest what it
+    asks. Where it ends in a choice, the last step may hold the answer.
+    """
+
+    said = await _ask(
+        gateway,
+        lesson,
+        segment,
+        actor_id,
+        QUESTION_PROMPT,
+        {"section_text": question, "source_text": source},
+        tokens=2048,
+    )
+    answer = said.get("answer")
+    if said.get("clear") is not True or answer is None:
+        return "no_single_answer"
+    last = variant["steps"][-1]
+    if agrees(answer, {"answer": variant["answer"]}) or (
+        last.get("options") and agrees(answer, last)
+    ):
+        return None
+    return "not_what_was_asked"
 
 
 async def sound(
@@ -355,6 +397,8 @@ def ends_at_answer(variant: dict[str, Any]) -> bool:
     answer that is not a plain number (standard form, a choice) says nothing.
     """
 
+    if standard_form.read(variant.get("answer")) is not None:
+        return True
     answer = _number(variant.get("answer"))
     typed = [
         number
@@ -388,6 +432,9 @@ async def write_calculation(
         raise CannotRepair(refused or "unusable_reply")
     if not ends_at_answer(variant):
         raise CannotRepair("steps_pass_the_answer")
+    wrong = await unanswered(gateway, lesson, segment, actor_id, variant, section, nearby)
+    if wrong:
+        raise CannotRepair(wrong)
     if not await sound(gateway, lesson, segment, actor_id, variant, f"{section}\n\n{nearby}"):
         raise CannotRepair("steps_did_not_agree")
     if not _deliverable(variant):
@@ -482,6 +529,15 @@ async def write_sections(
         variant = item.calculation_variant
         if variant is not None and not (
             ends_at_answer(variant)
+            and not await unanswered(
+                gateway,
+                lesson,
+                segment,
+                actor_id,
+                variant,
+                f"{item.title or ''}\n{item.body}".strip(),
+                segment.body,
+            )
             and await sound(gateway, lesson, segment, actor_id, variant, segment.body)
         ):
             variant = None

@@ -162,6 +162,7 @@ class AiGatewayService:
                 "calculation_answer.default": frozenset({"calculations_json"}),
                 "calculation_repair.default": frozenset({"source_text", "section_text"}),
                 "calculation_check.default": frozenset({"source_text", "steps_json"}),
+                "calculation_question_check.default": frozenset({"source_text", "section_text"}),
             }.get(request.prompt_name, frozenset())
             source_terms = self._compliance.inspect(
                 "\n".join(str(variables[key]) for key in material_keys if key in variables)

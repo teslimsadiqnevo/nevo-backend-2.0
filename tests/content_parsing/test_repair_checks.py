@@ -24,6 +24,8 @@ SOURCE = "Water boils at 100 degrees. It freezes at 0 degrees, and ice floats on
         (16.67, 16.666, True),
         (17, 16.666, False),
         (0, 0, True),
+        ("3.01e23", "3.01 \u00d7 10\u00b2\u00b3", True),
+        ("3.01e22", "3.01 \u00d7 10\u00b2\u00b3", False),
         (None, 0.6, False),
         ("mass", "mass", True),
         ("The mass", "mass", True),

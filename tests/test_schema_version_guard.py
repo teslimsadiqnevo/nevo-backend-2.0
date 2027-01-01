@@ -26,7 +26,7 @@ def test_the_head_is_read_from_the_migration_files() -> None:
     assert head is not None
     # One head, or None. Two heads is a different problem and this does not
     # pretend to answer it.
-    assert head.startswith("2026")
+    assert head[:8].isdigit()
 
 
 async def test_a_database_it_cannot_reach_says_unreachable_not_up_to_date() -> None:

@@ -2,7 +2,7 @@
 
 import asyncio
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -94,7 +94,7 @@ def _seed(sessions):
                     role="parent_guardian",
                     token_digest=uuid.uuid4().hex + uuid.uuid4().hex[:32],
                     last_seen_at=SEEN,
-                    expires_at=datetime(2027, 1, 1, tzinfo=UTC),
+                    expires_at=datetime.now(UTC) + timedelta(days=1),
                 )
             )
             return school.id, admin.id, child.id, first.id, second.id

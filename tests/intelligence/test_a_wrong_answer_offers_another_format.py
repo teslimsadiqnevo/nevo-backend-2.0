@@ -49,6 +49,11 @@ def _pick(runtime, sitting, modality):
     assert response.status_code == 200, response.text
 
 
+def _marked(runtime, body):
+    here = {str(runtime.ids["segment"])}
+    return next(i["recommendedFormat"] for i in body["segments"] if i["segmentId"] in here)
+
+
 def _read(runtime):
     async def read():
         async with runtime.sessions() as session:
@@ -71,6 +76,17 @@ def test_the_first_miss_offers_listening_and_holds_nothing(runtime):
     again = _adapted(runtime, sitting)
     assert again["adjustmentDisposition"] == "retain"
     assert again["decisionId"] == body["decisionId"]
+    # The mark on the format's button stays while the offer does (S222).
+    for answered in (body, again, _adapted(runtime, sitting)):
+        assert _marked(runtime, answered) == "audio"
+
+
+def test_the_mark_goes_when_the_offer_is_taken(runtime):
+    sitting = start(runtime)
+    answer(runtime, sitting, 0)
+    assert _marked(runtime, _adapted(runtime, sitting)) == "audio"
+    _pick(runtime, sitting, "audio")
+    assert _marked(runtime, _adapted(runtime, sitting)) is None
 
 
 def test_taking_it_ends_the_offer_and_the_miss_stays_with_reading(runtime):

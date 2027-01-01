@@ -996,6 +996,12 @@ async def adapt_lesson(
                 response.decision_id = None
                 response.adjustment_disposition = "clear"
                 delivery.pop("activeSupport", None)
+            elif suggested is not None:
+                # The offer still stands, so its mark does too (S222).
+                recommendations[str(current_row.id)] = suggested
+                for item in response.segments:
+                    if item.segment_id in {str(current_row.id), current_row.segment_key}:
+                        item.recommended_format = ContentModality(suggested)
         elif standing is None:
             fmt = format_to_offer(delivery, current_row, modes, context.signals, latest.question_id)
             if fmt is not None:

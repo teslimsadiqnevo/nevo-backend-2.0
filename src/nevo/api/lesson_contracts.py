@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from nevo.ai_gateway.safety import POLICY_VERSION
 from nevo.content_parsing.chunks import reading_chunks as reading_chunks
 from nevo.content_parsing.numerals import NumeralResponse, numeral_payloads
+from nevo.content_parsing.term_places import placed
 from nevo.domain.intelligence.vocabulary import LessonContentType, ManipulativeKind
 
 ScalarAnswer = str | int | float | bool
@@ -581,6 +582,14 @@ async def depth_reviewer_names(session: AsyncSession, segments, school_id: UUID)
     }
 
 
+def text_with_places(value: dict[str, object] | None) -> dict[str, object] | None:
+    """The stored text variant with its key terms' places, for a raw payload."""
+    terms = (value or {}).get("keyTerms")
+    if not value or not isinstance(terms, list):
+        return value
+    return {**value, "keyTerms": placed(str(value.get("body") or ""), terms)}
+
+
 def depth_payloads(values, text_variant, *, for_student=False, reviewer_names=None):
     """Source annotations survive a rewrite; pending backfills stay staff-only."""
     if not isinstance(values, dict):
@@ -597,13 +606,14 @@ def depth_payloads(values, text_variant, *, for_student=False, reviewer_names=No
             not depth_approved(item) or not depth_retains_key_terms(item, text_variant)
         ):
             continue
+        body = DepthVariantBody.model_validate({"body": item["body"]}).body
         result[key] = {
             **item,
-            "body": DepthVariantBody.model_validate({"body": item["body"]}).body,
+            "body": body,
             "reviewedByName": None
             if for_student
             else (reviewer_names or {}).get(str(item.get("reviewedBy"))),
-            "keyTerms": source.get("keyTerms") or [],
+            "keyTerms": placed(body, source.get("keyTerms") or []),
             "equationCallouts": source.get("equationCallouts") or [],
         }
     return result
@@ -691,6 +701,14 @@ class TextVariant(BaseModel):
         alias="keyPointAuthorship",
     )
 
+    @model_validator(mode="after")
+    def place_key_terms(self) -> "TextVariant":
+        for term, found in zip(
+            self.key_terms, placed(self.body, [t.model_dump() for t in self.key_terms]), strict=True
+        ):
+            term.places = [TermPlace(**place) for place in found["places"]]
+        return self
+
     @model_validator(mode="before")
     @classmethod
     def inherit_known_provenance(cls, value: object) -> object:
@@ -719,11 +737,27 @@ class TextVariant(BaseModel):
         return item
 
 
+class TermPlace(BaseModel):
+    """One place a key term stands in the body: ``body.slice(start, end)``."""
+
+    start: int = Field(ge=0)
+    end: int = Field(ge=1)
+
+
 class KeyTerm(BaseModel):
     """A term the child can inspect without leaving the segment."""
 
     term: str = Field(min_length=1, max_length=120)
     definition: str = Field(min_length=1, max_length=500)
+    places: list[TermPlace] = Field(
+        default_factory=list,
+        description=(
+            "Every place the term stands in the body beside it, in order, counted as "
+            "JavaScript counts: body.slice(start, end). Whole words only, in any case, "
+            "plurals included, never overlapping another term. Empty when the body "
+            "does not use the word."
+        ),
+    )
     authored_by: Authorship = Field(default="nevo", alias="authoredBy")
 
 

@@ -56,6 +56,7 @@ from nevo.api.lesson_contracts import (
     student_activity,
     student_checkpoint_payloads,
     student_modalities,
+    text_with_places,
     without_held_answers,
 )
 from nevo.api.product_common import (
@@ -4803,7 +4804,7 @@ async def _offline_package_payload(
                 or opening_format(opening, item),
                 "deliveryPreference": segment_choice(sitting, item) or None,
                 "modalityVariants": {
-                    "text": item.text_variant,
+                    "text": text_with_places(item.text_variant),
                     "visual": (
                         safety_reviewed_visual(item.visual_variant)
                         if "visual" in student_modalities(item)

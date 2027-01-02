@@ -185,12 +185,12 @@ def build_scheduled_jobs(
         return f"closed {failed} stale parses and uploads"
 
     async def repair_lessons() -> str:
+        from nevo.content_parsing.missing_parts import fill
         from nevo.content_parsing.repair import sweep
         from nevo.ops.support_alerts import support_alert
 
-        return str(
-            await sweep(sessions, content_parsing_service, alert=support_alert(email_delivery))
-        )
+        swept = await sweep(sessions, content_parsing_service, alert=support_alert(email_delivery))
+        return f"{swept}; {await fill(sessions, content_parsing_service)}"
 
     async def close_stale_roster_syncs() -> str:
         failed = await sso_service.fail_stale_roster_syncs()

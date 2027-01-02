@@ -350,7 +350,7 @@ def test_real_sql_filters_synthetic_purged_school_and_staff_accounts(postgres):
                         created_at=SINCE,
                         paid_at=SINCE + timedelta(days=1),
                         period_start=SINCE + timedelta(days=1),
-                        period_end=datetime(2027, 1, 2, tzinfo=UTC),
+                        period_end=datetime.now(UTC) + timedelta(days=1),
                     )
                 )
             await session.flush()

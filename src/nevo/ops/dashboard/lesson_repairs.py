@@ -6,7 +6,13 @@ from typing import Any
 from nevo.ops.dashboard.pages import card, table, tile
 from nevo.ops.dashboard.shell import Period, page
 
-KINDS = {"calculation_steps": "Calculation steps lost", "raw_text": "Text kept from the file"}
+KINDS = {
+    "calculation_steps": "Calculation steps lost",
+    "raw_text": "Text kept from the file",
+    "reading_versions": "No simpler or longer version",
+    "check_help": "No hint on a check",
+    "practice": "No Practice",
+}
 STATUSES = {
     "waiting": "Waiting",
     "working": "Being repaired",
@@ -34,7 +40,11 @@ def render(data: dict[str, Any], period: Period) -> str:
             tile("Repaired", str(counts["repaired"])),
             tile("With the teacher", str(counts["proposed"])),
             tile("Failed", str(counts["failed"]), "Tried once; needs a person", warn=True),
-            tile("Left alone", str(counts["dismissed"]), "A learner got there first"),
+            tile(
+                "Left alone",
+                str(counts["dismissed"]),
+                "Someone got there first, or nothing to add",
+            ),
         )
     )
     run = data["lastRun"]
@@ -90,7 +100,8 @@ def render(data: dict[str, Any], period: Period) -> str:
     return page(
         active="Lesson repairs",
         title="Lesson repairs",
-        lede="Faulty lesson sections, checked after each upload and every 12 hours.",
+        lede="Faulty lesson sections and missing parts. Faults are checked after each upload, "
+        "and everything every 12 hours. Audio and pictures are on the Lesson media pages.",
         body=f'<div class="tiles">{tiles}</div>{recurring}{rows}',
         period=period,
     )

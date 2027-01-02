@@ -43,3 +43,4 @@ with its commit when it ships.
 | A repaired calculation's question is answered again without its steps, and the two must match; a question with no single answer stays as text and is listed for a person. Repairs only, not new uploads | the commit adding this row | 1 Jan 2027 |
 | S222: recommendedFormat stays on a section while its format offer stands, on "retain" too | the commit adding this row | 1 Jan 2027 |
 | S221: each key term carries places, where it stands in the body beside it (start and end, as JavaScript counts) | the commit adding this row | 1 Jan 2027 |
+| The repair worker fills in missing parts every 12 hours: simpler and longer versions, hints and Practice, and lost audio and pictures (one test item first; 400 clips and 250 pictures at most a run). In a school they wait for the teacher, and signed-off versions and checks are left alone | the commit adding this row | 2 Jan 2027 |

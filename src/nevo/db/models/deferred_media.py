@@ -48,6 +48,10 @@ class DeferredLessonMedia(Base):
     result: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     failure_code: Mapped[str | None] = mapped_column(String(60), nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
+    #: When the worker last made it again by itself, and how often that failed
+    #: on the item itself rather than on the provider refusing us.
+    refilled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    refills: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     lease_token: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

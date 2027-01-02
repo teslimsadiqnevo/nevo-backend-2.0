@@ -4,18 +4,24 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
+import time
 from contextlib import suppress
+from copy import deepcopy
 from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nevo.ai_gateway.safety import POLICY_VERSION, LessonSafetyContext, SafetyBlocked
 from nevo.api.lesson_contracts import AudioVariant, VisualVariant, is_practice_question
+from nevo.db.models.account import User
 from nevo.db.models.content import Lesson, LessonSegment
 from nevo.db.models.deferred_media import DeferredLessonMedia, VisualSafetyRestamp
+from nevo.db.models.scheduled_job import ScheduledJobRun
 from nevo.domain.content_parsing.entities import ParsedLessonSegment
 from nevo.domain.intelligence.vocabulary import ContentModality, LessonContentType
 from nevo.ops.media_usage import for_lesson
@@ -23,12 +29,32 @@ from nevo.visuals.service import VisualEducationalReviewError, VisualGenerationE
 
 logger = logging.getLogger(__name__)
 
+#: Failures that were not the item's own: nothing about it was judged.
+REFILLABLE = (
+    "generation_unavailable",
+    "generation_interrupted",
+    "provider_quota",
+    "provider_not_configured",
+)
+#: The provider turned us away: no credit, or a key it does not accept.
+REFUSED = ("provider_quota", "provider_not_configured")
+_REFUSAL = re.compile(r"status 40[123]\b|quota|no credits|out of credit|insufficient", re.I)
+#: The 12-hourly job whose start opens a run of refills.
+REFILL_JOB = "lessons.repair"
+#: The most made again in one run, so a top-up is never spent without limit.
+REFILLS_PER_RUN = {"audio": 400, "image": 250}
+#: Times one item may fail by itself, and failures in a run that end the run.
+REFILL_TRIES = 3
+REFILL_FAILURES = 3
+#: How long to leave it once there is nothing to make again.
+REFILL_IDLE_SECONDS = 300
+
 
 class MediaPreparationFailure(RuntimeError):
     pass
 
 
-def source_hash(row):
+def source_hash(row: Any) -> str:
     calculation = row.calculation_variant or {}
     payload = [
         row.body,
@@ -90,9 +116,63 @@ def visual_failure(error: Exception) -> tuple[str, dict[str, object]]:
     failure = (
         "educational_review_failed"
         if "failed educational review" in str(error).casefold()
+        else "provider_quota"
+        if _REFUSAL.search(str(error))
         else "generation_unavailable"
     )
     return failure, {"reason": str(error)}
+
+
+def _refused(notes: list[dict[str, Any]]) -> bool:
+    return any(_REFUSAL.search(str(note.get("reason") or "")) for note in notes)
+
+
+def _asked_again(job: DeferredLessonMedia, segment: LessonSegment) -> None:
+    """Point a lost item at the section's present words."""
+
+    if source_hash(segment) == job.source_hash:
+        return
+    payload = {**job.payload, "body": segment.body, "title": segment.title, "visual_variant": None}
+    payload["audio_variant"] = (
+        {"script": segment.body[:700].strip()} if payload.get("audio_variant") else None
+    )
+    calculation: dict[str, Any] | None = deepcopy(segment.calculation_variant)
+    if calculation and job.kind == "audio":
+        for step in calculation.get("steps", []):
+            step["narrationAudio"] = {"script": step.get("prompt") or ""}
+    job.payload = {**payload, "calculation_variant": calculation}
+    job.source_hash = source_hash(segment)
+
+
+async def ask_for_media(
+    session: AsyncSession, segment: LessonSegment, wanted: set[str], actor_id: UUID
+) -> None:
+    """Queue the audio and picture of a section a repair wrote, as an upload does."""
+
+    source = ParsedLessonSegment(
+        segment_key=segment.segment_key,
+        content_type=segment.content_type,
+        sequence_order=segment.sequence_order,
+        title=segment.title,
+        body=segment.body,
+        available_modalities=tuple(
+            dict.fromkeys(
+                [
+                    *(ContentModality(item) for item in segment.available_modalities or []),
+                    *([ContentModality.VISUAL] if "visual" in wanted else []),
+                ]
+            )
+        ),
+        text_variant=segment.text_variant,
+        audio_variant={"script": segment.body[:700].strip()} if "audio" in wanted else None,
+        calculation_variant=segment.calculation_variant,
+        comprehension_checkpoints=tuple(segment.comprehension_checkpoints or ()),
+    )
+    # What was asked for the words it replaces is asked for these instead.
+    await session.execute(
+        delete(DeferredLessonMedia).where(DeferredLessonMedia.segment_id == segment.id)
+    )
+    enqueue_media(session, segment, source, actor_id)
 
 
 def enqueue_media(session: AsyncSession, row, source, actor_id: UUID):
@@ -135,6 +215,7 @@ class DeferredMediaWorker:
     def __init__(self, sessions, parser):
         self.sessions, self.parser = sessions, parser
         self.tasks = []
+        self.refill_after: dict[str, float] = {}
         self.audio_limit = asyncio.Semaphore(4)
 
     #: One loop per medium, not six. These share an event loop with the API,
@@ -171,7 +252,7 @@ class DeferredMediaWorker:
     async def _run(self, kind):
         while True:
             try:
-                if not await self.process_next(kind):
+                if not await self.process_next(kind) and not await self.refill_next(kind):
                     await asyncio.sleep(self.IDLE_SECONDS)
             except asyncio.CancelledError:
                 raise
@@ -365,6 +446,84 @@ class DeferredMediaWorker:
                     .values(lease_until=datetime.now(UTC) + timedelta(minutes=3))
                 )
 
+    async def refill_next(self, kind: str) -> bool:
+        """Queue one lost item to be made again, when nothing new is waiting.
+
+        One at a time, so the first is the test: a provider that turns it away
+        ends the run there, and the next run, 12 hours on, tests again. While
+        audio or pictures are kept off this costs one refused call a run, and
+        once they are back every lost item follows by itself. A learner's new
+        lesson always goes first. Withdrawn and refused-by-review items stay.
+        """
+
+        if time.monotonic() < self.refill_after.get(kind, 0):
+            return False
+        now = datetime.now(UTC)
+        job = DeferredLessonMedia
+        async with self.sessions.begin() as session:
+            started = await session.scalar(
+                select(ScheduledJobRun.last_started_at).where(
+                    ScheduledJobRun.job_name == REFILL_JOB
+                )
+            )
+            chosen = None
+            if started is not None and await self._run_open(session, kind, started):
+                live = (
+                    LessonSegment.visual_variant["imageUrl"].astext
+                    if kind == "image"
+                    else LessonSegment.audio_variant["audioUrl"].astext
+                )
+                chosen = await session.scalar(
+                    select(job)
+                    .join(LessonSegment, LessonSegment.id == job.segment_id)
+                    .join(Lesson, Lesson.id == job.lesson_id)
+                    .join(User, User.id == Lesson.created_by_user_id)
+                    .where(
+                        job.kind == kind,
+                        or_(
+                            job.status == "stale",
+                            and_(job.status == "failed", job.failure_code.in_(REFILLABLE)),
+                        ),
+                        job.approved_at.is_(None),
+                        job.refills < REFILL_TRIES,
+                        # Lost before this run: what fails in it waits for the next.
+                        func.coalesce(job.refilled_at, job.completed_at, job.created_at) < started,
+                        func.coalesce(live, "") == "",
+                        ~LessonSegment.review_reasons.contains(["safety_hold"]),
+                        User.synthetic.is_(False),
+                    )
+                    .order_by(Lesson.created_at.desc(), LessonSegment.sequence_order)
+                    .limit(1)
+                    .with_for_update(of=job, skip_locked=True)
+                )
+            if chosen is None:
+                self.refill_after[kind] = time.monotonic() + REFILL_IDLE_SECONDS
+                return False
+            segment = await session.get(LessonSegment, chosen.segment_id)
+            _asked_again(chosen, segment)
+            chosen.status, chosen.attempts = "queued", 0
+            chosen.refilled_at, chosen.refills = now, chosen.refills + 1
+            chosen.result = chosen.failure_code = chosen.completed_at = None
+            chosen.lease_token = chosen.lease_until = None
+        return True
+
+    @staticmethod
+    async def _run_open(session: AsyncSession, kind: str, started: datetime) -> bool:
+        """Whether this run may make another: not refused, not failing, not full."""
+
+        job = DeferredLessonMedia
+        rows = await session.execute(
+            select(job.failure_code, func.count())
+            .where(job.kind == kind, job.refilled_at >= started)
+            .group_by(job.failure_code)
+        )
+        counts: dict[str | None, int] = {row[0]: row[1] for row in rows}
+        return (
+            not any(counts.get(code) for code in REFUSED)
+            and sum(counts.get(code, 0) for code in REFILLABLE) < REFILL_FAILURES
+            and sum(counts.values()) < REFILLS_PER_RUN[kind]
+        )
+
     async def process_next(self, kind):
         now = datetime.now(UTC)
         async with self.sessions.begin() as session:
@@ -497,6 +656,8 @@ class DeferredMediaWorker:
                     for note in notes
                 ):
                     raise MediaPreparationFailure("educational_review_failed")
+                if _refused(notes):
+                    raise MediaPreparationFailure("provider_quota")
                 raise ValueError("Image generation or safety review did not complete")
             image = VisualVariant.model_validate(asset).model_dump(mode="json", by_alias=True)
             return {"image": image, "safetyPolicyVersion": POLICY_VERSION}
@@ -510,8 +671,7 @@ class DeferredMediaWorker:
             if (step.get("narrationAudio") or {}).get("audioUrl")
         ]
         if not (audio or {}).get("audioUrl") and not steps:
-            reasons = " ".join(str(note.get("reason") or "") for note in notes).lower()
-            if "quota" in reasons or "status 402" in reasons:
+            if _refused(notes):
                 raise MediaPreparationFailure("provider_quota")
             raise MediaPreparationFailure("generation_unavailable")
         if notes or "calculation_audio_generation_failed" in generated.review_reasons:
@@ -552,6 +712,8 @@ class DeferredMediaWorker:
                 job.status = "stale"
                 return
             job.result, job.failure_code = result, failure
+            if failure in REFUSED and job.refills:
+                job.refills -= 1  # not this item's failure
             job.status = "failed" if failure else "awaiting_review"
             if job.status == "awaiting_review":
                 await self._approve_for_own_lesson(session, job)

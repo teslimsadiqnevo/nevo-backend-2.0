@@ -70,6 +70,8 @@ WRITE_PROMPT = "calculation_repair.default"
 CHECK_PROMPT = "calculation_check.default"
 QUESTION_PROMPT = "calculation_question_check.default"
 CALCULATION, RAW_TEXT = "calculation_steps", "raw_text"
+#: The kinds this module repairs; missing_parts fills in the others.
+FAULTS = (CALCULATION, RAW_TEXT)
 RAW_TEXT_REASON = "deterministic_parse_used"
 #: The two reasons a calculation is left with once its steps are refused.
 NO_STEPS_REASON = "calculation_segment_has_no_interactive_delivery"
@@ -541,7 +543,13 @@ async def write_sections(
             and await sound(gateway, lesson, segment, actor_id, variant, segment.body)
         ):
             variant = None
-        # Audio and pictures are made for an upload, not for a repair.
+        # Asked for once the repair is applied, as an upload asks (``media``).
+        media = [
+            kind.value
+            for kind in (ContentModality.AUDIO, ContentModality.VISUAL)
+            if (kind == ContentModality.AUDIO and item.audio_variant)
+            or (kind == ContentModality.VISUAL and kind in item.available_modalities)
+        ]
         item = replace(
             item,
             calculation_variant=variant,
@@ -563,6 +571,7 @@ async def write_sections(
         sections.append(
             {
                 **{name: getattr(item, name) for name in COLUMNS},
+                "media": media,
                 "content_type": item.content_type.value,
                 "available_modalities": [kind.value for kind in item.available_modalities],
                 "comprehension_checkpoints": list(item.comprehension_checkpoints),
@@ -761,6 +770,7 @@ async def _held(session: AsyncSession, repair: LessonRepair) -> tuple[Lesson, Le
 async def apply(session: AsyncSession, repair: LessonRepair, *, now: datetime) -> None:
     """Put the written sections in place. The caller commits."""
 
+    from nevo.content_parsing.deferred_media import ask_for_media
     from nevo.me.own_versions import approve_own_versions
 
     lesson, segment = await _held(session, repair)
@@ -802,6 +812,10 @@ async def apply(session: AsyncSession, repair: LessonRepair, *, now: datetime) -
         await _redo_key_points(session, changed)
         at = next(i for i, item in enumerate(sections) if item.id == segment.id)
         await _recount(session, lesson, [*sections[: at + 1], *changed[1:], *sections[at + 1 :]])
+        for item, columns in zip(changed, repair.after, strict=True):
+            asked = columns.get("media")
+            wanted = {str(kind) for kind in asked} if isinstance(asked, list) else set()
+            await ask_for_media(session, item, wanted, lesson.created_by_user_id)
         for upload in await _uploads(session, lesson.id):
             upload.structure = with_parts(
                 upload.structure,
@@ -867,6 +881,7 @@ async def _claim(
             select(LessonRepair)
             .where(
                 LessonRepair.status == "waiting",
+                LessonRepair.kind.in_(FAULTS),
                 # Once a sweep: an outage is not tried again until the next.
                 or_(LessonRepair.started_at.is_(None), LessonRepair.started_at < now),
             )
@@ -1067,7 +1082,11 @@ async def tell_of_recurring(
     """Tell support of a cause new in several lessons: repairs can hide a bug."""
 
     async with sessions.begin() as session:
-        fresh = (LessonRepair.told_at.is_(None), LessonRepair.found_at >= now - RECURRING_WINDOW)
+        fresh = (
+            LessonRepair.kind.in_(FAULTS),
+            LessonRepair.told_at.is_(None),
+            LessonRepair.found_at >= now - RECURRING_WINDOW,
+        )
         recent = (*fresh, Lesson.created_at >= now - RECURRING_WINDOW)
         lessons = func.count(func.distinct(LessonRepair.lesson_id))
         causes = (

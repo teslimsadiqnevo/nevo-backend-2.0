@@ -20,7 +20,14 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from nevo.db.base import Base
 
-KINDS = ("calculation_steps", "raw_text")
+KINDS = (
+    "calculation_steps",
+    "raw_text",
+    # Parts a section was left without (content_parsing/missing_parts).
+    "reading_versions",
+    "check_help",
+    "practice",
+)
 STATUSES = (
     "waiting",
     "working",

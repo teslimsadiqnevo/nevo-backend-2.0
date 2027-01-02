@@ -12,7 +12,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from nevo.content_parsing.repair import RECURRING_LESSONS, RECURRING_WINDOW
+from nevo.content_parsing.repair import FAULTS, RECURRING_LESSONS, RECURRING_WINDOW
 from nevo.db.models.content import Lesson, LessonSegment
 from nevo.db.models.lesson_repair import STATUSES, LessonRepair
 from nevo.db.models.scheduled_job import ScheduledJobRun
@@ -38,7 +38,7 @@ async def build_lesson_repairs_report(
     recurring = await session.execute(
         select(LessonRepair.cause, lessons, func.count(LessonRepair.id))
         .join(Lesson, Lesson.id == LessonRepair.lesson_id)
-        .where(Lesson.created_at >= now - RECURRING_WINDOW)
+        .where(LessonRepair.kind.in_(FAULTS), Lesson.created_at >= now - RECURRING_WINDOW)
         .group_by(LessonRepair.cause)
         .having(lessons >= RECURRING_LESSONS)
         .order_by(lessons.desc())

@@ -123,7 +123,12 @@ def clean_check(row: Any, segment: Any) -> dict[str, Any] | None:
 
 
 async def add_check_help(
-    sessions: async_sessionmaker[AsyncSession], gateway: Any, lesson_id: UUID, actor_id: UUID
+    sessions: async_sessionmaker[AsyncSession],
+    gateway: Any,
+    lesson_id: UUID,
+    actor_id: UUID,
+    *,
+    new_checks: bool = True,
 ) -> dict[str, int]:
     """Write missing help and checks for a lesson; return what was added."""
 
@@ -148,7 +153,7 @@ async def add_check_help(
     batches = [usable[i : i + PARTS_PER_CALL] for i in range(0, len(usable), PARTS_PER_CALL)]
     # After-lesson questions ride with the first call that has room for them.
     final_help = [item for item in assessment if not item.get("transferKind") and _lacks_help(item)]
-    new_budget = [MAX_NEW_CHECKS]
+    new_budget = [MAX_NEW_CHECKS if new_checks else 0]
     limit = asyncio.Semaphore(CONCURRENCY)
 
     async def one(batch: list[Any], with_final: bool) -> dict[str, Any]:
